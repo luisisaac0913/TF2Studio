@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\TF2Studio.Core\TF2Studio.Core.csproj" />
+    <ProjectReference Include="..\TF2Studio.Application\TF2Studio.Application.csproj" />
+  </ItemGroup>
+
+</Project>
+

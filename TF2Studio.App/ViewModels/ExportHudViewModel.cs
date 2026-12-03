@@ -1,0 +1,300 @@
+using System.IO;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using TF2Studio.Application.Interfaces;
+using TF2Studio.Core.Entities;
+using TF2Studio.HUD.Services;
+
+namespace TF2Studio.App.ViewModels;
+
+/// <summary>
+/// ViewModel para Exportar a carpeta e Instalar / Desinstalar de forma segura en tf/custom/.
+/// </summary>
+public sealed partial class ExportHudViewModel : ObservableObject
+{
+    private readonly StudioProject _project;
+    private readonly IHudScreenService _hudScreenService;
+    private readonly ITf2InstallationService _tf2InstallationService;
+    private readonly IFolderPickerService _folderPickerService;
+    private readonly IDialogService _dialogService;
+
+    [ObservableProperty]
+    private string _validationStatusText = "Validando proyecto HUD...";
+
+    [ObservableProperty]
+    private bool _isHudValidForExport;
+
+    [ObservableProperty]
+    private string _gifWarningText = string.Empty;
+
+    [ObservableProperty]
+    private string _customDirectoryText = string.Empty;
+
+    [ObservableProperty]
+    private string _tf2DetectionSourceText = string.Empty;
+
+    [ObservableProperty]
+    private string _conflictingHudsWarningText = string.Empty;
+
+    [ObservableProperty]
+    private string _operationStatusText = string.Empty;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(InstallToCustomCommand))]
+    [NotifyCanExecuteChangedFor(nameof(UninstallFromCustomCommand))]
+    private bool _isInstalledInCustom;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ExportToFolderCommand))]
+    [NotifyCanExecuteChangedFor(nameof(InstallToCustomCommand))]
+    [NotifyCanExecuteChangedFor(nameof(UninstallFromCustomCommand))]
+    private bool _isBusy;
+
+    public ExportHudViewModel(
+        StudioProject project,
+        IHudScreenService hudScreenService,
+        ITf2InstallationService tf2InstallationService,
+        IFolderPickerService folderPickerService,
+        IDialogService dialogService)
+    {
+        _project = project;
+        _hudScreenService = hudScreenService;
+        _tf2InstallationService = tf2InstallationService;
+        _folderPickerService = folderPickerService;
+        _dialogService = dialogService;
+
+        _ = InitializeAsync();
+    }
+
+    public event Action<bool>? CloseRequested;
+
+    public string ProjectName => _project.Name;
+    public string InstallTargetPreview => string.IsNullOrWhiteSpace(CustomDirectoryText)
+        ? $"tf/custom/{_project.Name}/"
+        : Path.Combine(CustomDirectoryText, _project.Name);
+
+    partial void OnCustomDirectoryTextChanged(string value)
+    {
+        OnPropertyChanged(nameof(InstallTargetPreview));
+        RefreshCustomFolderInspection();
+    }
+
+    [RelayCommand]
+    private async Task BrowseTf2FolderAsync()
+    {
+        var picked = _folderPickerService.PickFolder(
+            string.IsNullOrWhiteSpace(CustomDirectoryText) ? null : CustomDirectoryText,
+            "Seleccionar carpeta 'tf' o 'tf/custom' de Team Fortress 2");
+
+        if (string.IsNullOrWhiteSpace(picked))
+        {
+            return;
+        }
+
+        var saveResult = await _tf2InstallationService.SaveManualDirectoryAsync(picked);
+        if (saveResult.IsFailure)
+        {
+            await _dialogService.ShowMessageAsync("Carpeta de TF2 no válida", saveResult.ErrorMessage!, isError: true);
+            return;
+        }
+
+        CustomDirectoryText = saveResult.Value!.CustomDirectory;
+        Tf2DetectionSourceText = saveResult.Value.DetectionSource;
+        OperationStatusText = "Ruta de Team Fortress 2 guardada en preferencias.";
+    }
+
+    [RelayCommand]
+    private async Task DetectTf2FolderAsync()
+    {
+        var info = await _tf2InstallationService.DetectAsync();
+        if (info.IsValid)
+        {
+            CustomDirectoryText = info.CustomDirectory;
+            Tf2DetectionSourceText = info.DetectionSource;
+            OperationStatusText = $"Carpeta detectada: {info.CustomDirectory}";
+        }
+        else
+        {
+            Tf2DetectionSourceText = "No detectado automáticamente. Usa Examinar... para elegir 'tf' o 'tf/custom'.";
+        }
+    }
+
+    private bool CanExport() => !IsBusy && IsHudValidForExport;
+
+    [RelayCommand(CanExecute = nameof(CanExport))]
+    private async Task ExportToFolderAsync()
+    {
+        var targetDir = _folderPickerService.PickFolder(title: "Seleccionar carpeta destino para exportar el HUD");
+        if (string.IsNullOrWhiteSpace(targetDir))
+        {
+            return;
+        }
+
+        IsBusy = true;
+        try
+        {
+            var result = await _hudScreenService.ExportHudAsync(_project, targetDir);
+            if (result.IsFailure)
+            {
+                await _dialogService.ShowMessageAsync("Error al exportar", result.ErrorMessage!, isError: true);
+                return;
+            }
+
+            var message = $"HUD exportado en:\n{result.Value!.OutputDirectory}\n\nArchivos copiados: {result.Value.FilesExported}";
+            if (result.Value.Warnings.Count > 0)
+            {
+                message += "\n\nAdvertencias:\n" + string.Join("\n", result.Value.Warnings);
+            }
+
+            OperationStatusText = $"Exportado a {result.Value.OutputDirectory}.";
+            await _dialogService.ShowMessageAsync("Exportación completada", message);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private bool CanInstall() => !IsBusy && IsHudValidForExport && !string.IsNullOrWhiteSpace(CustomDirectoryText);
+
+    [RelayCommand(CanExecute = nameof(CanInstall))]
+    private async Task InstallToCustomAsync()
+    {
+        var conflicts = _hudScreenService.DetectConflictingCustomHuds(CustomDirectoryText, _project.Name);
+        if (conflicts.Count > 0)
+        {
+            var conflictConfirm = await _dialogService.ConfirmActionAsync(
+                "Otro HUD detectado en tf/custom/",
+                $"Se encontró otro HUD instalado en tf/custom: {string.Join(", ", conflicts)}.\n\n" +
+                $"Tener más de un HUD activo en tf/custom/ puede causar conflictos visuales dentro de Team Fortress 2.\n\n" +
+                $"¿Deseas instalar '{_project.Name}' de todas formas?");
+
+            if (!conflictConfirm)
+            {
+                return;
+            }
+        }
+
+        var targetDir = Path.Combine(CustomDirectoryText, _project.Name);
+        if (Directory.Exists(targetDir))
+        {
+            var overwriteConfirm = await _dialogService.ConfirmActionAsync(
+                "Sobrescribir HUD en tf/custom/",
+                $"Ya existe '{_project.Name}' en:\n{targetDir}\n\n" +
+                "Se creará automáticamente una copia de seguridad en Backups/ antes de sobrescribirlo.\n\n" +
+                "¿Deseas continuar?");
+
+            if (!overwriteConfirm)
+            {
+                return;
+            }
+        }
+
+        IsBusy = true;
+        try
+        {
+            var installResult = await _hudScreenService.InstallToCustomAsync(_project, CustomDirectoryText);
+            if (installResult.IsFailure)
+            {
+                await _dialogService.ShowMessageAsync("Error al instalar en TF2", installResult.ErrorMessage!, isError: true);
+                return;
+            }
+
+            RefreshCustomFolderInspection();
+            var info = installResult.Value!;
+            var msg = $"HUD instalado correctamente en:\n{info.InstalledDirectory}\n\nArchivos copiados: {info.FilesCopied}";
+            if (!string.IsNullOrEmpty(info.BackupDirectory))
+            {
+                msg += $"\nCopia de seguridad previa guardada en:\n{info.BackupDirectory}";
+            }
+
+            if (info.Warnings.Count > 0)
+            {
+                msg += "\n\nAdvertencias:\n" + string.Join("\n", info.Warnings);
+            }
+
+            OperationStatusText = $"Instalado en {info.InstalledDirectory}.";
+            await _dialogService.ShowMessageAsync("Instalación completada", msg);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private bool CanUninstall() => !IsBusy && IsInstalledInCustom && !string.IsNullOrWhiteSpace(CustomDirectoryText);
+
+    [RelayCommand(CanExecute = nameof(CanUninstall))]
+    private async Task UninstallFromCustomAsync()
+    {
+        var targetDir = Path.Combine(CustomDirectoryText, _project.Name);
+        var confirm = await _dialogService.ConfirmActionAsync(
+            "Desinstalar HUD de tf/custom/",
+            $"¿Deseas eliminar '{_project.Name}' de Team Fortress 2?\n\nRuta: {targetDir}");
+
+        if (!confirm)
+        {
+            return;
+        }
+
+        IsBusy = true;
+        try
+        {
+            var result = await _hudScreenService.UninstallFromCustomAsync(_project.Name, CustomDirectoryText);
+            if (result.IsFailure)
+            {
+                await _dialogService.ShowMessageAsync("Error al desinstalar", result.ErrorMessage!, isError: true);
+                return;
+            }
+
+            RefreshCustomFolderInspection();
+            OperationStatusText = $"'{_project.Name}' fue desinstalado de tf/custom/.";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    private void Close() => CloseRequested?.Invoke(true);
+
+    private async Task InitializeAsync()
+    {
+        var validation = await _hudScreenService.ValidateHudForExportAsync(_project);
+        IsHudValidForExport = validation.IsValid;
+        ValidationStatusText = validation.IsValid
+            ? "Validación correcta: info.vdf (ui_version \"3\") y recursos listos para exportar."
+            : validation.ErrorMessage ?? "El proyecto no pasó la validación.";
+
+        GifWarningText = validation.Warnings.Count > 0
+            ? string.Join("\n", validation.Warnings)
+            : string.Empty;
+
+        ExportToFolderCommand.NotifyCanExecuteChanged();
+        InstallToCustomCommand.NotifyCanExecuteChanged();
+
+        await DetectTf2FolderAsync();
+        RefreshCustomFolderInspection();
+    }
+
+    private void RefreshCustomFolderInspection()
+    {
+        if (string.IsNullOrWhiteSpace(CustomDirectoryText) || !Directory.Exists(CustomDirectoryText))
+        {
+            IsInstalledInCustom = false;
+            ConflictingHudsWarningText = string.Empty;
+            return;
+        }
+
+        IsInstalledInCustom = Directory.Exists(Path.Combine(CustomDirectoryText, _project.Name));
+        var conflicts = _hudScreenService.DetectConflictingCustomHuds(CustomDirectoryText, _project.Name);
+        ConflictingHudsWarningText = conflicts.Count > 0
+            ? $"Se encontró otro HUD instalado en tf/custom: {string.Join(", ", conflicts)}. Considera moverlo o respaldarlo para evitar conflictos."
+            : string.Empty;
+
+        InstallToCustomCommand.NotifyCanExecuteChanged();
+        UninstallFromCustomCommand.NotifyCanExecuteChanged();
+    }
+}
+

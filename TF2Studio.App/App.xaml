@@ -1,0 +1,36 @@
+﻿<Application x:Class="TF2Studio.App.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             xmlns:converters="clr-namespace:TF2Studio.App.Converters"
+             xmlns:viewModels="clr-namespace:TF2Studio.App.ViewModels"
+             xmlns:views="clr-namespace:TF2Studio.App.Views">
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ui:ThemesDictionary Theme="Dark" />
+                <ui:ControlsDictionary />
+                <ResourceDictionary Source="Themes/DarkTheme.xaml" />
+                <ResourceDictionary Source="Themes/Controls.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+
+            <BooleanToVisibilityConverter x:Key="BoolToVisibilityConverter" />
+            <converters:InverseBoolConverter x:Key="InverseBoolConverter" />
+            <converters:InverseBoolToVisibilityConverter x:Key="InverseBoolToVisibilityConverter" />
+            <converters:StringNotEmptyToVisibilityConverter x:Key="StringNotEmptyToVisibilityConverter" />
+
+            <DataTemplate DataType="{x:Type viewModels:HomeViewModel}">
+                <views:HomeView />
+            </DataTemplate>
+            <DataTemplate DataType="{x:Type viewModels:HudWorkspaceViewModel}">
+                <views:HudWorkspaceView />
+            </DataTemplate>
+            <DataTemplate DataType="{x:Type viewModels:ModelSelectorViewModel}">
+                <views:ModelSelectorView />
+            </DataTemplate>
+            <DataTemplate DataType="{x:Type viewModels:ModelWorkspaceViewModel}">
+                <views:ModelWorkspaceView />
+            </DataTemplate>
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

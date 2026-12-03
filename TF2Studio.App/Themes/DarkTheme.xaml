@@ -1,0 +1,52 @@
+﻿<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Superficies y texto (Tema Oscuro) -->
+    <SolidColorBrush x:Key="BackgroundBrush" Color="#111318" />
+    <SolidColorBrush x:Key="SurfaceBrush" Color="#191D26" />
+    <SolidColorBrush x:Key="SurfaceElevatedBrush" Color="#212633" />
+    <SolidColorBrush x:Key="SurfaceHoverBrush" Color="#2A3040" />
+    <SolidColorBrush x:Key="BorderBrush" Color="#2D3445" />
+    <SolidColorBrush x:Key="BorderStrongBrush" Color="#3F4960" />
+
+    <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F3F5F9" />
+    <SolidColorBrush x:Key="TextSecondaryBrush" Color="#A9B3C7" />
+    <SolidColorBrush x:Key="TextMutedBrush" Color="#7D889E" />
+
+    <!-- Acento primario de alto contraste -->
+    <SolidColorBrush x:Key="AccentBrush" Color="#2563EB" />
+    <SolidColorBrush x:Key="AccentHoverBrush" Color="#1D4ED8" />
+    <SolidColorBrush x:Key="AccentPressedBrush" Color="#1E40AF" />
+    <SolidColorBrush x:Key="TextOnAccentBrush" Color="#FFFFFF" />
+
+    <!-- Tarjetas de tipo de proyecto (HUD azul vs Modelo rojo) -->
+    <SolidColorBrush x:Key="HudCardBackgroundBrush" Color="#14233C" />
+    <SolidColorBrush x:Key="HudCardBorderBrush" Color="#2563EB" />
+    <SolidColorBrush x:Key="HudCardAccentBrush" Color="#60A5FA" />
+
+    <SolidColorBrush x:Key="ModelCardBackgroundBrush" Color="#32161B" />
+    <SolidColorBrush x:Key="ModelCardBorderBrush" Color="#DC2626" />
+    <SolidColorBrush x:Key="ModelCardAccentBrush" Color="#F87171" />
+
+    <!-- Estados -->
+    <SolidColorBrush x:Key="DangerBrush" Color="#DC2626" />
+    <SolidColorBrush x:Key="DangerHoverBrush" Color="#B91C1C" />
+    <SolidColorBrush x:Key="SuccessBrush" Color="#16A34A" />
+    <SolidColorBrush x:Key="WarningBrush" Color="#D97706" />
+
+    <!-- Overrides WPF-UI para garantizar contraste en botones primarios -->
+    <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#2563EB" />
+    <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#1D4ED8" />
+    <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="#1E40AF" />
+    <SolidColorBrush x:Key="AccentFillColorDisabledBrush" Color="#27324A" />
+    <SolidColorBrush x:Key="TextOnAccentFillColorPrimaryBrush" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="TextOnAccentFillColorSecondaryBrush" Color="#F8FAFC" />
+    <SolidColorBrush x:Key="TextOnAccentFillColorDisabledBrush" Color="#94A3B8" />
+    <SolidColorBrush x:Key="AccentButtonBackground" Color="#2563EB" />
+    <SolidColorBrush x:Key="AccentButtonBackgroundPointerOver" Color="#1D4ED8" />
+    <SolidColorBrush x:Key="AccentButtonBackgroundPressed" Color="#1E40AF" />
+    <SolidColorBrush x:Key="AccentButtonBackgroundDisabled" Color="#27324A" />
+    <SolidColorBrush x:Key="AccentButtonForeground" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="AccentButtonForegroundPointerOver" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="AccentButtonForegroundPressed" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="AccentButtonForegroundDisabled" Color="#94A3B8" />
+</ResourceDictionary>

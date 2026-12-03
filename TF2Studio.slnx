@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="TF2Studio.App/TF2Studio.App.csproj" />
+    <Project Path="TF2Studio.Application/TF2Studio.Application.csproj" />
+    <Project Path="TF2Studio.Core/TF2Studio.Core.csproj" />
+    <Project Path="TF2Studio.HUD/TF2Studio.HUD.csproj" />
+    <Project Path="TF2Studio.Infrastructure/TF2Studio.Infrastructure.csproj" />
+    <Project Path="TF2Studio.Models/TF2Studio.Models.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="TF2Studio.Tests/TF2Studio.Tests.csproj" />
+  </Folder>
+</Solution>

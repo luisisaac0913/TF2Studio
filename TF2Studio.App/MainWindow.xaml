@@ -1,0 +1,48 @@
+﻿<ui:FluentWindow x:Class="TF2Studio.App.MainWindow"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+                 xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 mc:Ignorable="d"
+                 Title="TF2 Studio"
+                 Width="1160"
+                 Height="720"
+                 MinWidth="900"
+                 MinHeight="580"
+                 WindowStartupLocation="CenterScreen"
+                 ExtendsContentIntoTitleBar="True"
+                 WindowBackdropType="None"
+                 Background="{DynamicResource BackgroundBrush}"
+                 Foreground="{DynamicResource TextPrimaryBrush}"
+                 FontFamily="{StaticResource PrimaryFontFamily}">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0"
+                Background="{DynamicResource SurfaceBrush}"
+                BorderBrush="{DynamicResource BorderBrush}"
+                BorderThickness="0,0,0,1">
+            <ui:TitleBar Title="TF2 Studio"
+                         Height="40"
+                         ShowMaximize="True"
+                         ShowMinimize="True">
+                <ui:TitleBar.TrailingContent>
+                    <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
+                               Icon="{ui:SymbolIcon Color24}"
+                               Content="{Binding ActiveThemeLabel}"
+                               Command="{Binding ToggleThemeCommand}"
+                               Margin="0,0,10,0"
+                               Padding="10,4"
+                               FontSize="12"
+                               ToolTip="Alternar entre Tema Oscuro y Tema Claro" />
+                </ui:TitleBar.TrailingContent>
+            </ui:TitleBar>
+        </Border>
+
+        <ContentControl Grid.Row="1" Content="{Binding CurrentViewModel}" />
+    </Grid>
+</ui:FluentWindow>

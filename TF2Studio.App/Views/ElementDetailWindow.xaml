@@ -1,0 +1,437 @@
+﻿<ui:FluentWindow x:Class="TF2Studio.App.Views.ElementDetailWindow"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+                 xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 xmlns:controls="clr-namespace:TF2Studio.App.Controls"
+                 mc:Ignorable="d"
+                 Title="Editar en detalle"
+                 Width="980"
+                 Height="660"
+                 MinWidth="860"
+                 MinHeight="560"
+                 ResizeMode="CanResize"
+                 ShowInTaskbar="False"
+                 WindowStartupLocation="CenterOwner"
+                 ExtendsContentIntoTitleBar="True"
+                 WindowBackdropType="None"
+                 Background="{DynamicResource BackgroundBrush}"
+                 Foreground="{DynamicResource TextPrimaryBrush}"
+                 FontFamily="{StaticResource PrimaryFontFamily}">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0"
+                Background="{DynamicResource SurfaceBrush}"
+                BorderBrush="{DynamicResource BorderBrush}"
+                BorderThickness="0,0,0,1">
+            <ui:TitleBar Title="{Binding ElementTitle}"
+                         Height="38"
+                         ShowMaximize="True"
+                         ShowMinimize="False" />
+        </Border>
+
+        <Grid Grid.Row="1" Margin="20,16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1.15*" />
+                <ColumnDefinition Width="20" />
+                <ColumnDefinition Width="0.95*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Columna izquierda: Vista aislada fiel + Control de capas (zpos) -->
+            <Grid Grid.Column="0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="12" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- Vista fiel del elemento en solitario -->
+                <Border Grid.Row="0"
+                        Background="#181B22"
+                        BorderBrush="{DynamicResource BorderStrongBrush}"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="16">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <StackPanel Grid.Row="0">
+                            <TextBlock Text="{Binding ElementTitle}"
+                                       FontSize="15"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimaryBrush}" />
+                            <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                <TextBlock Text="{Binding TechnicalId}"
+                                           Style="{StaticResource MutedTextStyle}" />
+                                <TextBlock Text=" · "
+                                           Style="{StaticResource MutedTextStyle}" />
+                                <TextBlock Text="{Binding ControlTypeName}"
+                                           Style="{StaticResource MutedTextStyle}" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <Viewbox Grid.Row="1"
+                                 Stretch="Uniform"
+                                 Margin="12">
+                            <Grid Width="{Binding PreviewCanvasWidth}"
+                                  Height="{Binding PreviewCanvasHeight}"
+                                  Opacity="{Binding PreviewItem.PreviewOpacity}">
+                                <Border Background="{Binding PreviewItem.PreviewBackgroundBrush}"
+                                        CornerRadius="{Binding PreviewItem.PreviewCornerRadius}"
+                                        Visibility="{Binding PreviewItem.IsRectangleKind, Converter={StaticResource BoolToVisibilityConverter}}" />
+
+                                <Ellipse Fill="{Binding PreviewItem.PreviewBackgroundBrush}"
+                                         Visibility="{Binding PreviewItem.IsCircleKind, Converter={StaticResource BoolToVisibilityConverter}}" />
+
+                                <Border Background="{Binding PreviewItem.PreviewBackgroundBrush}"
+                                        CornerRadius="{Binding PreviewItem.PreviewCornerRadius}"
+                                        Padding="6,3"
+                                        Visibility="{Binding PreviewItem.IsTextKind, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <TextBlock Text="{Binding PreviewItem.DisplayLabel}"
+                                               Foreground="{Binding PreviewItem.PreviewForegroundBrush}"
+                                               FontFamily="{Binding PreviewItem.PreviewFontFamily}"
+                                               FontSize="{Binding PreviewItem.PreviewFontSize}"
+                                               VerticalAlignment="Center"
+                                               HorizontalAlignment="Center"
+                                               TextWrapping="Wrap" />
+                                </Border>
+
+                                <Grid Visibility="{Binding PreviewItem.IsImageOrGifKind, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <controls:AnimatedGifImage SourcePath="{Binding PreviewItem.AbsoluteImagePath}"
+                                                               Stretch="Uniform" />
+                                </Grid>
+
+                                <Border Background="{Binding PreviewItem.PreviewBackgroundBrush}"
+                                        CornerRadius="{Binding PreviewItem.PreviewCornerRadius}"
+                                        Padding="6,3"
+                                        Visibility="{Binding PreviewItem.IsGenericControlKind, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <TextBlock Text="{Binding PreviewItem.DisplayLabel}"
+                                               Foreground="{Binding PreviewItem.PreviewForegroundBrush}"
+                                               FontFamily="{Binding PreviewItem.PreviewFontFamily}"
+                                               FontSize="{Binding PreviewItem.PreviewFontSize}"
+                                               VerticalAlignment="Center"
+                                               HorizontalAlignment="Center" />
+                                </Border>
+
+                                <!-- Sub-elementos nativos (SubImage, iconos y etiquetas internas) -->
+                                <ItemsControl ItemsSource="{Binding PreviewItem.PreviewSubElements}"
+                                              IsHitTestVisible="False">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <Canvas />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemContainerStyle>
+                                        <Style TargetType="ContentPresenter">
+                                            <Setter Property="Canvas.Left" Value="{Binding X}" />
+                                            <Setter Property="Canvas.Top" Value="{Binding Y}" />
+                                        </Style>
+                                    </ItemsControl.ItemContainerStyle>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Width="{Binding Width}"
+                                                    Height="{Binding Height}"
+                                                    Background="{Binding BackgroundBrush}">
+                                                <Grid>
+                                                    <controls:AnimatedGifImage SourcePath="{Binding AbsoluteImagePath}"
+                                                                               Stretch="Uniform"
+                                                                               Visibility="{Binding HasImage, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                                    <TextBlock Text="{Binding LabelText}"
+                                                               Foreground="{Binding ForegroundBrush}"
+                                                               FontSize="11"
+                                                               TextTrimming="CharacterEllipsis"
+                                                               VerticalAlignment="Center"
+                                                               HorizontalAlignment="Center"
+                                                               Visibility="{Binding HasText, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <!-- Marco PNG del borde personalizado (si aplica) -->
+                                <controls:AnimatedGifImage SourcePath="{Binding PreviewItem.PreviewBorderImagePath}"
+                                                           Stretch="Fill"
+                                                           Visibility="{Binding PreviewItem.PreviewBorderImagePath, Converter={StaticResource StringNotEmptyToVisibilityConverter}}"
+                                                           IsHitTestVisible="False" />
+
+                                <!-- Borde resuelto o personalizado -->
+                                <Border BorderBrush="{Binding PreviewItem.PreviewBorderBrush}"
+                                        BorderThickness="{Binding PreviewItem.PreviewBorderThickness}"
+                                        CornerRadius="{Binding PreviewItem.PreviewCornerRadius}"
+                                        IsHitTestVisible="False" />
+
+                                <!-- Guías sutiles de contorno en vista aislada -->
+                                <Border BorderBrush="#553B82F6"
+                                        BorderThickness="1"
+                                        IsHitTestVisible="False" />
+                            </Grid>
+                        </Viewbox>
+
+                        <TextBlock Grid.Row="2"
+                                   Text="Los cambios aquí se aplican al confirmar con Aplicar."
+                                   Style="{StaticResource MutedTextStyle}"
+                                   HorizontalAlignment="Center" />
+                    </Grid>
+                </Border>
+
+                <!-- Control de capas (zpos) -->
+                <Border Grid.Row="2"
+                        Background="{DynamicResource SurfaceBrush}"
+                        BorderBrush="{DynamicResource BorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="14,12">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="8" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <DockPanel Grid.Row="0">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
+                                           Content="Subir capa"
+                                           Command="{Binding MoveLayerUpCommand}"
+                                           Padding="10,5"
+                                           Margin="0,0,6,0" />
+                                <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
+                                           Content="Bajar capa"
+                                           Command="{Binding MoveLayerDownCommand}"
+                                           Padding="10,5" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="Capas en pantalla"
+                                           FontSize="13.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextPrimaryBrush}" />
+                                <TextBlock Text="{Binding ZPosValue, StringFormat=' · zpos: {0}'}"
+                                           Style="{StaticResource SecondaryTextStyle}"
+                                           VerticalAlignment="Center" />
+                            </StackPanel>
+                        </DockPanel>
+
+                        <ListBox Grid.Row="2"
+                                 ItemsSource="{Binding Layers}"
+                                 Height="128"
+                                 Background="{DynamicResource BackgroundBrush}"
+                                 BorderBrush="{DynamicResource BorderBrush}"
+                                 BorderThickness="1"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding DisplayLine}"
+                                               TextTrimming="CharacterEllipsis"
+                                               Padding="4,2">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsCurrentElement}" Value="True">
+                                                        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <!-- Columna derecha: Propiedades detalladas + Bordes -->
+            <Grid Grid.Column="2">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" Padding="0,0,6,0">
+                    <StackPanel>
+                        <TextBlock Text="Color de fondo" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="8" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ui:TextBox Grid.Column="0" Text="{Binding BgColorText, UpdateSourceTrigger=PropertyChanged}" />
+                            <Button Grid.Column="2"
+                                    Style="{StaticResource ColorSwatchButtonStyle}"
+                                    Background="{Binding BgSwatchBrush}"
+                                    Command="{Binding PickBgColorCommand}"
+                                    ToolTip="Abrir selector visual de color" />
+                        </Grid>
+
+                        <TextBlock Text="Color de fuente" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="8" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ui:TextBox Grid.Column="0" Text="{Binding FgColorText, UpdateSourceTrigger=PropertyChanged}" />
+                            <Button Grid.Column="2"
+                                    Style="{StaticResource ColorSwatchButtonStyle}"
+                                    Background="{Binding FgSwatchBrush}"
+                                    Command="{Binding PickFgColorCommand}"
+                                    ToolTip="Abrir selector visual de color" />
+                        </Grid>
+
+                        <TextBlock Text="Tipo de fuente" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
+                        <ComboBox ItemsSource="{Binding AvailableFonts}"
+                                  Text="{Binding Font, UpdateSourceTrigger=PropertyChanged}"
+                                  IsEditable="True"
+                                  Margin="0,0,0,10" />
+
+                        <TextBlock Text="Tamaño (Ancho / Alto)" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="8" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <ui:TextBox Grid.Column="0" Text="{Binding WidthValue, UpdateSourceTrigger=PropertyChanged}" />
+                            <ui:TextBox Grid.Column="2" Text="{Binding HeightValue, UpdateSourceTrigger=PropertyChanged}" />
+                        </Grid>
+
+                        <DockPanel Margin="0,0,0,4">
+                            <TextBlock DockPanel.Dock="Right"
+                                       Text="{Binding OpacityPercent, StringFormat={}{0}%}"
+                                       Style="{StaticResource SecondaryTextStyle}" />
+                            <TextBlock Text="Opacidad" Style="{StaticResource SecondaryTextStyle}" />
+                        </DockPanel>
+                        <Slider Minimum="0" Maximum="100" Value="{Binding OpacityPercent}" Margin="0,0,0,10" />
+
+                        <TextBlock Text="Posición (X / Y) y Capa (zpos)" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="8" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="8" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <ui:TextBox Grid.Column="0" Text="{Binding XValue, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="X" />
+                            <ui:TextBox Grid.Column="2" Text="{Binding YValue, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="Y" />
+                            <ui:TextBox Grid.Column="4" Text="{Binding ZPosValue, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="zpos" />
+                        </Grid>
+
+                        <TextBlock Text="Texto" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
+                        <ui:TextBox Text="{Binding LabelText, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,10" />
+
+                        <CheckBox Content="Visible en el HUD"
+                                  IsChecked="{Binding Visible}"
+                                  Foreground="{DynamicResource TextPrimaryBrush}"
+                                  Margin="0,0,0,14" />
+
+                        <!-- Sección: Bordes personalizados -->
+                        <Border Background="{DynamicResource SurfaceBrush}"
+                                BorderBrush="{DynamicResource BorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="12">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,6">
+                                    <ui:Button DockPanel.Dock="Right"
+                                               Style="{StaticResource SecondaryActionButtonStyle}"
+                                               Content="Quitar borde original"
+                                               Command="{Binding RemoveOriginalBorderCommand}"
+                                               Padding="10,5" />
+                                    <TextBlock Text="Borde del elemento"
+                                               FontSize="13.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                               VerticalAlignment="Center" />
+                                </DockPanel>
+
+                                <TextBlock Text="{Binding BorderStatusText}"
+                                           Style="{StaticResource MutedTextStyle}"
+                                           Margin="0,0,0,10" />
+
+                                <TextBlock Text="Color del borde" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ui:TextBox Grid.Column="0" Text="{Binding BorderColorText, UpdateSourceTrigger=PropertyChanged}" />
+                                    <Button Grid.Column="2"
+                                            Style="{StaticResource ColorSwatchButtonStyle}"
+                                            Background="{Binding BorderSwatchBrush}"
+                                            Command="{Binding PickBorderColorCommand}"
+                                            ToolTip="Elegir color del borde" />
+                                </Grid>
+
+                                <DockPanel Margin="0,0,0,4">
+                                    <TextBlock DockPanel.Dock="Right"
+                                               Text="{Binding BorderThickness, StringFormat={}{0} px}"
+                                               Style="{StaticResource SecondaryTextStyle}" />
+                                    <TextBlock Text="Grosor del borde (1 - 8 px)" Style="{StaticResource SecondaryTextStyle}" />
+                                </DockPanel>
+                                <Slider Minimum="1" Maximum="8" Value="{Binding BorderThickness}" Margin="0,0,0,8" />
+
+                                <CheckBox Content="Esquinas redondeadas"
+                                          IsChecked="{Binding BorderRounded}"
+                                          Foreground="{DynamicResource TextPrimaryBrush}"
+                                          Margin="0,0,0,8" />
+
+                                <TextBlock Text="Imagen PNG de marco (opcional)" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ui:TextBox Grid.Column="0"
+                                                Text="{Binding BorderImagePath, UpdateSourceTrigger=PropertyChanged}"
+                                                PlaceholderText="Sin imagen PNG" />
+                                    <ui:Button Grid.Column="2"
+                                               Style="{StaticResource SecondaryActionButtonStyle}"
+                                               Content="Elegir PNG..."
+                                               Command="{Binding PickBorderImageCommand}"
+                                               Padding="10,6" />
+                                </Grid>
+
+                                <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
+                                           Content="Aplicar borde personalizado (ClientScheme)"
+                                           Command="{Binding ApplyCustomBorderCommand}"
+                                           HorizontalAlignment="Stretch"
+                                           Padding="10,7" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <StackPanel Grid.Row="1"
+                            Orientation="Horizontal"
+                            HorizontalAlignment="Right"
+                            Margin="0,12,0,0">
+                    <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
+                               Content="Cancelar"
+                               Command="{Binding CancelCommand}"
+                               Padding="16,8"
+                               Margin="0,0,8,0" />
+                    <ui:Button Style="{StaticResource PrimaryActionButtonStyle}"
+                               Content="Aplicar"
+                               Command="{Binding ApplyCommand}"
+                               Padding="20,8" />
+                </StackPanel>
+            </Grid>
+        </Grid>
+    </Grid>
+</ui:FluentWindow>

@@ -1,0 +1,82 @@
+﻿using System.IO;
+using Microsoft.Win32;
+using TF2Studio.Application.Interfaces;
+
+namespace TF2Studio.App.Services;
+
+public sealed class WpfFilePickerService : IFilePickerService
+{
+    public string? PickProjectFile(string? initialDirectory = null)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Cargar proyecto o HUD de TF2",
+            Filter = "Proyectos y HUDs TF2 (*.tf2studio.json;info.vdf)|*.tf2studio.json;info.vdf|Proyecto TF2 Studio (*.tf2studio.json)|*.tf2studio.json|HUD de TF2 (info.vdf)|info.vdf",
+            CheckFileExists = true,
+            Multiselect = false
+        };
+
+        return ShowOpenDialog(dialog, initialDirectory);
+    }
+
+    public string? PickMediaFile(bool isGif, string? initialDirectory = null)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = isGif ? "Seleccionar imagen GIF" : "Seleccionar imagen PNG",
+            Filter = isGif
+                ? "Imágenes animadas GIF (*.gif)|*.gif"
+                : "Imágenes PNG (*.png)|*.png",
+            CheckFileExists = true,
+            Multiselect = false
+        };
+
+        return ShowOpenDialog(dialog, initialDirectory);
+    }
+
+    public string? PickModelFile(string? initialDirectory = null)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Importar modelo 3D o paquete de TF2",
+            Filter = "Modelos y paquetes TF2 (*.mdl;*.obj;*.fbx;*.glb;*.gltf;*.zip)|*.mdl;*.obj;*.fbx;*.glb;*.gltf;*.zip|Modelos Source (*.mdl)|*.mdl|Mallas 3D (*.obj;*.fbx;*.glb;*.gltf)|*.obj;*.fbx;*.glb;*.gltf|Paquete de mod (*.zip)|*.zip",
+            CheckFileExists = true,
+            Multiselect = false
+        };
+
+        return ShowOpenDialog(dialog, initialDirectory);
+    }
+
+    public string? PickSaveZipFile(string defaultFileName, string? initialDirectory = null)
+    {
+        var dialog = new SaveFileDialog
+        {
+            Title = "Descargar modelo empaquetado (.zip)",
+            Filter = "Archivo ZIP (*.zip)|*.zip",
+            DefaultExt = ".zip",
+            AddExtension = true,
+            FileName = defaultFileName
+        };
+
+        if (!string.IsNullOrWhiteSpace(initialDirectory) && Directory.Exists(initialDirectory))
+        {
+            dialog.InitialDirectory = initialDirectory;
+        }
+
+        var owner = System.Windows.Application.Current?.MainWindow;
+        var accepted = owner is not null ? dialog.ShowDialog(owner) : dialog.ShowDialog();
+        return accepted == true ? dialog.FileName : null;
+    }
+
+    private static string? ShowOpenDialog(OpenFileDialog dialog, string? initialDirectory)
+    {
+        if (!string.IsNullOrWhiteSpace(initialDirectory) && Directory.Exists(initialDirectory))
+        {
+            dialog.InitialDirectory = initialDirectory;
+        }
+
+        var owner = System.Windows.Application.Current?.MainWindow;
+        var accepted = owner is not null ? dialog.ShowDialog(owner) : dialog.ShowDialog();
+        return accepted == true ? dialog.FileName : null;
+    }
+}

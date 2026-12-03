@@ -1,0 +1,18 @@
+using TF2Studio.HUD.Vdf;
+
+namespace TF2Studio.HUD.Models;
+
+/// <summary>
+/// Documento de pantalla HUD (.res) cargado en memoria junto con sus elementos y AST VDF.
+/// </summary>
+public sealed class HudScreenDocument
+{
+    public required string ScreenId { get; init; }
+    public required string DisplayName { get; init; }
+    public required string RelativePath { get; init; }
+    public required string FilePath { get; init; }
+    public required VdfDocument VdfDocument { get; init; }
+    public VdfBlockNode? RootBlock { get; init; }
+    public List<HudVisualElement> Elements { get; } = [];
+}
+

@@ -1,0 +1,87 @@
+namespace TF2Studio.HUD.Screens;
+
+/// <summary>
+/// Mapea identificadores técnicos de controles TF2 a nombres amigables en español.
+/// </summary>
+public static class HudControlDisplayNames
+{
+    private static readonly Dictionary<string, string> KnownNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["MainMenuOverride"] = "Menú principal",
+        ["Background"] = "Fondo principal",
+        ["BackgroundHeader"] = "Cabecera de fondo",
+        ["BackgroundFooter"] = "Pie de página",
+        ["FooterLine"] = "Línea inferior",
+        ["TFLogoImage"] = "Logo de TF2",
+        ["TFCharacterImage"] = "Personaje de menú",
+        ["RankModelPanel"] = "Medalla de rango",
+        ["RankPanel"] = "Panel de rango",
+        ["FriendsContainer"] = "Lista de amigos",
+        ["Notifications_ShowButtonPanel"] = "Botón de notificaciones",
+        ["WatchStreamButton"] = "Ver transmisiones",
+        ["QuestLogButton"] = "Contratos / Misiones",
+        ["MOTD_ShowButtonPanel"] = "Noticias / MOTD",
+        ["CharacterSetupButton"] = "Equipamiento",
+        ["GeneralStoreButton"] = "Tienda",
+        ["SettingsButton"] = "Opciones",
+        ["TF2SettingsButton"] = "Opciones avanzadas",
+        ["NewUserForumsButton"] = "Foro de ayuda",
+        ["AchievementsButton"] = "Logros",
+        ["CommentaryButton"] = "Comentarios",
+        ["CoachPlayersButton"] = "Entrenador",
+        ["WorkshopButton"] = "Workshop",
+        ["ReplayButton"] = "Repeticiones",
+        ["ReportBugButton"] = "Reportar error",
+        ["QuitButton"] = "Salir",
+        ["CloseButton"] = "Cerrar",
+        ["CheckoutButton"] = "Pagar",
+        ["store_panel"] = "Panel de tienda",
+        ["backpack_panel"] = "Panel de mochila",
+        ["class_loadout_panel"] = "Panel de equipamiento",
+        ["HudPlayerHealth"] = "Panel de salud",
+        ["PlayerStatusHealthImage"] = "Cruz de salud",
+        ["PlayerStatusHealthImageBG"] = "Fondo de salud",
+        ["PlayerStatusHealthValue"] = "Número de salud",
+        ["HudWeaponAmmoBG"] = "Fondo de munición",
+        ["AmmoInClip"] = "Munición cargador",
+        ["AmmoInReserve"] = "Munición reserva",
+        ["AmmoNoClip"] = "Munición sin cargador",
+        ["TimePanelBG"] = "Fondo de tiempo",
+        ["TimePanelProgressBar"] = "Barra de tiempo",
+        ["WaitingForPlayersLabel"] = "Esperando jugadores",
+        ["OvertimeLabel"] = "Tiempo extra",
+        ["SuddenDeathLabel"] = "Muerte súbita",
+        ["ServerTimeLimitLabel"] = "Límite de tiempo",
+        ["scores"] = "Tabla de puntuaciones",
+        ["ChargeMeter"] = "Barra de ÜberCarga",
+        ["ChargeLabel"] = "Porcentaje ÜberCarga",
+        ["SubImage"] = "Ícono"
+    };
+
+    public static string GetFriendlyName(string? id, string? fieldName = null)
+    {
+        if (!string.IsNullOrWhiteSpace(id) && KnownNames.TryGetValue(id.Trim(), out var mapped))
+        {
+            return mapped;
+        }
+
+        if (!string.IsNullOrWhiteSpace(fieldName) && KnownNames.TryGetValue(fieldName.Trim(), out var mappedField))
+        {
+            return mappedField;
+        }
+
+        var raw = !string.IsNullOrWhiteSpace(fieldName) ? fieldName.Trim() : (id ?? "Elemento").Trim();
+        return FormatTechnicalName(raw);
+    }
+
+    private static string FormatTechnicalName(string raw)
+    {
+        if (raw.StartsWith("TF2Studio_", StringComparison.OrdinalIgnoreCase))
+        {
+            raw = raw["TF2Studio_".Length..];
+        }
+
+        return raw.Replace('_', ' ');
+    }
+}
+

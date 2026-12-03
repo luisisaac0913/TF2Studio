@@ -1,0 +1,565 @@
+using System.Collections.ObjectModel;
+using System.IO;
+using System.Windows.Media.Media3D;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using HelixToolkit.SharpDX;
+using HelixToolkit.SharpDX.Assimp;
+using HelixToolkit.SharpDX.Model.Scene;
+using HelixToolkit.Wpf.SharpDX;
+using Microsoft.Extensions.Logging;
+using TF2Studio.Application.Interfaces;
+using TF2Studio.App.Services;
+using TF2Studio.Core.Entities;
+using TF2Studio.Core.Enums;
+using TF2Studio.Models.Catalog;
+using TF2Studio.Models.Entities;
+using TF2Studio.Models.Parsing;
+using TF2Studio.Models.Services;
+using MeshGeometry3D = HelixToolkit.SharpDX.MeshGeometry3D;
+using PerspectiveCamera = HelixToolkit.Wpf.SharpDX.PerspectiveCamera;
+
+namespace TF2Studio.App.ViewModels;
+
+/// <summary>
+/// Pantalla 4 — Editor / Visor de Modelos 3D (Arma / Personaje) con validación TF2, .zip e incrustado en tf/custom/.
+/// Libera explícitamente DefaultEffectsManager y nodos de escena al cerrar o navegar fuera.
+/// </summary>
+public sealed partial class ModelWorkspaceViewModel : ObservableObject, IDisposable
+{
+    private readonly IModelWorkspaceService _modelWorkspaceService;
+    private readonly ITf2InstallationService _tf2InstallationService;
+    private readonly IFilePickerService _filePickerService;
+    private readonly IFolderPickerService _folderPickerService;
+    private readonly IDialogService _dialogService;
+    private readonly INavigationService _navigationService;
+    private readonly IProjectRepository _projectRepository;
+    private readonly ILogger<ModelWorkspaceViewModel> _logger;
+
+    private IEffectsManager? _effectsManager;
+    private IReadOnlyList<Tf2ModelCatalogItem> _allCatalogItems = [];
+    private string? _detectedTfDirectory;
+    private bool _disposed;
+
+    [ObservableProperty]
+    private ModelCategory _activeCategory;
+
+    [ObservableProperty]
+    private string _searchQuery = string.Empty;
+
+    [ObservableProperty]
+    private Tf2ModelCatalogItem? _selectedModel;
+
+    [ObservableProperty]
+    private PerspectiveCamera _camera;
+
+    [ObservableProperty]
+    private MeshGeometry3D? _previewGeometry;
+
+    [ObservableProperty]
+    private PhongMaterial _previewMaterial = PhongMaterials.Blue;
+
+    [ObservableProperty]
+    private SceneNode? _sceneRoot;
+
+    [ObservableProperty]
+    private string _activeModelTitle = "Sin modelo seleccionado";
+
+    [ObservableProperty]
+    private string _activeModelSubtitle = string.Empty;
+
+    [ObservableProperty]
+    private string _viewerNotice = string.Empty;
+
+    [ObservableProperty]
+    private string _validationHeadline = "Aún no se ha importado ningún modelo propio.";
+
+    [ObservableProperty]
+    private ModelValidationSeverity _validationSeverity = ModelValidationSeverity.Incomplete;
+
+    [ObservableProperty]
+    private string _statusMessage = string.Empty;
+
+    public ModelWorkspaceViewModel(
+        StudioProject project,
+        IModelWorkspaceService modelWorkspaceService,
+        ITf2InstallationService tf2InstallationService,
+        IFilePickerService filePickerService,
+        IFolderPickerService folderPickerService,
+        IDialogService dialogService,
+        INavigationService navigationService,
+        IProjectRepository projectRepository,
+        ILogger<ModelWorkspaceViewModel> logger)
+    {
+        Project = project;
+        _modelWorkspaceService = modelWorkspaceService;
+        _tf2InstallationService = tf2InstallationService;
+        _filePickerService = filePickerService;
+        _folderPickerService = folderPickerService;
+        _dialogService = dialogService;
+        _navigationService = navigationService;
+        _projectRepository = projectRepository;
+        _logger = logger;
+
+        _activeCategory = project.SelectedModelCategory ?? ModelCategory.Weapon;
+        _effectsManager = new DefaultEffectsManager();
+        _camera = CreateDefaultCamera();
+
+        _ = InitializeWorkspaceAsync();
+    }
+
+    public StudioProject Project { get; }
+    public ObservableCollection<Tf2ModelCatalogItem> FilteredCatalogItems { get; } = [];
+    public ObservableCollection<string> ValidationDetails { get; } = [];
+    public ObservableCollection<string> ValidationWarnings { get; } = [];
+    public ObservableCollection<string> ValidationMissing { get; } = [];
+
+    public IEffectsManager? EffectsManager => _effectsManager;
+
+    public string CatalogSectionTitle =>
+        ActiveCategory == ModelCategory.Character ? "Lista de personajes" : "Lista de armas";
+
+    public bool IsValidationReady => ValidationSeverity == ModelValidationSeverity.Ready;
+    public bool IsValidationWarning => ValidationSeverity == ModelValidationSeverity.Warning;
+    public bool IsValidationIncomplete => ValidationSeverity == ModelValidationSeverity.Incomplete;
+
+    partial void OnActiveCategoryChanged(ModelCategory value)
+    {
+        OnPropertyChanged(nameof(CatalogSectionTitle));
+    }
+
+    partial void OnValidationSeverityChanged(ModelValidationSeverity value)
+    {
+        OnPropertyChanged(nameof(IsValidationReady));
+        OnPropertyChanged(nameof(IsValidationWarning));
+        OnPropertyChanged(nameof(IsValidationIncomplete));
+    }
+
+    partial void OnSearchQueryChanged(string value) => ApplySearchFilter();
+
+    partial void OnSelectedModelChanged(Tf2ModelCatalogItem? value)
+    {
+        if (value is not null && !_disposed)
+        {
+            LoadModelIntoViewport(value);
+        }
+    }
+
+    [RelayCommand]
+    private void BackToHome() => _navigationService.NavigateToHome();
+
+    [RelayCommand]
+    private void ChangeCategory() => _navigationService.NavigateToProject(Project);
+
+    [RelayCommand]
+    private async Task SwitchCategoryAsync(ModelCategory category)
+    {
+        if (ActiveCategory == category)
+        {
+            return;
+        }
+
+        ActiveCategory = category;
+        Project.SelectedModelCategory = category;
+        Project.UpdatedAtUtc = DateTimeOffset.UtcNow;
+        await _projectRepository.SaveAsync(Project);
+
+        RefreshCatalog();
+        StatusMessage = category == ModelCategory.Character
+            ? "Mostrando lista de personajes de TF2."
+            : "Mostrando lista de armas de TF2.";
+    }
+
+    [RelayCommand]
+    private void ResetCamera()
+    {
+        Camera = CreateDefaultCamera();
+        StatusMessage = "Cámara 3D restablecida.";
+    }
+
+    [RelayCommand]
+    private async Task ImportModelFileAsync()
+    {
+        var pickedFile = _filePickerService.PickModelFile(Project.RootDirectory);
+        if (string.IsNullOrWhiteSpace(pickedFile))
+        {
+            return;
+        }
+
+        var result = await _modelWorkspaceService.ImportModelFileAsync(Project, pickedFile, ActiveCategory);
+        if (result.IsFailure)
+        {
+            await _dialogService.ShowMessageAsync("Error al importar modelo", result.ErrorMessage!, isError: true);
+            return;
+        }
+
+        ApplyValidationResult(result.Value!.Validation);
+        RefreshCatalog(preferredPath: result.Value.PrimaryRelativePath);
+        StatusMessage = $"Importado ({result.Value.FilesImported} archivo(s)). {result.Value.Validation.Headline}";
+        _logger.LogInformation("Modelo importado al proyecto {Project}: {Path}", Project.Name, result.Value.PrimaryRelativePath);
+    }
+
+    [RelayCommand]
+    private async Task ImportModelFolderAsync()
+    {
+        var folder = _folderPickerService.PickFolder(
+            Project.RootDirectory,
+            "Seleccionar carpeta del mod (con models/ y materials/)");
+        if (string.IsNullOrWhiteSpace(folder))
+        {
+            return;
+        }
+
+        var result = await _modelWorkspaceService.ImportModelFolderAsync(Project, folder, ActiveCategory);
+        if (result.IsFailure)
+        {
+            await _dialogService.ShowMessageAsync("Error al importar carpeta", result.ErrorMessage!, isError: true);
+            return;
+        }
+
+        ApplyValidationResult(result.Value!.Validation);
+        RefreshCatalog(preferredPath: result.Value.PrimaryRelativePath);
+        StatusMessage = $"Carpeta importada ({result.Value.FilesImported} archivo(s)). {result.Value.Validation.Headline}";
+    }
+
+    [RelayCommand]
+    private async Task DownloadZipAsync()
+    {
+        var defaultFileName = $"{SanitizeFileName(Project.Name)}_model.zip";
+        var destZip = _filePickerService.PickSaveZipFile(defaultFileName, Project.RootDirectory);
+        if (string.IsNullOrWhiteSpace(destZip))
+        {
+            return;
+        }
+
+        var exportResult = await _modelWorkspaceService.ExportToZipAsync(Project, destZip);
+        if (exportResult.IsFailure)
+        {
+            await _dialogService.ShowMessageAsync("No se pudo generar el .zip", exportResult.ErrorMessage!, isError: true);
+            return;
+        }
+
+        var summary = $"Se empaquetaron {exportResult.Value!.FilesPackaged} archivo(s) en:\n{exportResult.Value.OutputZipPath}";
+        if (exportResult.Value.Warnings.Count > 0)
+        {
+            summary += "\n\nAdvertencias:\n• " + string.Join("\n• ", exportResult.Value.Warnings);
+        }
+
+        StatusMessage = $"Paquete .zip guardado en {Path.GetFileName(exportResult.Value.OutputZipPath)}.";
+        await _dialogService.ShowMessageAsync("Paquete .zip generado", summary);
+    }
+
+    [RelayCommand]
+    private async Task InstallToTf2Async()
+    {
+        var tf2Info = await _tf2InstallationService.DetectAsync();
+        if (!tf2Info.IsValid)
+        {
+            var pickedFolder = _folderPickerService.PickFolder(
+                null,
+                "Seleccionar carpeta 'tf' o 'tf/custom' de Team Fortress 2");
+            if (string.IsNullOrWhiteSpace(pickedFolder))
+            {
+                return;
+            }
+
+            var saveTf2 = await _tf2InstallationService.SaveManualDirectoryAsync(pickedFolder);
+            if (saveTf2.IsFailure)
+            {
+                await _dialogService.ShowMessageAsync("Carpeta TF2 inválida", saveTf2.ErrorMessage!, isError: true);
+                return;
+            }
+
+            tf2Info = saveTf2.Value!;
+        }
+
+        var installResult = await _modelWorkspaceService.InstallToTf2CustomAsync(
+            Project,
+            tf2Info,
+            overwriteConfirmed: false);
+
+        if (installResult.IsFailure &&
+            string.Equals(installResult.ErrorCode, "Model.OverwriteConfirmationRequired", StringComparison.Ordinal))
+        {
+            var confirmed = await _dialogService.ConfirmActionAsync(
+                "Reemplazar modelo existente en tf/custom/",
+                $"{installResult.ErrorMessage}\n\n¿Deseas continuar?");
+            if (!confirmed)
+            {
+                return;
+            }
+
+            installResult = await _modelWorkspaceService.InstallToTf2CustomAsync(
+                Project,
+                tf2Info,
+                overwriteConfirmed: true);
+        }
+
+        if (installResult.IsFailure)
+        {
+            await _dialogService.ShowMessageAsync("No se pudo incrustar en TF2", installResult.ErrorMessage!, isError: true);
+            return;
+        }
+
+        var info = installResult.Value!;
+        var message = $"Modelo instalado en:\n{info.InstalledDirectory}\n\nArchivos copiados: {info.FilesCopied}";
+        if (!string.IsNullOrWhiteSpace(info.BackupDirectory))
+        {
+            message += $"\nRespaldo creado en:\n{info.BackupDirectory}";
+        }
+
+        if (info.Warnings.Count > 0)
+        {
+            message += "\n\nNotas:\n• " + string.Join("\n• ", info.Warnings);
+        }
+
+        StatusMessage = $"Incrustado en tf/custom ({info.FilesCopied} archivo(s)).";
+        await _dialogService.ShowMessageAsync("Incrustado en Team Fortress 2", message);
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+
+        try
+        {
+            if (SceneRoot is IDisposable disposableScene)
+            {
+                disposableScene.Dispose();
+            }
+
+            SceneRoot = null;
+            PreviewGeometry = null;
+
+            var manager = _effectsManager;
+            _effectsManager = null;
+            OnPropertyChanged(nameof(EffectsManager));
+            manager?.Dispose();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Advertencia al liberar recursos DirectX de HelixToolkit.");
+        }
+    }
+
+    private async Task InitializeWorkspaceAsync()
+    {
+        try
+        {
+            var tf2Info = await _tf2InstallationService.DetectAsync();
+            if (_disposed)
+            {
+                return;
+            }
+
+            _detectedTfDirectory = tf2Info.IsValid ? tf2Info.TfDirectory : null;
+
+            var validation = await _modelWorkspaceService.ValidateProjectAsync(Project);
+            if (_disposed)
+            {
+                return;
+            }
+
+            ApplyValidationResult(validation);
+            RefreshCatalog();
+            StatusMessage = $"{CatalogSectionTitle} cargada ({FilteredCatalogItems.Count} modelos).";
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error inicializando espacio de modelos 3D.");
+            StatusMessage = $"Error al inicializar visor 3D: {ex.Message}";
+        }
+    }
+
+    private void RefreshCatalog(string? preferredPath = null)
+    {
+        _allCatalogItems = Tf2ModelCatalog.DiscoverProjectAndLocalModels(
+            Project.RootDirectory,
+            _detectedTfDirectory,
+            ActiveCategory);
+
+        ApplySearchFilter();
+
+        if (!string.IsNullOrWhiteSpace(preferredPath))
+        {
+            var match = FilteredCatalogItems.FirstOrDefault(i =>
+                string.Equals(i.RelativeMdlPath, preferredPath, StringComparison.OrdinalIgnoreCase));
+            if (match is not null)
+            {
+                SelectedModel = match;
+                return;
+            }
+        }
+
+        SelectedModel = FilteredCatalogItems.FirstOrDefault(i => i.IsImported)
+            ?? FilteredCatalogItems.FirstOrDefault();
+    }
+
+    private void ApplySearchFilter()
+    {
+        var query = SearchQuery.Trim();
+        var filtered = string.IsNullOrWhiteSpace(query)
+            ? _allCatalogItems
+            : _allCatalogItems.Where(i =>
+                i.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                i.RelativeMdlPath.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                i.Description.Contains(query, StringComparison.OrdinalIgnoreCase))
+              .ToList();
+
+        FilteredCatalogItems.Clear();
+        foreach (var item in filtered)
+        {
+            FilteredCatalogItems.Add(item);
+        }
+    }
+
+    private void LoadModelIntoViewport(Tf2ModelCatalogItem item)
+    {
+        ActiveModelTitle = item.DisplayName;
+        ActiveModelSubtitle = item.RelativeMdlPath;
+
+        if (SceneRoot is IDisposable previousScene)
+        {
+            previousScene.Dispose();
+        }
+
+        SceneRoot = null;
+        PreviewGeometry = null;
+        PreviewMaterial = item.Category == ModelCategory.Weapon
+            ? PhongMaterials.Orange
+            : PhongMaterials.Blue;
+
+        if (!string.IsNullOrWhiteSpace(item.LocalFilePath) && File.Exists(item.LocalFilePath))
+        {
+            var ext = Path.GetExtension(item.LocalFilePath).ToLowerInvariant();
+            if (ext is ".obj" or ".fbx" or ".glb" or ".gltf")
+            {
+                if (TryLoadSceneWithAssimp(item.LocalFilePath, out var sceneRoot) && sceneRoot is not null)
+                {
+                    SceneRoot = sceneRoot;
+                    Camera = CreateDefaultCamera();
+                    ViewerNotice = $"Modelo 3D '{Path.GetFileName(item.LocalFilePath)}' cargado con Assimp/SharpDX. Arrastra para rotar y usa la rueda para acercar.";
+                    return;
+                }
+
+                if (ext == ".obj")
+                {
+                    var objData = ObjMeshLoader.Load(item.LocalFilePath);
+                    if (objData is not null)
+                    {
+                        PreviewGeometry = ModelPreviewMeshFactory.BuildFromObjData(objData);
+                        Camera = CreateCameraForObj(objData);
+                        ViewerNotice = $"Malla .obj '{Path.GetFileName(item.LocalFilePath)}' ({objData.TriangleCount} triángulos).";
+                        return;
+                    }
+                }
+
+                PreviewGeometry = ModelPreviewMeshFactory.BuildPreviewMesh(item);
+                Camera = CreateDefaultCamera();
+                ViewerNotice = $"No se pudo decodificar la malla directa de '{Path.GetFileName(item.LocalFilePath)}'; se muestra geometría de respaldo.";
+                return;
+            }
+
+            if (ext == ".mdl")
+            {
+                var header = MdlHeaderReader.Read(item.LocalFilePath);
+                PreviewGeometry = ModelPreviewMeshFactory.BuildPreviewMesh(item, header);
+                Camera = CreateDefaultCamera();
+                ViewerNotice = header.IsValid
+                    ? $"Modelo Source binario '{header.InternalName}' (IDST v{header.Version}, {header.BodyPartCount} bodyparts). Se muestra silueta/límites proporcionales en el visor; TF2 cargará la malla compilada al exportar."
+                    : $"Archivo .mdl sin cabecera IDST estándar; se muestra silueta proporcional de referencia.";
+                return;
+            }
+        }
+
+        PreviewGeometry = ModelPreviewMeshFactory.BuildPreviewMesh(item);
+        Camera = CreateDefaultCamera();
+        ViewerNotice = $"Referencia TF2 ({item.RelativeMdlPath}). Importa un .obj/.fbx/.glb/.mdl o paquete .zip en el panel derecho para inspeccionar y exportar tu mod.";
+    }
+
+    private bool TryLoadSceneWithAssimp(string filePath, out SceneNode? sceneRoot)
+    {
+        sceneRoot = null;
+        try
+        {
+            using var importer = new Importer();
+            var scene = importer.Load(filePath);
+            if (scene?.Root is not null)
+            {
+                sceneRoot = scene.Root;
+                return true;
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Assimp no pudo cargar '{FilePath}'. Se usará cargador/respaldo alternativo.", filePath);
+        }
+
+        return false;
+    }
+
+    private void ApplyValidationResult(ModelValidationResult result)
+    {
+        ValidationSeverity = result.Severity;
+        ValidationHeadline = result.Headline;
+
+        ValidationDetails.Clear();
+        foreach (var d in result.Details)
+        {
+            ValidationDetails.Add(d);
+        }
+
+        ValidationWarnings.Clear();
+        foreach (var w in result.Warnings)
+        {
+            ValidationWarnings.Add(w);
+        }
+
+        ValidationMissing.Clear();
+        foreach (var m in result.MissingRequirements)
+        {
+            ValidationMissing.Add(m);
+        }
+    }
+
+    private static PerspectiveCamera CreateDefaultCamera() => new()
+    {
+        Position = new Point3D(4.2, 2.8, 5.4),
+        LookDirection = new Vector3D(-4.2, -1.7, -5.4),
+        UpDirection = new Vector3D(0, 1, 0),
+        FieldOfView = 45
+    };
+
+    private static PerspectiveCamera CreateCameraForObj(ObjMeshData data)
+    {
+        var cx = (data.BoundsMin.X + data.BoundsMax.X) * 0.5;
+        var cy = (data.BoundsMin.Y + data.BoundsMax.Y) * 0.5;
+        var cz = (data.BoundsMin.Z + data.BoundsMax.Z) * 0.5;
+
+        var spanX = data.BoundsMax.X - data.BoundsMin.X;
+        var spanY = data.BoundsMax.Y - data.BoundsMin.Y;
+        var spanZ = data.BoundsMax.Z - data.BoundsMin.Z;
+        var radius = Math.Max(1.0, Math.Sqrt(spanX * spanX + spanY * spanY + spanZ * spanZ) * 0.5);
+        var dist = radius * 2.6;
+
+        return new PerspectiveCamera
+        {
+            Position = new Point3D(cx + dist * 0.7, cy + dist * 0.45, cz + dist * 0.85),
+            LookDirection = new Vector3D(-dist * 0.7, -dist * 0.45, -dist * 0.85),
+            UpDirection = new Vector3D(0, 1, 0),
+            FieldOfView = 45
+        };
+    }
+
+    private static string SanitizeFileName(string name)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var cleaned = new string(name.Trim().Select(ch => invalid.Contains(ch) ? '_' : ch).ToArray());
+        return string.IsNullOrWhiteSpace(cleaned) ? "modelo_tf2" : cleaned;
+    }
+}

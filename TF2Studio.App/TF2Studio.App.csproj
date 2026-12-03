@@ -1,0 +1,37 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageReference Include="Dirkster.AvalonDock" Version="5.1.0" />
+    <PackageReference Include="Dirkster.AvalonDock.Themes.Arc" Version="5.1.0" />
+    <PackageReference Include="HelixToolkit.SharpDX.Assimp" Version="3.1.2" />
+    <PackageReference Include="HelixToolkit.Wpf.SharpDX" Version="3.1.2" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Logging" Version="11.0.0" />
+    <PackageReference Include="WPF-UI" Version="4.3.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\TF2Studio.Application\TF2Studio.Application.csproj" />
+    <ProjectReference Include="..\TF2Studio.Core\TF2Studio.Core.csproj" />
+    <ProjectReference Include="..\TF2Studio.HUD\TF2Studio.HUD.csproj" />
+    <ProjectReference Include="..\TF2Studio.Infrastructure\TF2Studio.Infrastructure.csproj" />
+    <ProjectReference Include="..\TF2Studio.Models\TF2Studio.Models.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\Templates\DefaultTF2\**\*">
+      <Link>Templates\DefaultTF2\%(RecursiveDir)%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
+</Project>

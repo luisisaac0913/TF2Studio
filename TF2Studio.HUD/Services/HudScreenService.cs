@@ -1,0 +1,645 @@
+using System.Text;
+using TF2Studio.Core.DTOs;
+using TF2Studio.Core.Entities;
+using TF2Studio.Core.Results;
+using TF2Studio.HUD.Layout;
+using TF2Studio.HUD.Materials;
+using TF2Studio.HUD.Models;
+using TF2Studio.HUD.Scheme;
+using TF2Studio.HUD.Screens;
+using TF2Studio.HUD.Vdf;
+
+namespace TF2Studio.HUD.Services;
+
+public sealed record HudExportResult(
+    string OutputDirectory,
+    int FilesExported,
+    IReadOnlyList<string> Warnings);
+
+public sealed record ImportedMediaResource(
+    string VguiImageValue,
+    string AbsoluteFilePath,
+    bool IsGif);
+
+public interface IHudScreenService
+{
+    Task<Result<HudScreenDocument>> LoadScreenAsync(
+        StudioProject project,
+        HudScreenDefinition definition,
+        CancellationToken cancellationToken = default);
+
+    Task<Result> SaveScreenAsync(
+        HudScreenDocument screenDocument,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<VdfDocument>> LoadClientSchemeAsync(
+        StudioProject project,
+        CancellationToken cancellationToken = default);
+
+    Task<Result> SaveClientSchemeAsync(
+        StudioProject project,
+        VdfDocument schemeDocument,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<ImportedMediaResource>> ImportMediaAssetAsync(
+        StudioProject project,
+        string sourceFilePath,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<HudExportResult>> ExportHudAsync(
+        StudioProject project,
+        string targetParentDirectory,
+        CancellationToken cancellationToken = default);
+
+    Task<HudExportValidationResult> ValidateHudForExportAsync(
+        StudioProject project,
+        CancellationToken cancellationToken = default);
+
+    IReadOnlyList<string> DetectConflictingCustomHuds(
+        string customRootDirectory,
+        string currentHudName);
+
+    Task<Result<HudInstallResult>> InstallToCustomAsync(
+        StudioProject project,
+        string customRootDirectory,
+        CancellationToken cancellationToken = default);
+
+    Task<Result> UninstallFromCustomAsync(
+        string hudName,
+        string customRootDirectory,
+        CancellationToken cancellationToken = default);
+}
+
+public sealed class HudScreenService : IHudScreenService
+{
+    private readonly VdfParser _vdfParser;
+    private readonly VdfSerializer _vdfSerializer;
+    private readonly HudScreenParser _screenParser;
+
+    public HudScreenService(
+        VdfParser vdfParser,
+        VdfSerializer vdfSerializer,
+        HudScreenParser screenParser)
+    {
+        _vdfParser = vdfParser;
+        _vdfSerializer = vdfSerializer;
+        _screenParser = screenParser;
+    }
+
+    public Task<Result<HudScreenDocument>> LoadScreenAsync(
+        StudioProject project,
+        HudScreenDefinition definition,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var fullPath = Path.GetFullPath(Path.Combine(project.RootDirectory, definition.RelativePath));
+            if (!File.Exists(fullPath))
+            {
+                TryCopyFromBundledTemplate(definition.RelativePath, fullPath);
+            }
+
+            if (!File.Exists(fullPath))
+            {
+                return Task.FromResult(Result<HudScreenDocument>.Failure(
+                    "Hud.ScreenNotFound",
+                    $"No se encontró el archivo '{definition.RelativePath}' en el proyecto."));
+            }
+
+            var doc = _screenParser.ParseFile(definition, fullPath);
+            return Task.FromResult(Result<HudScreenDocument>.Success(doc));
+        }
+        catch (Exception ex)
+        {
+            return Task.FromResult(Result<HudScreenDocument>.Failure(
+                "Hud.LoadFailed",
+                $"Error al leer '{definition.RelativePath}': {ex.Message}"));
+        }
+    }
+
+    public async Task<Result> SaveScreenAsync(
+        HudScreenDocument screenDocument,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            foreach (var element in screenDocument.Elements)
+            {
+                _screenParser.SyncElementToVdf(screenDocument, element);
+            }
+
+            var serialized = _vdfSerializer.Serialize(screenDocument.VdfDocument);
+            await WriteTextAtomicallyAsync(screenDocument.FilePath, serialized, createBackup: true, cancellationToken);
+            return Result.Success();
+        }
+        catch (Exception ex)
+        {
+            return Result.Failure("Hud.SaveFailed", $"No se pudo guardar '{screenDocument.RelativePath}': {ex.Message}");
+        }
+    }
+
+    public async Task<Result<VdfDocument>> LoadClientSchemeAsync(
+        StudioProject project,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var schemePath = Path.GetFullPath(Path.Combine(project.RootDirectory, "resource", "clientscheme.res"));
+            if (!File.Exists(schemePath))
+            {
+                TryCopyFromBundledTemplate("resource/clientscheme.res", schemePath);
+            }
+
+            if (!File.Exists(schemePath))
+            {
+                return Result<VdfDocument>.Failure(
+                    "Hud.ClientSchemeNotFound",
+                    "No se encontró 'resource/clientscheme.res' en el proyecto.");
+            }
+
+            var content = await File.ReadAllTextAsync(schemePath, cancellationToken);
+            return Result<VdfDocument>.Success(_vdfParser.Parse(content));
+        }
+        catch (Exception ex)
+        {
+            return Result<VdfDocument>.Failure(
+                "Hud.ClientSchemeLoadFailed",
+                $"Error al leer ClientScheme.res: {ex.Message}");
+        }
+    }
+
+    public async Task<Result> SaveClientSchemeAsync(
+        StudioProject project,
+        VdfDocument schemeDocument,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var schemePath = Path.GetFullPath(Path.Combine(project.RootDirectory, "resource", "clientscheme.res"));
+            var serialized = _vdfSerializer.Serialize(schemeDocument);
+            await WriteTextAtomicallyAsync(schemePath, serialized, createBackup: true, cancellationToken);
+            return Result.Success();
+        }
+        catch (Exception ex)
+        {
+            return Result.Failure(
+                "Hud.ClientSchemeSaveFailed",
+                $"No se pudo guardar ClientScheme.res: {ex.Message}");
+        }
+    }
+
+    public async Task<Result<ImportedMediaResource>> ImportMediaAssetAsync(
+        StudioProject project,
+        string sourceFilePath,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(sourceFilePath) || !File.Exists(sourceFilePath))
+        {
+            return Result<ImportedMediaResource>.Failure(
+                "Hud.MediaNotFound",
+                "El archivo de imagen seleccionado no existe.");
+        }
+
+        try
+        {
+            var ext = Path.GetExtension(sourceFilePath).ToLowerInvariant();
+            var isGif = ext == ".gif";
+            var baseName = SanitizeFileName(Path.GetFileNameWithoutExtension(sourceFilePath));
+
+            if (!isGif)
+            {
+                var materialsDir = Path.Combine(project.RootDirectory, "materials", "vgui", "tf2studio");
+                Directory.CreateDirectory(materialsDir);
+
+                var uniqueStem = baseName;
+                var counter = 1;
+                while (File.Exists(Path.Combine(materialsDir, $"{uniqueStem}.vtf")) ||
+                       File.Exists(Path.Combine(materialsDir, $"{uniqueStem}.png")))
+                {
+                    uniqueStem = $"{baseName}_{counter}";
+                    counter++;
+                }
+
+                var pngBytes = await File.ReadAllBytesAsync(sourceFilePath, cancellationToken);
+                var vtfBytes = VtfGenerator.CreateVtfFromPngBytes(pngBytes);
+                var vmtText = VtfGenerator.BuildVmtContent($"vgui/tf2studio/{uniqueStem}");
+
+                var pngPreviewPath = Path.Combine(materialsDir, $"{uniqueStem}.png");
+                var vtfPath = Path.Combine(materialsDir, $"{uniqueStem}.vtf");
+                var vmtPath = Path.Combine(materialsDir, $"{uniqueStem}.vmt");
+
+                await File.WriteAllBytesAsync(pngPreviewPath, pngBytes, cancellationToken);
+                await File.WriteAllBytesAsync(vtfPath, vtfBytes, cancellationToken);
+                await File.WriteAllTextAsync(vmtPath, vmtText, new UTF8Encoding(false), cancellationToken);
+
+                // En Source Engine ImagePanel resuelve rutas relativas a materials/vgui/
+                var vguiImage = $"tf2studio/{uniqueStem}";
+                return Result<ImportedMediaResource>.Success(
+                    new ImportedMediaResource(vguiImage, pngPreviewPath, IsGif: false));
+            }
+
+            var customMaterialsDir = Path.Combine(project.RootDirectory, "materials", "vgui", "custom");
+            Directory.CreateDirectory(customMaterialsDir);
+
+            var safeFileName = $"{baseName}{ext}";
+            var targetPath = Path.Combine(customMaterialsDir, safeFileName);
+            var gifCounter = 1;
+            while (File.Exists(targetPath))
+            {
+                safeFileName = $"{baseName}_{gifCounter}{ext}";
+                targetPath = Path.Combine(customMaterialsDir, safeFileName);
+                gifCounter++;
+            }
+
+            await using var src = new FileStream(sourceFilePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            await using var dst = new FileStream(targetPath, FileMode.Create, FileAccess.Write, FileShare.None);
+            await src.CopyToAsync(dst, cancellationToken);
+
+            var gifVguiImage = $"custom/{safeFileName}";
+            return Result<ImportedMediaResource>.Success(
+                new ImportedMediaResource(gifVguiImage, targetPath, IsGif: true));
+        }
+        catch (Exception ex)
+        {
+            return Result<ImportedMediaResource>.Failure(
+                "Hud.MediaImportFailed",
+                $"No se pudo importar la imagen: {ex.Message}");
+        }
+    }
+
+    public async Task<HudExportValidationResult> ValidateHudForExportAsync(
+        StudioProject project,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(project.RootDirectory) || !Directory.Exists(project.RootDirectory))
+        {
+            return new HudExportValidationResult(false, "La carpeta del proyecto HUD no existe.", []);
+        }
+
+        var infoVdfPath = Path.Combine(project.RootDirectory, "info.vdf");
+        if (!File.Exists(infoVdfPath))
+        {
+            return new HudExportValidationResult(
+                false,
+                "Falta el archivo obligatorio 'info.vdf' en la raíz del proyecto HUD.",
+                []);
+        }
+
+        try
+        {
+            var infoContent = await File.ReadAllTextAsync(infoVdfPath, cancellationToken);
+            var infoDoc = _vdfParser.Parse(infoContent);
+            var root = infoDoc.FirstRootBlock;
+            var uiVersion = root?.GetPropertyValue("ui_version");
+            if (!string.Equals(uiVersion?.Trim(), "3", StringComparison.Ordinal))
+            {
+                return new HudExportValidationResult(
+                    false,
+                    "El archivo 'info.vdf' debe contener '\"ui_version\" \"3\"' para ser válido en Team Fortress 2.",
+                    []);
+            }
+        }
+        catch (Exception ex)
+        {
+            return new HudExportValidationResult(false, $"No se pudo validar 'info.vdf': {ex.Message}", []);
+        }
+
+        var hasResources =
+            Directory.Exists(Path.Combine(project.RootDirectory, "resource")) ||
+            Directory.Exists(Path.Combine(project.RootDirectory, "scripts")) ||
+            Directory.Exists(Path.Combine(project.RootDirectory, "materials"));
+
+        if (!hasResources)
+        {
+            return new HudExportValidationResult(
+                false,
+                "El proyecto no contiene carpetas de recursos HUD (resource/, scripts/ o materials/).",
+                []);
+        }
+
+        var gifFiles = Directory
+            .EnumerateFiles(project.RootDirectory, "*.gif", SearchOption.AllDirectories)
+            .Where(path => !IsInsideBackupsDirectory(project.RootDirectory, path))
+            .Select(path => Path.GetRelativePath(project.RootDirectory, path).Replace('\\', '/'))
+            .ToList();
+
+        var warnings = new List<string>();
+        if (gifFiles.Count > 0)
+        {
+            warnings.Add(
+                $"Se detectaron {gifFiles.Count} archivo(s) GIF ({string.Join(", ", gifFiles.Take(3))}). " +
+                "Para que Team Fortress 2 los muestre animados dentro del juego, requieren conversión externa a .vtf animado; el resto del HUD se exportará con normalidad.");
+        }
+
+        var hasCircleShapes = Directory
+            .EnumerateFiles(project.RootDirectory, "*.res", SearchOption.AllDirectories)
+            .Where(path => !IsInsideBackupsDirectory(project.RootDirectory, path))
+            .Any(path =>
+            {
+                try
+                {
+                    var text = File.ReadAllText(path);
+                    return text.Contains("\"tf2studio_shape\"", StringComparison.OrdinalIgnoreCase) &&
+                           text.Contains("\"circle\"", StringComparison.OrdinalIgnoreCase);
+                }
+                catch
+                {
+                    return false;
+                }
+            });
+
+        if (hasCircleShapes)
+        {
+            warnings.Add(
+                "Se detectaron elementos Círculo: Source Engine VGUI los dibuja con esquinas redondeadas (PaintBackgroundType \"2\"); para un círculo perfecto en TF2 se requiere asignar una textura .vtf circular.");
+        }
+
+        return new HudExportValidationResult(true, null, warnings);
+    }
+
+    public IReadOnlyList<string> DetectConflictingCustomHuds(
+        string customRootDirectory,
+        string currentHudName)
+    {
+        if (string.IsNullOrWhiteSpace(customRootDirectory) || !Directory.Exists(customRootDirectory))
+        {
+            return [];
+        }
+
+        var conflicts = new List<string>();
+        foreach (var dir in Directory.EnumerateDirectories(customRootDirectory))
+        {
+            var name = Path.GetFileName(dir);
+            if (string.Equals(name, currentHudName, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var hasInfoVdf = File.Exists(Path.Combine(dir, "info.vdf"));
+            var hasResourceUi = Directory.Exists(Path.Combine(dir, "resource", "ui"));
+            if (hasInfoVdf || hasResourceUi)
+            {
+                conflicts.Add(name);
+            }
+        }
+
+        conflicts.Sort(StringComparer.OrdinalIgnoreCase);
+        return conflicts;
+    }
+
+    public async Task<Result<HudExportResult>> ExportHudAsync(
+        StudioProject project,
+        string targetParentDirectory,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(targetParentDirectory))
+        {
+            return Result<HudExportResult>.Failure("Hud.ExportEmptyTarget", "Selecciona una carpeta destino para exportar.");
+        }
+
+        var validation = await ValidateHudForExportAsync(project, cancellationToken);
+        if (!validation.IsValid)
+        {
+            return Result<HudExportResult>.Failure("Hud.ExportValidationFailed", validation.ErrorMessage!);
+        }
+
+        try
+        {
+            var exportRoot = Path.Combine(Path.GetFullPath(targetParentDirectory), project.Name);
+            var exportedCount = await CopyDirectoryFilesAsync(
+                project.RootDirectory,
+                exportRoot,
+                skipEditorMetadata: true,
+                cancellationToken);
+
+            return Result<HudExportResult>.Success(
+                new HudExportResult(exportRoot, exportedCount, validation.Warnings));
+        }
+        catch (Exception ex)
+        {
+            return Result<HudExportResult>.Failure("Hud.ExportFailed", $"No se pudo exportar el HUD: {ex.Message}");
+        }
+    }
+
+    public async Task<Result<HudInstallResult>> InstallToCustomAsync(
+        StudioProject project,
+        string customRootDirectory,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(customRootDirectory))
+        {
+            return Result<HudInstallResult>.Failure("Hud.InstallEmptyTarget", "Selecciona una carpeta tf/custom válida.");
+        }
+
+        var validation = await ValidateHudForExportAsync(project, cancellationToken);
+        if (!validation.IsValid)
+        {
+            return Result<HudInstallResult>.Failure("Hud.InstallValidationFailed", validation.ErrorMessage!);
+        }
+
+        try
+        {
+            var fullCustomRoot = Path.GetFullPath(customRootDirectory);
+            Directory.CreateDirectory(fullCustomRoot);
+
+            var installTarget = Path.Combine(fullCustomRoot, project.Name);
+            string? backupDir = null;
+
+            if (Directory.Exists(installTarget))
+            {
+                backupDir = Path.Combine(
+                    project.RootDirectory,
+                    "Backups",
+                    $"{project.Name}_{DateTime.Now:yyyyMMdd_HHmmss_fff}");
+
+                await CopyDirectoryFilesAsync(
+                    installTarget,
+                    backupDir,
+                    skipEditorMetadata: false,
+                    cancellationToken);
+
+                Directory.Delete(installTarget, recursive: true);
+            }
+
+            var copiedCount = await CopyDirectoryFilesAsync(
+                project.RootDirectory,
+                installTarget,
+                skipEditorMetadata: true,
+                cancellationToken);
+
+            return Result<HudInstallResult>.Success(
+                new HudInstallResult(installTarget, backupDir, copiedCount, validation.Warnings));
+        }
+        catch (Exception ex)
+        {
+            return Result<HudInstallResult>.Failure("Hud.InstallFailed", $"No se pudo instalar el HUD en tf/custom/: {ex.Message}");
+        }
+    }
+
+    public Task<Result> UninstallFromCustomAsync(
+        string hudName,
+        string customRootDirectory,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(hudName) || string.IsNullOrWhiteSpace(customRootDirectory))
+        {
+            return Task.FromResult(Result.Failure("Hud.UninstallInvalidArgs", "Especifica el nombre del HUD y la carpeta tf/custom/."));
+        }
+
+        try
+        {
+            var targetDir = Path.Combine(Path.GetFullPath(customRootDirectory), hudName.Trim());
+            if (Directory.Exists(targetDir))
+            {
+                Directory.Delete(targetDir, recursive: true);
+            }
+
+            return Task.FromResult(Result.Success());
+        }
+        catch (Exception ex)
+        {
+            return Task.FromResult(Result.Failure("Hud.UninstallFailed", $"No se pudo desinstalar el HUD: {ex.Message}"));
+        }
+    }
+
+    private static async Task<int> CopyDirectoryFilesAsync(
+        string sourceRoot,
+        string destinationRoot,
+        bool skipEditorMetadata,
+        CancellationToken cancellationToken)
+    {
+        Directory.CreateDirectory(destinationRoot);
+        var copied = 0;
+
+        foreach (var filePath in Directory.EnumerateFiles(sourceRoot, "*", SearchOption.AllDirectories))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (skipEditorMetadata)
+            {
+                var fileName = Path.GetFileName(filePath);
+                if (fileName.EndsWith(".tf2studio.json", StringComparison.OrdinalIgnoreCase) ||
+                    fileName.EndsWith(".bak", StringComparison.OrdinalIgnoreCase) ||
+                    fileName.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase) ||
+                    fileName.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ||
+                    IsInsideBackupsDirectory(sourceRoot, filePath))
+                {
+                    continue;
+                }
+            }
+
+            var relative = Path.GetRelativePath(sourceRoot, filePath);
+            var destFile = Path.Combine(destinationRoot, relative);
+            var destDir = Path.GetDirectoryName(destFile);
+            if (!string.IsNullOrEmpty(destDir))
+            {
+                Directory.CreateDirectory(destDir);
+            }
+
+            await using var src = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            await using var dst = new FileStream(destFile, FileMode.Create, FileAccess.Write, FileShare.None);
+            await src.CopyToAsync(dst, cancellationToken);
+            copied++;
+        }
+
+        return copied;
+    }
+
+    private static bool IsInsideBackupsDirectory(string projectRoot, string filePath)
+    {
+        var relative = Path.GetRelativePath(projectRoot, filePath);
+        return relative.StartsWith("Backups" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ||
+               relative.StartsWith("Backups/", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static async Task WriteTextAtomicallyAsync(
+        string destinationPath,
+        string content,
+        bool createBackup,
+        CancellationToken cancellationToken)
+    {
+        var fullPath = Path.GetFullPath(destinationPath);
+        var directory = Path.GetDirectoryName(fullPath)!;
+        Directory.CreateDirectory(directory);
+
+        var tempPath = Path.Combine(directory, $".{Path.GetFileName(fullPath)}.{Guid.NewGuid():N}.tmp");
+        try
+        {
+            await File.WriteAllTextAsync(tempPath, content, new UTF8Encoding(false), cancellationToken);
+            if (createBackup && File.Exists(fullPath))
+            {
+                File.Copy(fullPath, $"{fullPath}.bak", overwrite: true);
+            }
+
+            File.Move(tempPath, fullPath, overwrite: true);
+        }
+        catch
+        {
+            if (File.Exists(tempPath))
+            {
+                try
+                {
+                    File.Delete(tempPath);
+                }
+                catch
+                {
+                    // Ignorar error de limpieza temporal.
+                }
+            }
+
+            throw;
+        }
+    }
+
+    private static string SanitizeFileName(string name)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var cleaned = new string(name.Select(ch => invalid.Contains(ch) ? '_' : ch).ToArray()).Trim();
+        return string.IsNullOrEmpty(cleaned) ? "imagen" : cleaned;
+    }
+
+    private static void TryCopyFromBundledTemplate(string relativePath, string destinationPath)
+    {
+        var templateRoot = ResolveDefaultTemplateDirectory();
+        if (templateRoot is null)
+        {
+            return;
+        }
+
+        var sourceFile = Path.GetFullPath(Path.Combine(templateRoot, relativePath));
+        if (!File.Exists(sourceFile))
+        {
+            return;
+        }
+
+        var destDir = Path.GetDirectoryName(destinationPath);
+        if (!string.IsNullOrEmpty(destDir))
+        {
+            Directory.CreateDirectory(destDir);
+        }
+
+        File.Copy(sourceFile, destinationPath, overwrite: false);
+    }
+
+    private static string? ResolveDefaultTemplateDirectory()
+    {
+        string[] roots = [AppContext.BaseDirectory, Directory.GetCurrentDirectory()];
+        foreach (var startDir in roots)
+        {
+            var current = new DirectoryInfo(startDir);
+            for (var depth = 0; current is not null && depth <= 10; depth++)
+            {
+                var candidate = Path.Combine(current.FullName, "Templates", "DefaultTF2");
+                if (Directory.Exists(candidate))
+                {
+                    return candidate;
+                }
+
+                current = current.Parent;
+            }
+        }
+
+        return null;
+    }
+}
+
