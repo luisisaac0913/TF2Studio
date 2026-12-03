@@ -93,8 +93,15 @@ public sealed class HudSubElementPreview
     public double Y { get; set; }
     public double Width { get; set; }
     public double Height { get; set; }
+    public int ZPos { get; set; }
+    public bool Visible { get; set; } = true;
+    public string? Font { get; set; }
     public string? LabelText { get; set; }
+    public string? TextAlignmentRaw { get; set; }
     public string? Image { get; set; }
+    public bool ScaleImage { get; set; }
+    public string? ImageDrawColorRaw { get; set; }
+    public string? BorderName { get; set; }
     public string? FgColorRaw { get; set; }
     public string? BgColorRaw { get; set; }
 }
@@ -129,7 +136,9 @@ public sealed class HudVisualElement
     public string? FillColorRaw { get; set; }
     public string? Font { get; set; }
     public string? LabelText { get; set; }
+    public string? TextAlignmentRaw { get; set; }
     public string? Image { get; set; }
+    public string? ImageDrawColorRaw { get; set; }
     public bool ScaleImage { get; set; }
     public int Alpha { get; set; } = 255;
 
@@ -147,10 +156,22 @@ public sealed class HudVisualElement
     public string? PinToSiblingCorner { get; set; }
     public string? PinCornerToSibling { get; set; }
 
+    public bool IsParentContainer { get; set; }
+    public bool IsHudLayoutContainer { get; set; }
+    public bool IsRootScreenLocked { get; set; }
+    public string? ParentContainerId { get; set; }
+    public double ParentOffsetX { get; set; }
+    public double ParentOffsetY { get; set; }
+    public double? ParentContainerWidth { get; set; }
+    public double? ParentContainerHeight { get; set; }
+
     public bool IsInheritedFromBase { get; set; }
     public bool IsAddedByEditor { get; set; }
+    public bool IsHiddenByUser { get; set; }
+    public bool BoundsModifiedByUser { get; set; }
     public bool BgColorModifiedByUser { get; set; }
     public bool BorderModifiedByUser { get; set; }
+    public bool ImageModifiedByUser { get; set; }
 
     public List<HudSubElementPreview> SubElements { get; } = [];
 

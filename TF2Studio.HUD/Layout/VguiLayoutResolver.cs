@@ -62,8 +62,8 @@ public sealed class VguiLayoutResolver
 
         if (token.StartsWith("cs", StringComparison.OrdinalIgnoreCase))
         {
-            var factor = ParseDoubleOrZero(token[2..]);
-            return (containerSize / 2.0) + (factor * elementSize);
+            var (factor, extraOffset) = ParseScaleAndOffset(token[2..]);
+            return (containerSize / 2.0) + (factor * elementSize) + extraOffset;
         }
 
         if (token.StartsWith("c", StringComparison.OrdinalIgnoreCase))
@@ -74,8 +74,8 @@ public sealed class VguiLayoutResolver
 
         if (token.StartsWith("rs", StringComparison.OrdinalIgnoreCase))
         {
-            var factor = ParseDoubleOrZero(token[2..]);
-            return containerSize - (factor * elementSize);
+            var (factor, extraOffset) = ParseScaleAndOffset(token[2..]);
+            return containerSize - (factor * elementSize) + extraOffset;
         }
 
         if (token.StartsWith("r", StringComparison.OrdinalIgnoreCase))
@@ -104,8 +104,18 @@ public sealed class VguiLayoutResolver
         var containerW = parentWidth ?? CanvasWidth;
         var containerH = parentHeight ?? CanvasHeight;
 
-        var width = ResolveSize(wideRaw, containerW, 80.0);
-        var height = ResolveSize(tallRaw, containerH, 32.0);
+        var widthIsOrtho = IsOrthoSizeToken(wideRaw, out var widthOrthoFactor);
+        var heightIsOrtho = IsOrthoSizeToken(tallRaw, out var heightOrthoFactor);
+
+        var width = widthIsOrtho
+            ? (heightIsOrtho ? 80.0 : ResolveSize(tallRaw, containerH, 32.0) * widthOrthoFactor)
+            : ResolveSize(wideRaw, containerW, 80.0);
+        var height = heightIsOrtho
+            ? (widthIsOrtho ? 32.0 : width * heightOrthoFactor)
+            : ResolveSize(tallRaw, containerH, 32.0);
+        width = Math.Max(1.0, width);
+        height = Math.Max(1.0, height);
+
         var x = ResolveCoordinate(xposRaw, containerW, width, 0.0);
         var y = ResolveCoordinate(yposRaw, containerH, height, 0.0);
 
@@ -126,8 +136,17 @@ public sealed class VguiLayoutResolver
         var containerW = parentWidth ?? CanvasWidth;
         var containerH = parentHeight ?? CanvasHeight;
 
-        var width = ResolveSize(wideRaw, containerW, 80.0);
-        var height = ResolveSize(tallRaw, containerH, 32.0);
+        var widthIsOrtho = IsOrthoSizeToken(wideRaw, out var widthOrthoFactor);
+        var heightIsOrtho = IsOrthoSizeToken(tallRaw, out var heightOrthoFactor);
+
+        var width = widthIsOrtho
+            ? (heightIsOrtho ? 80.0 : ResolveSize(tallRaw, containerH, 32.0) * widthOrthoFactor)
+            : ResolveSize(wideRaw, containerW, 80.0);
+        var height = heightIsOrtho
+            ? (widthIsOrtho ? 32.0 : width * heightOrthoFactor)
+            : ResolveSize(tallRaw, containerH, 32.0);
+        width = Math.Max(1.0, width);
+        height = Math.Max(1.0, height);
 
         var (siblingX, siblingY) = GetCornerPoint(siblingRect, pinToSiblingCornerRaw);
         var (selfOffsetX, selfOffsetY) = GetCornerOffset(width, height, pinCornerToSiblingRaw);
@@ -185,6 +204,24 @@ public sealed class VguiLayoutResolver
         return ((int)Math.Round(clamped)).ToString(CultureInfo.InvariantCulture);
     }
 
+    /// <summary>
+    /// Acota coordenadas/tamaño editados en el editor al lienzo lógico (854x480).
+    /// Debe invocarse únicamente al confirmar cambios de edición, nunca al cargar archivos de solo lectura.
+    /// </summary>
+    public static ResolvedRect ClampBoundsToCanvas(
+        double x,
+        double y,
+        double width,
+        double height,
+        double minSize = 4.0)
+    {
+        var safeW = Math.Round(Math.Clamp(width, minSize, DefaultCanvasWidth), 1);
+        var safeH = Math.Round(Math.Clamp(height, minSize, DefaultCanvasHeight), 1);
+        var safeX = Math.Round(Math.Clamp(x, 0.0, Math.Max(0.0, DefaultCanvasWidth - safeW)), 1);
+        var safeY = Math.Round(Math.Clamp(y, 0.0, Math.Max(0.0, DefaultCanvasHeight - safeH)), 1);
+        return new ResolvedRect(safeX, safeY, safeW, safeH);
+    }
+
     private static (double X, double Y) GetCornerPoint(ResolvedRect rect, string? cornerRaw)
     {
         var (ox, oy) = GetCornerOffset(rect.Width, rect.Height, cornerRaw);
@@ -234,6 +271,58 @@ public sealed class VguiLayoutResolver
             "PIN_CENTER" or "CENTER" => 8,
             _ => 0
         };
+    }
+
+    private static bool IsOrthoSizeToken(string? raw, out double factor)
+    {
+        factor = 1.0;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return false;
+        }
+
+        var token = raw.Trim();
+        if (!token.StartsWith("o", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        factor = ParseDoubleOrZero(token[1..]);
+        if (factor <= 0)
+        {
+            factor = 1.0;
+        }
+
+        return true;
+    }
+
+    private static (double Scale, double Offset) ParseScaleAndOffset(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return (0.0, 0.0);
+        }
+
+        var span = text.Trim();
+        var index = 0;
+        if (span[index] == '+' || span[index] == '-')
+        {
+            index++;
+        }
+
+        var numStart = index;
+        while (index < span.Length && (char.IsDigit(span[index]) || span[index] == '.'))
+        {
+            index++;
+        }
+
+        if (index == numStart || !double.TryParse(span[..index], NumberStyles.Float, CultureInfo.InvariantCulture, out var scale))
+        {
+            return (ParseDoubleOrZero(span), 0.0);
+        }
+
+        var offset = index < span.Length ? ParseDoubleOrZero(span[index..]) : 0.0;
+        return (scale, offset);
     }
 
     private static double ParseDoubleOrZero(string text) =>

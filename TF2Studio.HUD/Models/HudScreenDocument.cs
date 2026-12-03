@@ -13,6 +13,9 @@ public sealed class HudScreenDocument
     public required string FilePath { get; init; }
     public required VdfDocument VdfDocument { get; init; }
     public VdfBlockNode? RootBlock { get; init; }
+    public VdfDocument? HudLayoutDocument { get; set; }
+    public string? HudLayoutFilePath { get; set; }
+    public HudVisualElement? HudLayoutContainer { get; set; }
     public List<HudVisualElement> Elements { get; } = [];
 }
 

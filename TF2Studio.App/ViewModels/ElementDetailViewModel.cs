@@ -5,8 +5,10 @@ using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using TF2Studio.Application.Interfaces;
+using TF2Studio.App.Services;
 using TF2Studio.Core.Entities;
 using TF2Studio.HUD.Layout;
+using TF2Studio.HUD.Localization;
 using TF2Studio.HUD.Models;
 using TF2Studio.HUD.Scheme;
 using TF2Studio.HUD.Services;
@@ -25,8 +27,13 @@ public sealed class ElementLayerEntryViewModel
         : $"{FriendlyName} ({Id}) · zpos {ZPos}";
 }
 
+public sealed record ContainerChildPreviewItem(
+    double X,
+    double Y,
+    HudCanvasItemViewModel Item);
+
 /// <summary>
-/// ViewModel del modal "Editar en detalle" v2 con vista fiel, capas (zpos) y bordes personalizados.
+/// ViewModel del modal "Editar en detalle" v2 con vista fiel, capas (zpos), imagen .vtf y bordes personalizados.
 /// </summary>
 public sealed partial class ElementDetailViewModel : ObservableObject
 {
@@ -37,6 +44,7 @@ public sealed partial class ElementDetailViewModel : ObservableObject
     private readonly IFilePickerService _filePickerService;
     private readonly IDialogService _dialogService;
     private readonly ClientSchemeService _schemeService;
+    private readonly VguiLayoutResolver _layoutResolver;
     private readonly VdfDocument? _schemeDocument;
     private readonly string? _initialBgColorRaw;
 
@@ -97,8 +105,12 @@ public sealed partial class ElementDetailViewModel : ObservableObject
     [ObservableProperty]
     private Brush _borderSwatchBrush = Brushes.Wheat;
 
+    [ObservableProperty]
+    private string _elementImagePath;
+
     private bool _hasPendingCustomBorder;
     private bool _borderRemovedByUser;
+    private bool _imageModifiedByUser;
 
     public ElementDetailViewModel(
         HudCanvasItemViewModel sourceItem,
@@ -110,7 +122,10 @@ public sealed partial class ElementDetailViewModel : ObservableObject
         ClientSchemeService schemeService,
         VdfDocument? schemeDocument,
         IReadOnlyList<string> availableFonts,
-        IDialogService dialogService)
+        IDialogService dialogService,
+        Tf2FontRegistryService? fontRegistry = null,
+        Tf2TextureCacheService? textureCache = null,
+        Tf2LocalizationService? localizationService = null)
     {
         _sourceItem = sourceItem;
         _screenItems = screenItems;
@@ -118,6 +133,7 @@ public sealed partial class ElementDetailViewModel : ObservableObject
         _hudScreenService = hudScreenService;
         _filePickerService = filePickerService;
         _schemeService = schemeService;
+        _layoutResolver = layoutResolver;
         _schemeDocument = schemeDocument;
         _dialogService = dialogService;
         AvailableFonts = availableFonts;
@@ -146,7 +162,11 @@ public sealed partial class ElementDetailViewModel : ObservableObject
             FillColorRaw = sourceItem.Model.FillColorRaw,
             Font = sourceItem.Font,
             LabelText = sourceItem.LabelText,
+            TextAlignmentRaw = sourceItem.Model.TextAlignmentRaw,
             Image = sourceItem.Image,
+            ImageModifiedByUser = sourceItem.Model.ImageModifiedByUser,
+            ImageDrawColorRaw = sourceItem.Model.ImageDrawColorRaw,
+            ScaleImage = sourceItem.Model.ScaleImage,
             Alpha = sourceItem.Model.Alpha,
             BorderName = sourceItem.Model.BorderName,
             BorderDefaultName = sourceItem.Model.BorderDefaultName,
@@ -166,7 +186,14 @@ public sealed partial class ElementDetailViewModel : ObservableObject
             project.RootDirectory,
             layoutResolver,
             schemeService,
-            schemeDocument);
+            schemeDocument,
+            fontRegistry,
+            textureCache,
+            localizationService);
+
+        MockPreviewKind = ElementMockPreviewResolver.Resolve(
+            sourceItem.Model.Id,
+            sourceItem.Model.ControlName);
 
         _bgColorText = sourceItem.BgColorText;
         _fgColorText = sourceItem.FgColorText;
@@ -179,7 +206,9 @@ public sealed partial class ElementDetailViewModel : ObservableObject
         _labelText = sourceItem.LabelText;
         _visible = sourceItem.Visible;
         _zPosValue = sourceItem.ZPos;
+        _elementImagePath = sourceItem.Image;
 
+        BuildContainerChildPreviews();
         InitializeBorderControls();
         RefreshSwatches();
         RebuildLayers();
@@ -190,21 +219,49 @@ public sealed partial class ElementDetailViewModel : ObservableObject
     public HudCanvasItemViewModel PreviewItem { get; }
     public IReadOnlyList<string> AvailableFonts { get; }
     public ObservableCollection<ElementLayerEntryViewModel> Layers { get; } = [];
+    public ObservableCollection<ContainerChildPreviewItem> ContainerChildItems { get; } = [];
     public string ElementTitle => _sourceItem.FriendlyName;
     public string TechnicalId => _sourceItem.TechnicalId;
     public string ControlTypeName => _sourceItem.Model.ControlName;
     public bool ClientSchemeModified { get; private set; }
+    public bool HasContainerChildren => ContainerChildItems.Count > 0;
 
-    public bool IsFriendsContainerMock =>
-        _sourceItem.Model.Id.Contains("FriendsContainer", StringComparison.OrdinalIgnoreCase);
+    public ElementMockPreviewKind MockPreviewKind { get; }
+    public bool HasMockPreview => MockPreviewKind != ElementMockPreviewKind.None;
+    public bool HasRealVisualContent =>
+        HasContainerChildren ||
+        PreviewItem.HasResolvedImage ||
+        PreviewItem.HasResolvedBorderImage ||
+        PreviewItem.PreviewSubElements.Any(s => s.HasImage || s.HasBorderImage || s.HasText);
+    public bool HasRichResSubControls =>
+        HasContainerChildren ||
+        PreviewItem.PreviewSubElements.Count(s => s.HasImage || s.HasBorderImage || s.HasText) >= 2;
+    public bool ShouldShowMockOverlay => HasMockPreview && !HasRichResSubControls;
+    public bool ShouldShowMockFallback => ShouldShowMockOverlay;
+    public bool HasBackgroundTextureBehindMock =>
+        PreviewItem.HasResolvedImage || PreviewItem.HasResolvedBorderImage;
+    public bool CanMoveOrResize => !_sourceItem.Model.IsRootScreenLocked;
+    public double MockOverlayOpacity => HasBackgroundTextureBehindMock ? 0.90 : 1.0;
+    public Brush MockCardOverlayBrush => HasBackgroundTextureBehindMock
+        ? CreateTranslucentOverlayBrush(32, 29, 27, 175)
+        : CreateTranslucentOverlayBrush(43, 39, 37, 235);
+    public bool ShowElementControlFallbackLabel => PreviewItem.ShowGenericControlFallbackLabel && !ShouldShowMockOverlay;
+    public bool IsFriendsContainerMock => MockPreviewKind == ElementMockPreviewKind.FriendsContainer;
+    public bool IsBackpackMock => MockPreviewKind == ElementMockPreviewKind.Backpack;
+    public bool IsStoreMock => MockPreviewKind == ElementMockPreviewKind.Store;
+    public bool IsHealthMock => MockPreviewKind == ElementMockPreviewKind.Health;
+    public bool IsAmmoMock => MockPreviewKind == ElementMockPreviewKind.Ammo;
+    public bool IsScoreboardMock => MockPreviewKind == ElementMockPreviewKind.Scoreboard;
+    public bool IsMenuCardMock => MockPreviewKind == ElementMockPreviewKind.MenuCard;
 
-    public bool IsBackpackMock =>
-        _sourceItem.Model.Id.Contains("backpack", StringComparison.OrdinalIgnoreCase) &&
-        !_sourceItem.Model.Id.Contains("button", StringComparison.OrdinalIgnoreCase);
+    public string HealthMockValue =>
+        string.IsNullOrWhiteSpace(LabelText) || LabelText.StartsWith('%') ? "125" : PreviewItem.DisplayLabel;
 
-    public bool IsStoreMock =>
-        _sourceItem.Model.Id.Contains("store", StringComparison.OrdinalIgnoreCase) &&
-        !_sourceItem.Model.Id.Contains("button", StringComparison.OrdinalIgnoreCase);
+    public string AmmoMockPrimaryValue =>
+        string.IsNullOrWhiteSpace(LabelText) || LabelText.StartsWith('%') ? "6" : PreviewItem.DisplayLabel;
+
+    public string MenuCardMockTitle =>
+        string.IsNullOrWhiteSpace(LabelText) ? ElementTitle : PreviewItem.DisplayLabel;
 
     public double PreviewCanvasWidth => Math.Max(24, WidthValue);
     public double PreviewCanvasHeight => Math.Max(20, HeightValue);
@@ -212,25 +269,51 @@ public sealed partial class ElementDetailViewModel : ObservableObject
     public HudElementSnapshot BuildUpdatedSnapshot(HudElementSnapshot baseline)
     {
         var alpha = (int)Math.Round(Math.Clamp(OpacityPercent, 0, 100) * 255.0 / 100.0);
-        var cleanW = Math.Max(10.0, WidthValue);
-        var cleanH = Math.Max(10.0, HeightValue);
+        var boundsEdited = CanMoveOrResize &&
+            (Math.Abs(XValue - baseline.CanvasX) > 0.05 ||
+             Math.Abs(YValue - baseline.CanvasY) > 0.05 ||
+             Math.Abs(WidthValue - baseline.CanvasWidth) > 0.05 ||
+             Math.Abs(HeightValue - baseline.CanvasHeight) > 0.05);
+
+        var clamped = boundsEdited
+            ? VguiLayoutResolver.ClampBoundsToCanvas(XValue, YValue, WidthValue, HeightValue, minSize: 10.0)
+            : new ResolvedRect(baseline.CanvasX, baseline.CanvasY, baseline.CanvasWidth, baseline.CanvasHeight);
+        var cleanW = clamped.Width;
+        var cleanH = clamped.Height;
+        var nextX = clamped.X;
+        var nextY = clamped.Y;
 
         var cleanBg = string.IsNullOrWhiteSpace(BgColorText) ? null : BgColorText.Trim();
         var cleanFg = string.IsNullOrWhiteSpace(FgColorText) ? null : FgColorText.Trim();
         var bgEdited = baseline.BgColorModifiedByUser ||
                        !string.Equals(cleanBg ?? string.Empty, _initialBgColorRaw ?? string.Empty, StringComparison.Ordinal);
 
+        var localX = nextX - _sourceItem.Model.ParentOffsetX;
+        var localY = nextY - _sourceItem.Model.ParentOffsetY;
+        var containerW = _sourceItem.Model.ParentContainerWidth ?? VguiLayoutResolver.DefaultCanvasWidth;
+        var containerH = _sourceItem.Model.ParentContainerHeight ?? VguiLayoutResolver.DefaultCanvasHeight;
+
         return baseline with
         {
-            CanvasX = Math.Round(XValue, 1),
-            CanvasY = Math.Round(YValue, 1),
+            CanvasX = Math.Round(nextX, 1),
+            CanvasY = Math.Round(nextY, 1),
             CanvasWidth = Math.Round(cleanW, 1),
             CanvasHeight = Math.Round(cleanH, 1),
-            XPosRaw = ((int)Math.Round(XValue)).ToString(CultureInfo.InvariantCulture),
-            YPosRaw = ((int)Math.Round(YValue)).ToString(CultureInfo.InvariantCulture),
-            WideRaw = ((int)Math.Round(cleanW)).ToString(CultureInfo.InvariantCulture),
-            TallRaw = ((int)Math.Round(cleanH)).ToString(CultureInfo.InvariantCulture),
+            XPosRaw = boundsEdited
+                ? _layoutResolver.ToVguiCoordinate(localX, containerW, cleanW, baseline.XPosRaw)
+                : baseline.XPosRaw,
+            YPosRaw = boundsEdited
+                ? _layoutResolver.ToVguiCoordinate(localY, containerH, cleanH, baseline.YPosRaw)
+                : baseline.YPosRaw,
+            WideRaw = boundsEdited
+                ? _layoutResolver.ToVguiSize(cleanW, containerW, baseline.WideRaw)
+                : baseline.WideRaw,
+            TallRaw = boundsEdited
+                ? _layoutResolver.ToVguiSize(cleanH, containerH, baseline.TallRaw)
+                : baseline.TallRaw,
+            BoundsModifiedByUser = baseline.BoundsModifiedByUser || boundsEdited,
             Visible = Visible,
+            IsHiddenByUser = !Visible && (baseline.Visible || baseline.IsHiddenByUser),
             Alpha = alpha,
             ZPos = ZPosValue,
             BgColorRaw = cleanBg,
@@ -243,6 +326,9 @@ public sealed partial class ElementDetailViewModel : ObservableObject
             LabelText = string.IsNullOrEmpty(LabelText) && _sourceItem.Model.LabelText is null
                 ? null
                 : LabelText,
+            Image = string.IsNullOrWhiteSpace(ElementImagePath) ? null : ElementImagePath.Trim(),
+            ImageModifiedByUser = baseline.ImageModifiedByUser || _imageModifiedByUser,
+            ScaleImage = baseline.ScaleImage || (_imageModifiedByUser && !string.IsNullOrWhiteSpace(ElementImagePath)),
             BorderModifiedByUser = baseline.BorderModifiedByUser || _borderRemovedByUser || _hasPendingCustomBorder,
             BorderName = PreviewItem.Model.BorderName,
             BorderDefaultName = PreviewItem.Model.BorderDefaultName,
@@ -292,8 +378,62 @@ public sealed partial class ElementDetailViewModel : ObservableObject
         PreviewItem.RefreshVisualBrushesAndFont();
     }
 
-    partial void OnWidthValueChanged(double value) => OnPropertyChanged(nameof(PreviewCanvasWidth));
-    partial void OnHeightValueChanged(double value) => OnPropertyChanged(nameof(PreviewCanvasHeight));
+    partial void OnWidthValueChanged(double value)
+    {
+        PreviewItem.CanvasWidth = Math.Max(10.0, value);
+        PreviewItem.RefreshBorderPreview();
+        OnPropertyChanged(nameof(PreviewCanvasWidth));
+    }
+
+    partial void OnHeightValueChanged(double value)
+    {
+        PreviewItem.CanvasHeight = Math.Max(10.0, value);
+        PreviewItem.RefreshBorderPreview();
+        OnPropertyChanged(nameof(PreviewCanvasHeight));
+    }
+
+    partial void OnElementImagePathChanged(string value)
+    {
+        _imageModifiedByUser = true;
+        var trimmed = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        PreviewItem.Image = trimmed ?? string.Empty;
+        PreviewItem.Model.Image = trimmed;
+        PreviewItem.Model.ImageModifiedByUser = true;
+        if (!string.IsNullOrWhiteSpace(trimmed))
+        {
+            PreviewItem.Model.ScaleImage = true;
+        }
+
+        PreviewItem.SyncFromModel();
+        NotifyPreviewOverlayChanged();
+    }
+
+    [RelayCommand]
+    private async Task PickElementImageAsync()
+    {
+        var selectedFile = _filePickerService.PickMediaFile(isGif: false);
+        if (string.IsNullOrWhiteSpace(selectedFile))
+        {
+            return;
+        }
+
+        var importResult = await _hudScreenService.ImportMediaAssetAsync(_project, selectedFile);
+        if (importResult.IsFailure)
+        {
+            await _dialogService.ShowMessageAsync("Error al importar imagen PNG", importResult.ErrorMessage!, isError: true);
+            return;
+        }
+
+        // VGUI resuelve "image" relativo a materials/vgui/ sin prefijo ni extensión .vtf
+        PreviewItem.Model.ScaleImage = true;
+        ElementImagePath = importResult.Value!.VguiImageValue;
+    }
+
+    [RelayCommand]
+    private void ClearElementImage()
+    {
+        ElementImagePath = string.Empty;
+    }
 
     partial void OnOpacityPercentChanged(int value)
     {
@@ -304,6 +444,9 @@ public sealed partial class ElementDetailViewModel : ObservableObject
     partial void OnLabelTextChanged(string value)
     {
         PreviewItem.LabelText = value;
+        OnPropertyChanged(nameof(HealthMockValue));
+        OnPropertyChanged(nameof(AmmoMockPrimaryValue));
+        OnPropertyChanged(nameof(MenuCardMockTitle));
     }
 
     partial void OnVisibleChanged(bool value)
@@ -367,8 +510,10 @@ public sealed partial class ElementDetailViewModel : ObservableObject
         PreviewItem.Model.CustomBorderColorRaw = null;
         PreviewItem.Model.CustomBorderImage = null;
         PreviewItem.RefreshBorderPreview();
+        PreviewItem.RefreshVisualBrushesAndFont();
 
         UpdateBorderStatus();
+        NotifyPreviewOverlayChanged();
     }
 
     [RelayCommand]
@@ -421,7 +566,9 @@ public sealed partial class ElementDetailViewModel : ObservableObject
         else
         {
             PreviewItem.RefreshBorderPreview();
+            PreviewItem.RefreshVisualBrushesAndFont();
             UpdateBorderStatus();
+            NotifyPreviewOverlayChanged();
         }
     }
 
@@ -443,7 +590,9 @@ public sealed partial class ElementDetailViewModel : ObservableObject
         PreviewItem.Model.CustomBorderImage = string.IsNullOrWhiteSpace(BorderImagePath) ? null : BorderImagePath.Trim();
 
         PreviewItem.RefreshBorderPreview();
+        PreviewItem.RefreshVisualBrushesAndFont();
         UpdateBorderStatus();
+        NotifyPreviewOverlayChanged();
     }
 
     [RelayCommand]
@@ -577,5 +726,48 @@ public sealed partial class ElementDetailViewModel : ObservableObject
     {
         var chars = id.Select(ch => char.IsLetterOrDigit(ch) || ch == '_' ? ch : '_').ToArray();
         return new string(chars);
+    }
+
+    private void NotifyPreviewOverlayChanged()
+    {
+        OnPropertyChanged(nameof(HasContainerChildren));
+        OnPropertyChanged(nameof(HasRealVisualContent));
+        OnPropertyChanged(nameof(HasRichResSubControls));
+        OnPropertyChanged(nameof(ShouldShowMockOverlay));
+        OnPropertyChanged(nameof(ShouldShowMockFallback));
+        OnPropertyChanged(nameof(HasBackgroundTextureBehindMock));
+        OnPropertyChanged(nameof(MockOverlayOpacity));
+        OnPropertyChanged(nameof(MockCardOverlayBrush));
+        OnPropertyChanged(nameof(ShowElementControlFallbackLabel));
+    }
+
+    private void BuildContainerChildPreviews()
+    {
+        ContainerChildItems.Clear();
+        if (!_sourceItem.Model.IsParentContainer)
+        {
+            return;
+        }
+
+        var children = _screenItems
+            .Where(item => !ReferenceEquals(item, _sourceItem) &&
+                           item.IsVisibleOnCanvas &&
+                           string.Equals(item.Model.ParentContainerId, _sourceItem.Model.Id, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(item => item.ZPos);
+
+        foreach (var child in children)
+        {
+            ContainerChildItems.Add(new ContainerChildPreviewItem(
+                child.CanvasX - _sourceItem.CanvasX,
+                child.CanvasY - _sourceItem.CanvasY,
+                child));
+        }
+    }
+
+    private static Brush CreateTranslucentOverlayBrush(byte r, byte g, byte b, byte a)
+    {
+        var brush = new SolidColorBrush(Color.FromArgb(a, r, g, b));
+        brush.Freeze();
+        return brush;
     }
 }

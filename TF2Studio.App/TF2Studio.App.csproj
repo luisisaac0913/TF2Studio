@@ -28,6 +28,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Resource Include="Assets\character.png" />
+    <Resource Include="Assets\weapons.png" />
+  </ItemGroup>
+
+  <ItemGroup>
     <None Include="..\Templates\DefaultTF2\**\*">
       <Link>Templates\DefaultTF2\%(RecursiveDir)%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

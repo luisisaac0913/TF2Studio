@@ -3,6 +3,13 @@ using System.Text;
 
 namespace TF2Studio.Models.Parsing;
 
+public sealed record VpkArchiveEntry(
+    ushort ArchiveIndex,
+    uint EntryOffset,
+    uint EntryLength,
+    byte[] PreloadBytes,
+    int InlineDataBaseOffset);
+
 /// <summary>
 /// Lector ligero del árbol de directorios y extractor de bytes Source VPK v1/v2 (ej. tf2_misc_dir.vpk) en C# puro.
 /// </summary>
@@ -216,6 +223,132 @@ public static class VpkDirectoryReader
         }
 
         return null;
+    }
+
+    public static Dictionary<string, VpkArchiveEntry> BuildIndex(string vpkDirectoryFilePath)
+    {
+        var index = new Dictionary<string, VpkArchiveEntry>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(vpkDirectoryFilePath) || !File.Exists(vpkDirectoryFilePath))
+        {
+            return index;
+        }
+
+        using var stream = new FileStream(vpkDirectoryFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
+
+        if (!TryReadHeader(stream, reader, out var headerSize, out var treeSize))
+        {
+            return index;
+        }
+
+        stream.Position = headerSize;
+        var treeEnd = Math.Min(stream.Length, headerSize + (long)treeSize);
+        var inlineBaseOffset = checked((int)(headerSize + treeSize));
+        Span<byte> entryMeta = stackalloc byte[18];
+
+        while (stream.Position < treeEnd)
+        {
+            var ext = ReadNullTerminatedUtf8(stream, treeEnd);
+            if (string.IsNullOrEmpty(ext))
+            {
+                break;
+            }
+
+            while (stream.Position < treeEnd)
+            {
+                var path = ReadNullTerminatedUtf8(stream, treeEnd);
+                if (string.IsNullOrEmpty(path))
+                {
+                    break;
+                }
+
+                var normalizedDir = path == " " ? string.Empty : path.Replace('\\', '/').Trim('/');
+
+                while (stream.Position < treeEnd)
+                {
+                    var fileName = ReadNullTerminatedUtf8(stream, treeEnd);
+                    if (string.IsNullOrEmpty(fileName))
+                    {
+                        break;
+                    }
+
+                    if (stream.Position + 18 > treeEnd || stream.Read(entryMeta) < 18)
+                    {
+                        return index;
+                    }
+
+                    var preloadLen = BinaryPrimitives.ReadUInt16LittleEndian(entryMeta.Slice(4, 2));
+                    var archiveIndex = BinaryPrimitives.ReadUInt16LittleEndian(entryMeta.Slice(6, 2));
+                    var entryOffset = BinaryPrimitives.ReadUInt32LittleEndian(entryMeta.Slice(8, 4));
+                    var entryLength = BinaryPrimitives.ReadUInt32LittleEndian(entryMeta.Slice(12, 4));
+
+                    byte[] preload = [];
+                    if (preloadLen > 0)
+                    {
+                        var safeLen = (int)Math.Min(preloadLen, treeEnd - stream.Position);
+                        if (safeLen > 0)
+                        {
+                            preload = new byte[safeLen];
+                            stream.ReadExactly(preload, 0, safeLen);
+                        }
+                    }
+
+                    var fullPath = string.IsNullOrEmpty(normalizedDir)
+                        ? $"{fileName}.{ext}"
+                        : $"{normalizedDir}/{fileName}.{ext}";
+
+                    index.TryAdd(fullPath, new VpkArchiveEntry(
+                        archiveIndex,
+                        entryOffset,
+                        entryLength,
+                        preload,
+                        inlineBaseOffset));
+                }
+            }
+        }
+
+        return index;
+    }
+
+    public static byte[]? ReadIndexedEntryBytes(string vpkDirectoryFilePath, VpkArchiveEntry entry)
+    {
+        if (string.IsNullOrWhiteSpace(vpkDirectoryFilePath) || !File.Exists(vpkDirectoryFilePath))
+        {
+            return null;
+        }
+
+        var preloadLen = entry.PreloadBytes.Length;
+        var totalLength = checked((int)(preloadLen + entry.EntryLength));
+        var buffer = new byte[totalLength];
+
+        if (preloadLen > 0)
+        {
+            entry.PreloadBytes.CopyTo(buffer, 0);
+        }
+
+        if (entry.EntryLength > 0)
+        {
+            if (entry.ArchiveIndex == InlineArchiveIndex)
+            {
+                using var dirStream = new FileStream(vpkDirectoryFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                dirStream.Position = entry.InlineDataBaseOffset + (long)entry.EntryOffset;
+                dirStream.ReadExactly(buffer, preloadLen, (int)entry.EntryLength);
+            }
+            else
+            {
+                var chunkPath = ResolveArchiveChunkPath(vpkDirectoryFilePath, entry.ArchiveIndex);
+                if (!File.Exists(chunkPath))
+                {
+                    return null;
+                }
+
+                using var chunkStream = new FileStream(chunkPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                chunkStream.Position = entry.EntryOffset;
+                chunkStream.ReadExactly(buffer, preloadLen, (int)entry.EntryLength);
+            }
+        }
+
+        return buffer;
     }
 
     private static string ResolveArchiveChunkPath(string vpkDirectoryFilePath, ushort archiveIndex)

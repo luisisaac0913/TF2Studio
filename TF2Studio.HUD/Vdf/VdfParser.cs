@@ -8,11 +8,11 @@ namespace TF2Studio.HUD.Vdf;
 /// </summary>
 public sealed class VdfParser
 {
-    public VdfDocument Parse(string content)
+    public VdfDocument Parse(string content, bool allowEscapeSequences = false)
     {
         ArgumentNullException.ThrowIfNull(content);
 
-        var reader = new SourceReader(content);
+        var reader = new SourceReader(content, allowEscapeSequences);
         var document = new VdfDocument();
         ParseContainer(reader, document.Children, stopAtCloseBrace: false);
         return document;
@@ -175,10 +175,12 @@ public sealed class VdfParser
     private sealed class SourceReader
     {
         private readonly string _text;
+        private readonly bool _allowEscapeSequences;
 
-        public SourceReader(string text)
+        public SourceReader(string text, bool allowEscapeSequences = false)
         {
             _text = text;
+            _allowEscapeSequences = allowEscapeSequences;
         }
 
         public int Position { get; set; }
@@ -313,7 +315,7 @@ public sealed class VdfParser
                 while (!IsEof)
                 {
                     var ch = _text[Position++];
-                    if (ch == '\\' && !IsEof)
+                    if (_allowEscapeSequences && ch == '\\' && !IsEof)
                     {
                         var next = _text[Position++];
                         sb.Append(next switch

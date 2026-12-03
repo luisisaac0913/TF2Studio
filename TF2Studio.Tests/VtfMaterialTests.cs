@@ -94,10 +94,10 @@ public sealed class VtfMaterialTests : IDisposable
         var imported = await hudService.ImportMediaAssetAsync(project, pngFile);
         Assert.True(imported.IsSuccess, imported.ErrorMessage);
         Assert.False(imported.Value!.IsGif);
-        Assert.Equal("tf2studio/mi_logo", imported.Value.VguiImageValue);
+        Assert.Equal("replay/thumbnails/mi_logo", imported.Value.VguiImageValue);
 
-        var vtfPath = Path.Combine(projectDir, "materials", "vgui", "tf2studio", "mi_logo.vtf");
-        var vmtPath = Path.Combine(projectDir, "materials", "vgui", "tf2studio", "mi_logo.vmt");
+        var vtfPath = Path.Combine(projectDir, "materials", "vgui", "replay", "thumbnails", "mi_logo.vtf");
+        var vmtPath = Path.Combine(projectDir, "materials", "vgui", "replay", "thumbnails", "mi_logo.vmt");
         Assert.True(File.Exists(vtfPath));
         Assert.True(File.Exists(vmtPath));
 
@@ -106,7 +106,7 @@ public sealed class VtfMaterialTests : IDisposable
 
         var vmtText = await File.ReadAllTextAsync(vmtPath);
         Assert.Contains("\"UnlitGeneric\"", vmtText);
-        Assert.Contains("\"$basetexture\"\t\t\"vgui/tf2studio/mi_logo\"", vmtText);
+        Assert.Contains("\"$basetexture\"\t\t\"vgui/replay/thumbnails/mi_logo\"", vmtText);
         Assert.Contains("\"$translucent\"\t\t\"1\"", vmtText);
         Assert.Contains("\"$vertexalpha\"\t\t\"1\"", vmtText);
 
@@ -140,16 +140,16 @@ public sealed class VtfMaterialTests : IDisposable
         var installResult = await hudService.InstallToCustomAsync(project, customDir);
         Assert.True(installResult.IsSuccess);
 
-        Assert.True(File.Exists(Path.Combine(customDir, "PngHud", "materials", "vgui", "tf2studio", "mi_logo.vtf")));
-        Assert.True(File.Exists(Path.Combine(customDir, "PngHud", "materials", "vgui", "tf2studio", "mi_logo.vmt")));
-        Assert.False(File.Exists(Path.Combine(customDir, "PngHud", "materials", "vgui", "tf2studio", "mi_logo.png")));
+        Assert.True(File.Exists(Path.Combine(customDir, "PngHud", "materials", "vgui", "replay", "thumbnails", "mi_logo.vtf")));
+        Assert.True(File.Exists(Path.Combine(customDir, "PngHud", "materials", "vgui", "replay", "thumbnails", "mi_logo.vmt")));
+        Assert.False(File.Exists(Path.Combine(customDir, "PngHud", "materials", "vgui", "replay", "thumbnails", "mi_logo.png")));
 
         var installedMainMenu = vdfParser.Parse(
             await File.ReadAllTextAsync(Path.Combine(customDir, "PngHud", mainMenuDef.RelativePath)));
         var root = installedMainMenu.FirstRootBlock!;
         var imgBlock = root.FindBlock("TF2Studio_ImagenPng_1");
         Assert.NotNull(imgBlock);
-        Assert.Equal("tf2studio/mi_logo", imgBlock!.GetPropertyValue("image"));
+        Assert.Equal("replay/thumbnails/mi_logo", imgBlock!.GetPropertyValue("image"));
         Assert.Equal("1", imgBlock.GetPropertyValue("scaleImage"));
     }
 

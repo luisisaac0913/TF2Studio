@@ -308,8 +308,8 @@ public sealed class Phase65EditorPolishTests : IDisposable
         Assert.Contains("scalable_image", savedSchemeText);
         Assert.Contains(frameRel, savedSchemeText);
 
-        var vtfPath = Path.Combine(project.RootDirectory, "materials", "vgui", "tf2studio", "frame_border.vtf");
-        var vmtPath = Path.Combine(project.RootDirectory, "materials", "vgui", "tf2studio", "frame_border.vmt");
+        var vtfPath = Path.Combine(project.RootDirectory, "materials", "vgui", "replay", "thumbnails", "frame_border.vtf");
+        var vmtPath = Path.Combine(project.RootDirectory, "materials", "vgui", "replay", "thumbnails", "frame_border.vmt");
         Assert.True(File.Exists(vtfPath));
         Assert.True(File.Exists(vmtPath));
 

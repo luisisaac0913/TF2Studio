@@ -32,6 +32,8 @@ public interface IHudScreenService
         HudScreenDocument screenDocument,
         CancellationToken cancellationToken = default);
 
+    bool SyncContainerLayout(HudScreenDocument screenDocument);
+
     Task<Result<VdfDocument>> LoadClientSchemeAsync(
         StudioProject project,
         CancellationToken cancellationToken = default);
@@ -99,6 +101,15 @@ public sealed class HudScreenService : IHudScreenService
                 TryCopyFromBundledTemplate(definition.RelativePath, fullPath);
             }
 
+            if (HudScreenParser.RequiresHudLayoutFile(definition.RelativePath))
+            {
+                var hudLayoutPath = Path.GetFullPath(Path.Combine(project.RootDirectory, "scripts", "hudlayout.res"));
+                if (!File.Exists(hudLayoutPath))
+                {
+                    TryCopyFromBundledTemplate("scripts/hudlayout.res", hudLayoutPath);
+                }
+            }
+
             if (!File.Exists(fullPath))
             {
                 return Task.FromResult(Result<HudScreenDocument>.Failure(
@@ -117,12 +128,17 @@ public sealed class HudScreenService : IHudScreenService
         }
     }
 
+    public bool SyncContainerLayout(HudScreenDocument screenDocument) =>
+        _screenParser.SyncHudLayoutContainer(screenDocument);
+
     public async Task<Result> SaveScreenAsync(
         HudScreenDocument screenDocument,
         CancellationToken cancellationToken = default)
     {
         try
         {
+            var hudLayoutUpdated = _screenParser.SyncHudLayoutContainer(screenDocument);
+
             foreach (var element in screenDocument.Elements)
             {
                 _screenParser.SyncElementToVdf(screenDocument, element);
@@ -130,6 +146,15 @@ public sealed class HudScreenService : IHudScreenService
 
             var serialized = _vdfSerializer.Serialize(screenDocument.VdfDocument);
             await WriteTextAtomicallyAsync(screenDocument.FilePath, serialized, createBackup: true, cancellationToken);
+
+            if (screenDocument.HudLayoutDocument is not null &&
+                !string.IsNullOrWhiteSpace(screenDocument.HudLayoutFilePath) &&
+                (hudLayoutUpdated || screenDocument.HudLayoutContainer?.BoundsModifiedByUser == true))
+            {
+                var layoutSerialized = _vdfSerializer.Serialize(screenDocument.HudLayoutDocument);
+                await WriteTextAtomicallyAsync(screenDocument.HudLayoutFilePath, layoutSerialized, createBackup: true, cancellationToken);
+            }
+
             return Result.Success();
         }
         catch (Exception ex)
@@ -208,7 +233,8 @@ public sealed class HudScreenService : IHudScreenService
 
             if (!isGif)
             {
-                var materialsDir = Path.Combine(project.RootDirectory, "materials", "vgui", "tf2studio");
+                // Usar materials/vgui/replay/thumbnails/ para compatibilidad con servidores Valve (sv_pure 1)
+                var materialsDir = Path.Combine(project.RootDirectory, "materials", "vgui", "replay", "thumbnails");
                 Directory.CreateDirectory(materialsDir);
 
                 var uniqueStem = baseName;
@@ -222,7 +248,7 @@ public sealed class HudScreenService : IHudScreenService
 
                 var pngBytes = await File.ReadAllBytesAsync(sourceFilePath, cancellationToken);
                 var vtfBytes = VtfGenerator.CreateVtfFromPngBytes(pngBytes);
-                var vmtText = VtfGenerator.BuildVmtContent($"vgui/tf2studio/{uniqueStem}");
+                var vmtText = VtfGenerator.BuildVmtContent($"vgui/replay/thumbnails/{uniqueStem}");
 
                 var pngPreviewPath = Path.Combine(materialsDir, $"{uniqueStem}.png");
                 var vtfPath = Path.Combine(materialsDir, $"{uniqueStem}.vtf");
@@ -233,7 +259,7 @@ public sealed class HudScreenService : IHudScreenService
                 await File.WriteAllTextAsync(vmtPath, vmtText, new UTF8Encoding(false), cancellationToken);
 
                 // En Source Engine ImagePanel resuelve rutas relativas a materials/vgui/
-                var vguiImage = $"tf2studio/{uniqueStem}";
+                var vguiImage = $"replay/thumbnails/{uniqueStem}";
                 return Result<ImportedMediaResource>.Success(
                     new ImportedMediaResource(vguiImage, pngPreviewPath, IsGif: false));
             }
@@ -412,6 +438,8 @@ public sealed class HudScreenService : IHudScreenService
                 skipEditorMetadata: true,
                 cancellationToken);
 
+            await MigrateLegacyCustomTexturesForSvPureAsync(exportRoot, cancellationToken);
+
             return Result<HudExportResult>.Success(
                 new HudExportResult(exportRoot, exportedCount, validation.Warnings));
         }
@@ -466,6 +494,8 @@ public sealed class HudScreenService : IHudScreenService
                 installTarget,
                 skipEditorMetadata: true,
                 cancellationToken);
+
+            await MigrateLegacyCustomTexturesForSvPureAsync(installTarget, cancellationToken);
 
             return Result<HudInstallResult>.Success(
                 new HudInstallResult(installTarget, backupDir, copiedCount, validation.Warnings));
@@ -593,9 +623,109 @@ public sealed class HudScreenService : IHudScreenService
 
     private static string SanitizeFileName(string name)
     {
-        var invalid = Path.GetInvalidFileNameChars();
-        var cleaned = new string(name.Select(ch => invalid.Contains(ch) ? '_' : ch).ToArray()).Trim();
+        var normalized = name.Normalize(NormalizationForm.FormD);
+        var sb = new StringBuilder(normalized.Length);
+        var prevUnderscore = false;
+
+        foreach (var ch in normalized)
+        {
+            var category = System.Globalization.CharUnicodeInfo.GetUnicodeCategory(ch);
+            if (category == System.Globalization.UnicodeCategory.NonSpacingMark)
+            {
+                continue;
+            }
+
+            if ((ch >= 'a' && ch <= 'z') ||
+                (ch >= 'A' && ch <= 'Z') ||
+                (ch >= '0' && ch <= '9') ||
+                ch == '-' ||
+                ch == '_')
+            {
+                sb.Append(char.ToLowerInvariant(ch));
+                prevUnderscore = ch == '_';
+            }
+            else if (!prevUnderscore)
+            {
+                sb.Append('_');
+                prevUnderscore = true;
+            }
+        }
+
+        var cleaned = sb.ToString().Trim('_');
         return string.IsNullOrEmpty(cleaned) ? "imagen" : cleaned;
+    }
+
+    private static async Task MigrateLegacyCustomTexturesForSvPureAsync(
+        string rootDirectory,
+        CancellationToken cancellationToken)
+    {
+        var legacyDir = Path.Combine(rootDirectory, "materials", "vgui", "tf2studio");
+        if (Directory.Exists(legacyDir))
+        {
+            var replayDir = Path.Combine(rootDirectory, "materials", "vgui", "replay", "thumbnails");
+            Directory.CreateDirectory(replayDir);
+
+            foreach (var file in Directory.EnumerateFiles(legacyDir, "*", SearchOption.AllDirectories))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var relative = Path.GetRelativePath(legacyDir, file);
+                var dest = Path.Combine(replayDir, relative);
+                var destParent = Path.GetDirectoryName(dest);
+                if (!string.IsNullOrEmpty(destParent))
+                {
+                    Directory.CreateDirectory(destParent);
+                }
+
+                if (file.EndsWith(".vmt", StringComparison.OrdinalIgnoreCase))
+                {
+                    var vmt = await File.ReadAllTextAsync(file, cancellationToken);
+                    vmt = vmt.Replace("vgui/tf2studio/", "vgui/replay/thumbnails/", StringComparison.OrdinalIgnoreCase)
+                             .Replace("vgui\\tf2studio\\", "vgui/replay/thumbnails/", StringComparison.OrdinalIgnoreCase);
+                    await File.WriteAllTextAsync(dest, vmt, new UTF8Encoding(false), cancellationToken);
+                    File.Delete(file);
+                }
+                else
+                {
+                    File.Move(file, dest, overwrite: true);
+                }
+            }
+
+            try
+            {
+                Directory.Delete(legacyDir, recursive: true);
+            }
+            catch
+            {
+                // Ignorar si no se pudo eliminar la carpeta legacy vacía.
+            }
+        }
+
+        foreach (var resFile in Directory.EnumerateFiles(rootDirectory, "*.res", SearchOption.AllDirectories))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (IsInsideBackupsDirectory(rootDirectory, resFile))
+            {
+                continue;
+            }
+
+            var content = await File.ReadAllTextAsync(resFile, cancellationToken);
+            if (!content.Contains("tf2studio/", StringComparison.OrdinalIgnoreCase) &&
+                !content.Contains("tf2studio\\", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var updated = content
+                .Replace("vgui/tf2studio/", "vgui/replay/thumbnails/", StringComparison.OrdinalIgnoreCase)
+                .Replace("vgui\\tf2studio\\", "vgui/replay/thumbnails/", StringComparison.OrdinalIgnoreCase)
+                .Replace("\"tf2studio/", "\"replay/thumbnails/", StringComparison.OrdinalIgnoreCase)
+                .Replace("\"tf2studio\\", "\"replay/thumbnails/", StringComparison.OrdinalIgnoreCase);
+
+            if (!string.Equals(content, updated, StringComparison.Ordinal))
+            {
+                await File.WriteAllTextAsync(resFile, updated, new UTF8Encoding(false), cancellationToken);
+            }
+        }
     }
 
     private static void TryCopyFromBundledTemplate(string relativePath, string destinationPath)

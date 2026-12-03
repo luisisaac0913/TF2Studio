@@ -27,6 +27,55 @@ public sealed class HudScreenParser
         "if_match"
     };
 
+    private static readonly HashSet<string> SiblingParentContainerNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "HudPlayerHealth",
+        "scores"
+    };
+
+    private static readonly HashSet<string> PromotedParentContainerNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "TopBar"
+    };
+
+    private static readonly HashSet<string> AutoExpandableParentContainerNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "HudPlayerHealth",
+        "HudWeaponAmmo",
+        "HudMedicCharge"
+    };
+
+    private static readonly HashSet<string> RootLockedContainerNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "MainMenuOverride",
+        "class",
+        "store_panel",
+        "backpack_panel",
+        "class_loadout_panel",
+        "MMDashboard",
+        "ClientScoreBoard",
+        "HudPlayerStatus"
+    };
+
+    private static readonly Dictionary<string, string> HudLayoutContainersByFileName = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["hudammoweapons.res"] = "HudWeaponAmmo",
+        ["hudmediccharge.res"] = "HudMedicCharge"
+    };
+
+    private static readonly Dictionary<string, (string XPos, string YPos, string Wide, string Tall)> DefaultContainerBounds =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["HudPlayerHealth"] = ("0", "r120", "250", "120"),
+            ["HudWeaponAmmo"] = ("r95", "r55", "94", "45"),
+            ["HudMedicCharge"] = ("r138", "r69", "200", "100"),
+            ["TopBar"] = ("0", "0", "f0", "35"),
+            ["scores"] = ("c-300", "17", "600", "426")
+        };
+
+    private const double CorruptedContainerMaxWidth = 2000.0;
+    private const double CorruptedContainerMinX = -2000.0;
+
     private readonly VdfParser _parser;
     private readonly VguiLayoutResolver _layoutResolver;
 
@@ -35,6 +84,10 @@ public sealed class HudScreenParser
         _parser = parser;
         _layoutResolver = layoutResolver;
     }
+
+    public static bool RequiresHudLayoutFile(string? screenPath) =>
+        !string.IsNullOrWhiteSpace(screenPath) &&
+        HudLayoutContainersByFileName.ContainsKey(Path.GetFileName(screenPath));
 
     public HudScreenDocument ParseFile(HudScreenDefinition definition, string filePath)
     {
@@ -69,27 +122,214 @@ public sealed class HudScreenParser
             }
         }
 
-        // Primera pasada: resolver posiciones directas
+        // Resolver contenedor padre si el archivo define un panel raíz hermano (HudPlayerHealth, scores)
+        // o si su posición proviene de scripts/hudlayout.res (HudWeaponAmmo, HudMedicCharge)
+        var hasHiddenUserBlock = mergedBlocks.Values.Any(e => BlockOrChildrenHaveUserHiddenFlag(e.Block));
+        string? inlineParentKey = null;
+        string? hudLayoutParentKey = null;
+        ResolvedRect? containerRect = null;
+        ResolvedRect? corruptedDiskContainerRect = null;
+
+        foreach (var candidateName in SiblingParentContainerNames)
+        {
+            if (mergedBlocks.TryGetValue(candidateName, out var parentEntry))
+            {
+                inlineParentKey = candidateName;
+                var parentElement = BuildElement(parentEntry.Block, parentEntry.Inherited, hasHiddenUserBlock);
+                var rawParentRect = _layoutResolver.ResolveElement(
+                    parentEntry.Block.GetPropertyValue("xpos") ?? "0",
+                    parentEntry.Block.GetPropertyValue("ypos") ?? "0",
+                    parentEntry.Block.GetPropertyValue("wide") ?? "80",
+                    parentEntry.Block.GetPropertyValue("tall") ?? "32");
+                var pRect = _layoutResolver.ResolveElement(
+                    parentElement.XPosRaw,
+                    parentElement.YPosRaw,
+                    parentElement.WideRaw,
+                    parentElement.TallRaw);
+                if (hasHiddenUserBlock && IsCorruptedContainerRect(rawParentRect))
+                {
+                    corruptedDiskContainerRect = rawParentRect;
+                }
+
+                containerRect = pRect;
+                break;
+            }
+        }
+
+        if (containerRect is null &&
+            HudLayoutContainersByFileName.TryGetValue(Path.GetFileName(fullPath), out var layoutBlockName))
+        {
+            var resolvedLayout = ResolveHudLayoutContainer(fullPath, layoutBlockName);
+            if (resolvedLayout is { } layoutInfo)
+            {
+                hudLayoutParentKey = layoutBlockName;
+                screenDoc.HudLayoutDocument = layoutInfo.LayoutDocument;
+                screenDoc.HudLayoutFilePath = layoutInfo.LayoutPath;
+
+                var layoutContainer = BuildElement(layoutInfo.ContainerBlock, inherited: false, hasHiddenUserBlock);
+                var cleanLayoutRect = _layoutResolver.ResolveElement(
+                    layoutContainer.XPosRaw,
+                    layoutContainer.YPosRaw,
+                    layoutContainer.WideRaw,
+                    layoutContainer.TallRaw);
+                if (hasHiddenUserBlock && IsCorruptedContainerRect(layoutInfo.Rect))
+                {
+                    corruptedDiskContainerRect = layoutInfo.Rect;
+                    layoutContainer.BoundsModifiedByUser = true;
+                }
+
+                containerRect = cleanLayoutRect;
+                layoutContainer.IsParentContainer = true;
+                layoutContainer.IsHudLayoutContainer = true;
+                layoutContainer.ParentContainerId = null;
+                layoutContainer.ZPos = -1;
+                layoutContainer.CanvasX = cleanLayoutRect.X;
+                layoutContainer.CanvasY = cleanLayoutRect.Y;
+                layoutContainer.CanvasWidth = cleanLayoutRect.Width;
+                layoutContainer.CanvasHeight = cleanLayoutRect.Height;
+                screenDoc.HudLayoutContainer = layoutContainer;
+            }
+        }
+
+        var effectiveParentId = inlineParentKey ?? hudLayoutParentKey;
+
+        // Primera pasada: resolver posiciones directas (aplicando offset del contenedor padre a hijos)
         var elementsByKey = new Dictionary<string, HudVisualElement>(StringComparer.OrdinalIgnoreCase);
         foreach (var (key, entry) in mergedBlocks)
         {
-            var element = BuildElement(entry.Block, entry.Inherited);
-            var rect = _layoutResolver.ResolveElement(
-                element.XPosRaw,
-                element.YPosRaw,
-                element.WideRaw,
-                element.TallRaw);
+            var element = BuildElement(entry.Block, entry.Inherited, hasHiddenUserBlock);
+            var isContainerItself = inlineParentKey is not null &&
+                                    string.Equals(key, inlineParentKey, StringComparison.OrdinalIgnoreCase);
+            var isPromotedContainer = PromotedParentContainerNames.Contains(key) &&
+                                      entry.Block.Blocks.Any(IsVisualElementBlock);
 
-            element.CanvasX = rect.X;
-            element.CanvasY = rect.Y;
-            element.CanvasWidth = rect.Width;
-            element.CanvasHeight = rect.Height;
+            if (isContainerItself || isPromotedContainer)
+            {
+                element.IsParentContainer = true;
+                if (isContainerItself && corruptedDiskContainerRect is not null)
+                {
+                    element.BoundsModifiedByUser = true;
+                }
+
+                var rect = (isContainerItself ? containerRect : null) ?? _layoutResolver.ResolveElement(
+                    element.XPosRaw,
+                    element.YPosRaw,
+                    element.WideRaw,
+                    element.TallRaw);
+                element.CanvasX = rect.X;
+                element.CanvasY = rect.Y;
+                element.CanvasWidth = rect.Width;
+                element.CanvasHeight = rect.Height;
+            }
+            else if (containerRect is { } parentRect)
+            {
+                var localRect = _layoutResolver.ResolveElement(
+                    element.XPosRaw,
+                    element.YPosRaw,
+                    element.WideRaw,
+                    element.TallRaw,
+                    parentRect.Width,
+                    parentRect.Height);
+
+                var resolvedCanvasX = parentRect.X + localRect.X;
+                var resolvedCanvasY = parentRect.Y + localRect.Y;
+                if (corruptedDiskContainerRect is { } diskRect && !element.IsHiddenByUser)
+                {
+                    var onScreenWithClean = resolvedCanvasX is >= -64 and <= VguiLayoutResolver.DefaultCanvasWidth + 64;
+                    if (!onScreenWithClean)
+                    {
+                        var diskLocal = _layoutResolver.ResolveElement(
+                            element.XPosRaw,
+                            element.YPosRaw,
+                            element.WideRaw,
+                            element.TallRaw,
+                            diskRect.Width,
+                            diskRect.Height);
+                        var diskCanvasX = diskRect.X + diskLocal.X;
+                        if (diskCanvasX is >= -64 and <= VguiLayoutResolver.DefaultCanvasWidth + 64)
+                        {
+                            resolvedCanvasX = diskCanvasX;
+                            element.XPosRaw = _layoutResolver.ToVguiCoordinate(
+                                resolvedCanvasX - parentRect.X,
+                                parentRect.Width,
+                                localRect.Width,
+                                element.XPosRaw);
+                        }
+                    }
+                }
+
+                element.ParentContainerId = effectiveParentId;
+                element.ParentOffsetX = parentRect.X;
+                element.ParentOffsetY = parentRect.Y;
+                element.ParentContainerWidth = parentRect.Width;
+                element.ParentContainerHeight = parentRect.Height;
+                element.CanvasX = resolvedCanvasX;
+                element.CanvasY = resolvedCanvasY;
+                element.CanvasWidth = localRect.Width;
+                element.CanvasHeight = localRect.Height;
+            }
+            else
+            {
+                var rect = _layoutResolver.ResolveElement(
+                    element.XPosRaw,
+                    element.YPosRaw,
+                    element.WideRaw,
+                    element.TallRaw);
+
+                element.CanvasX = rect.X;
+                element.CanvasY = rect.Y;
+                element.CanvasWidth = rect.Width;
+                element.CanvasHeight = rect.Height;
+            }
+
+            if (!element.IsParentContainer && ShouldLockAsRootScreenContainer(element, rootBlock?.Key))
+            {
+                element.IsRootScreenLocked = true;
+            }
 
             screenDoc.Elements.Add(element);
             elementsByKey[element.Id] = element;
             if (!string.IsNullOrWhiteSpace(element.FieldName))
             {
                 elementsByKey[element.FieldName] = element;
+            }
+
+            // Promover subbloques directos de TopBar como elementos independientes editables en el lienzo
+            if (isPromotedContainer)
+            {
+                foreach (var subBlock in entry.Block.Blocks)
+                {
+                    if (!IsVisualElementBlock(subBlock))
+                    {
+                        continue;
+                    }
+
+                    var promotedChild = BuildElement(subBlock, entry.Inherited, hasHiddenUserBlock);
+                    var childLocal = _layoutResolver.ResolveElement(
+                        promotedChild.XPosRaw,
+                        promotedChild.YPosRaw,
+                        promotedChild.WideRaw,
+                        promotedChild.TallRaw,
+                        element.CanvasWidth,
+                        element.CanvasHeight);
+
+                    promotedChild.ParentContainerId = element.Id;
+                    promotedChild.ParentOffsetX = element.CanvasX;
+                    promotedChild.ParentOffsetY = element.CanvasY;
+                    promotedChild.ParentContainerWidth = element.CanvasWidth;
+                    promotedChild.ParentContainerHeight = element.CanvasHeight;
+                    promotedChild.CanvasX = element.CanvasX + childLocal.X;
+                    promotedChild.CanvasY = element.CanvasY + childLocal.Y;
+                    promotedChild.CanvasWidth = childLocal.Width;
+                    promotedChild.CanvasHeight = childLocal.Height;
+
+                    screenDoc.Elements.Add(promotedChild);
+                    elementsByKey[promotedChild.Id] = promotedChild;
+                    if (!string.IsNullOrWhiteSpace(promotedChild.FieldName))
+                    {
+                        elementsByKey[promotedChild.FieldName] = promotedChild;
+                    }
+                }
             }
         }
 
@@ -121,7 +361,9 @@ public sealed class HudScreenParser
                         element.TallRaw,
                         siblingRect,
                         element.PinToSiblingCorner,
-                        element.PinCornerToSibling);
+                        element.PinCornerToSibling,
+                        element.ParentContainerWidth,
+                        element.ParentContainerHeight);
 
                     if (Math.Abs(element.CanvasX - pinned.X) > 0.01 ||
                         Math.Abs(element.CanvasY - pinned.Y) > 0.01 ||
@@ -146,9 +388,9 @@ public sealed class HudScreenParser
         // Resolver subelementos respecto al tamaño final del elemento padre
         foreach (var element in screenDoc.Elements)
         {
-            if (element.SourceBlock is not null)
+            if (element.SourceBlock is not null && !PromotedParentContainerNames.Contains(element.Id))
             {
-                PopulateSubElements(element, element.SourceBlock);
+                PopulateSubElements(_layoutResolver, element, element.SourceBlock);
             }
         }
 
@@ -187,6 +429,66 @@ public sealed class HudScreenParser
         if (!string.IsNullOrWhiteSpace(element.FieldName) && targetBlock.FindProperty("fieldName") is null)
         {
             targetBlock.SetProperty("fieldName", element.FieldName);
+        }
+
+        targetBlock.DeduplicateUnconditionalProperty("fieldName");
+
+        // Si es un control nativo ocultado/eliminado por el usuario, neutralizar reactivaciones C++ en TF2
+        if (!element.Visible && element.IsHiddenByUser && !element.IsAddedByEditor)
+        {
+            if (targetBlock.FindProperty("tf2studio_restore_bounds") is null)
+            {
+                var restoreBounds = string.Join(
+                    "|",
+                    element.XPosRaw,
+                    element.YPosRaw,
+                    element.WideRaw,
+                    element.TallRaw,
+                    element.Enabled ? "1" : "0",
+                    Math.Clamp(element.Alpha, 0, 255).ToString(CultureInfo.InvariantCulture));
+                targetBlock.SetProperty("tf2studio_restore_bounds", restoreBounds);
+            }
+
+            targetBlock.SetProperty("tf2studio_hidden", "1");
+            targetBlock.SetProperty("xpos", "9999");
+            targetBlock.SetProperty("wide", "0");
+            targetBlock.SetProperty("tall", "0");
+            targetBlock.SetProperty("visible", "0");
+            targetBlock.SetProperty("enabled", "0");
+            targetBlock.SetProperty("alpha", "0");
+            return;
+        }
+
+        targetBlock.RemoveProperty("tf2studio_hidden");
+        targetBlock.RemoveProperty("tf2studio_restore_bounds");
+
+        var prevXRaw = targetBlock.GetPropertyValue("xpos");
+        var prevYRaw = targetBlock.GetPropertyValue("ypos");
+        if (!string.Equals(prevXRaw, element.XPosRaw, StringComparison.Ordinal) ||
+            !string.Equals(prevYRaw, element.YPosRaw, StringComparison.Ordinal))
+        {
+            var coordParentW = element.IsParentContainer || element.IsHudLayoutContainer
+                ? VguiLayoutResolver.DefaultCanvasWidth
+                : element.ParentContainerWidth ?? VguiLayoutResolver.DefaultCanvasWidth;
+            var coordParentH = element.IsParentContainer || element.IsHudLayoutContainer
+                ? VguiLayoutResolver.DefaultCanvasHeight
+                : element.ParentContainerHeight ?? VguiLayoutResolver.DefaultCanvasHeight;
+
+            var prevW = _layoutResolver.ResolveSize(targetBlock.GetPropertyValue("wide"), coordParentW, element.CanvasWidth);
+            var prevH = _layoutResolver.ResolveSize(targetBlock.GetPropertyValue("tall"), coordParentH, element.CanvasHeight);
+            var prevX = _layoutResolver.ResolveCoordinate(prevXRaw, coordParentW, prevW);
+            var prevY = _layoutResolver.ResolveCoordinate(prevYRaw, coordParentH, prevH);
+            var nextX = _layoutResolver.ResolveCoordinate(element.XPosRaw, coordParentW, element.CanvasWidth);
+            var nextY = _layoutResolver.ResolveCoordinate(element.YPosRaw, coordParentH, element.CanvasHeight);
+
+            ShiftExistingMinmodeCoordinates(
+                targetBlock,
+                nextX - prevX,
+                nextY - prevY,
+                coordParentW,
+                coordParentH,
+                element.CanvasWidth,
+                element.CanvasHeight);
         }
 
         targetBlock.SetProperty("xpos", element.XPosRaw);
@@ -318,7 +620,25 @@ public sealed class HudScreenParser
             targetBlock.SetProperty("textAlignment", "center");
         }
 
-        SetOrClearOptionalProperty(targetBlock, "image", element.Image);
+        if (element.ImageModifiedByUser && element.Image is null)
+        {
+            targetBlock.RemoveProperty("image");
+        }
+        else
+        {
+            SetOrClearOptionalProperty(targetBlock, "image", element.Image);
+            if (element.ImageModifiedByUser && !string.IsNullOrWhiteSpace(element.Image))
+            {
+                foreach (var teamKey in new[] { "teambg_2", "teambg_3", "teambg_2_lodef", "teambg_3_lodef" })
+                {
+                    if (targetBlock.FindProperty(teamKey) is not null)
+                    {
+                        targetBlock.SetProperty(teamKey, element.Image);
+                    }
+                }
+            }
+        }
+
         if (element.ScaleImage || element.Kind is HudElementKind.Image or HudElementKind.Gif)
         {
             targetBlock.SetProperty("scaleImage", "1");
@@ -412,6 +732,468 @@ public sealed class HudScreenParser
         return rootBlock;
     }
 
+    public bool SyncHudLayoutContainer(HudScreenDocument screenDocument)
+    {
+        var container = screenDocument.HudLayoutContainer
+            ?? screenDocument.Elements.FirstOrDefault(e => e.IsParentContainer);
+        if (container is null)
+        {
+            return false;
+        }
+
+        var containerBlock = container.IsHudLayoutContainer
+            ? screenDocument.HudLayoutDocument?.FirstRootBlock?.FindBlock(container.Id)
+            : container.SourceBlock ?? screenDocument.RootBlock?.FindBlock(container.Id);
+        if (containerBlock is null)
+        {
+            return false;
+        }
+
+        var children = screenDocument.Elements
+            .Where(e => !ReferenceEquals(e, container) &&
+                        string.Equals(e.ParentContainerId, container.Id, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        var anyChildNeedsSync = children.Any(c =>
+            c.BoundsModifiedByUser ||
+            c.IsAddedByEditor ||
+            ChildDiffersFromSourceBlock(c));
+        if (!container.BoundsModifiedByUser && !anyChildNeedsSync)
+        {
+            return false;
+        }
+
+        // Fase 1: sincronizar en VDF cualquier hijo editado (actualizando *_minmode existentes por el mismo delta)
+        foreach (var child in children)
+        {
+            if (child.BoundsModifiedByUser || child.IsAddedByEditor || ChildDiffersFromSourceBlock(child))
+            {
+                if (!ShouldIgnoreChildForContainerLayout(child, container))
+                {
+                    EnsureChildRawMatchesCanvas(child, container);
+                }
+
+                SyncElementToVdf(screenDocument, child);
+            }
+        }
+
+        var prevVdfRect = _layoutResolver.ResolveElement(
+            containerBlock.GetPropertyValue("xpos") ?? "0",
+            containerBlock.GetPropertyValue("ypos") ?? "0",
+            containerBlock.GetPropertyValue("wide") ?? "100",
+            containerBlock.GetPropertyValue("tall") ?? "48");
+
+        // Fase 2: calcular envolvente considerando también *_minmode existentes de los hijos activos
+        var enclosed = AutoExpandableParentContainerNames.Contains(container.Id)
+            ? ComputeEnclosingContainerRect(screenDocument, container, children)
+            : new ResolvedRect(container.CanvasX, container.CanvasY, container.CanvasWidth, container.CanvasHeight);
+        var originShiftX = enclosed.X - container.CanvasX;
+        var originShiftY = enclosed.Y - container.CanvasY;
+
+        if (Math.Abs(originShiftX) > 0.01 ||
+            Math.Abs(originShiftY) > 0.01 ||
+            Math.Abs(enclosed.Width - container.CanvasWidth) > 0.01 ||
+            Math.Abs(enclosed.Height - container.CanvasHeight) > 0.01)
+        {
+            container.CanvasX = Math.Round(enclosed.X, 1);
+            container.CanvasY = Math.Round(enclosed.Y, 1);
+            container.CanvasWidth = Math.Round(enclosed.Width, 1);
+            container.CanvasHeight = Math.Round(enclosed.Height, 1);
+            container.XPosRaw = _layoutResolver.ToVguiCoordinate(
+                container.CanvasX, VguiLayoutResolver.DefaultCanvasWidth, container.CanvasWidth, container.XPosRaw);
+            container.YPosRaw = _layoutResolver.ToVguiCoordinate(
+                container.CanvasY, VguiLayoutResolver.DefaultCanvasHeight, container.CanvasHeight, container.YPosRaw);
+            container.WideRaw = _layoutResolver.ToVguiSize(
+                container.CanvasWidth, VguiLayoutResolver.DefaultCanvasWidth, container.WideRaw);
+            container.TallRaw = _layoutResolver.ToVguiSize(
+                container.CanvasHeight, VguiLayoutResolver.DefaultCanvasHeight, container.TallRaw);
+
+            // Fase 3: rebasar hijos al nuevo marco del contenedor
+            RebaseChildrenToContainer(screenDocument, container, children, originShiftX, originShiftY);
+        }
+
+        var vdfDeltaX = container.CanvasX - prevVdfRect.X;
+        var vdfDeltaY = container.CanvasY - prevVdfRect.Y;
+
+        ShiftExistingMinmodeCoordinates(
+            containerBlock,
+            vdfDeltaX,
+            vdfDeltaY,
+            VguiLayoutResolver.DefaultCanvasWidth,
+            VguiLayoutResolver.DefaultCanvasHeight,
+            container.CanvasWidth,
+            container.CanvasHeight);
+
+        SyncExistingContainerMinmodeSize(containerBlock, container, children);
+
+        containerBlock.SetProperty("xpos", container.XPosRaw);
+        containerBlock.SetProperty("ypos", container.YPosRaw);
+        containerBlock.SetProperty("wide", container.WideRaw);
+        containerBlock.SetProperty("tall", container.TallRaw);
+
+        if (!container.IsHudLayoutContainer)
+        {
+            SyncElementToVdf(screenDocument, container);
+        }
+
+        return container.IsHudLayoutContainer;
+    }
+
+    private static bool ChildDiffersFromSourceBlock(HudVisualElement child)
+    {
+        if (child.SourceBlock is not { } block)
+        {
+            return false;
+        }
+
+        if (!child.Visible && child.IsHiddenByUser && !child.IsAddedByEditor)
+        {
+            var alreadySyncedHidden =
+                ParseBoolFlag(block.GetPropertyValue("tf2studio_hidden"), defaultValue: false) &&
+                string.Equals(block.GetPropertyValue("visible"), "0", StringComparison.Ordinal) &&
+                string.Equals(block.GetPropertyValue("enabled"), "0", StringComparison.Ordinal) &&
+                string.Equals(block.GetPropertyValue("alpha"), "0", StringComparison.Ordinal) &&
+                string.Equals(block.GetPropertyValue("wide"), "0", StringComparison.Ordinal) &&
+                string.Equals(block.GetPropertyValue("tall"), "0", StringComparison.Ordinal) &&
+                string.Equals(block.GetPropertyValue("xpos"), "9999", StringComparison.Ordinal);
+            return !alreadySyncedHidden;
+        }
+
+        return !string.Equals(block.GetPropertyValue("xpos"), child.XPosRaw, StringComparison.Ordinal) ||
+               !string.Equals(block.GetPropertyValue("ypos"), child.YPosRaw, StringComparison.Ordinal);
+    }
+
+    private bool ShouldIgnoreChildForContainerLayout(HudVisualElement child, HudVisualElement container)
+    {
+        if (child.IsHiddenByUser)
+        {
+            return true;
+        }
+
+        if (child.SourceBlock is { } block &&
+            ParseBoolFlag(block.GetPropertyValue("tf2studio_hidden"), defaultValue: false))
+        {
+            return true;
+        }
+
+        var containerW = child.ParentContainerWidth ?? container.CanvasWidth;
+        var containerH = child.ParentContainerHeight ?? container.CanvasHeight;
+        var localX = _layoutResolver.ResolveCoordinate(child.XPosRaw, containerW, child.CanvasWidth);
+        var sourceXRaw = child.SourceBlock?.GetPropertyValue("xpos");
+        var sourceX = sourceXRaw is not null
+            ? _layoutResolver.ResolveCoordinate(sourceXRaw, containerW, child.CanvasWidth)
+            : localX;
+
+        if (child.CanvasX >= 9000 || (!child.Visible && (localX >= 9000 || sourceX >= 9000)))
+        {
+            return true;
+        }
+
+        var resolvedW = _layoutResolver.ResolveSize(child.WideRaw, containerW, child.CanvasWidth);
+        var resolvedH = _layoutResolver.ResolveSize(child.TallRaw, containerH, child.CanvasHeight);
+        var isZeroSized = (child.CanvasWidth <= 0 && child.CanvasHeight <= 0) ||
+                          (Math.Abs(resolvedW) < 0.01 && Math.Abs(resolvedH) < 0.01);
+
+        return !child.Visible && isZeroSized;
+    }
+
+    private static bool IsCorruptedContainerRect(ResolvedRect rect) =>
+        rect.Width > CorruptedContainerMaxWidth || rect.X < CorruptedContainerMinX;
+
+    private static bool BlockOrChildrenHaveUserHiddenFlag(VdfBlockNode block) =>
+        ParseBoolFlag(block.GetPropertyValue("tf2studio_hidden"), defaultValue: false) ||
+        block.Blocks.Any(sub => ParseBoolFlag(sub.GetPropertyValue("tf2studio_hidden"), defaultValue: false));
+
+    private void EnsureChildRawMatchesCanvas(HudVisualElement child, HudVisualElement container)
+    {
+        var containerW = child.ParentContainerWidth ?? container.CanvasWidth;
+        var containerH = child.ParentContainerHeight ?? container.CanvasHeight;
+        var expectedX = child.CanvasX - child.ParentOffsetX;
+        var expectedY = child.CanvasY - child.ParentOffsetY;
+        var currentLocalX = _layoutResolver.ResolveCoordinate(child.XPosRaw, containerW, child.CanvasWidth);
+        var currentLocalY = _layoutResolver.ResolveCoordinate(child.YPosRaw, containerH, child.CanvasHeight);
+
+        if (Math.Abs(expectedX - currentLocalX) > 0.01)
+        {
+            child.XPosRaw = _layoutResolver.ToVguiCoordinate(expectedX, containerW, child.CanvasWidth, child.XPosRaw);
+        }
+
+        if (Math.Abs(expectedY - currentLocalY) > 0.01)
+        {
+            child.YPosRaw = _layoutResolver.ToVguiCoordinate(expectedY, containerH, child.CanvasHeight, child.YPosRaw);
+        }
+    }
+
+    private ResolvedRect ComputeEnclosingContainerRect(
+        HudScreenDocument screenDocument,
+        HudVisualElement container,
+        IReadOnlyList<HudVisualElement> children)
+    {
+        var seedFromContainer = container.CanvasWidth <= CorruptedContainerMaxWidth &&
+                                container.CanvasX >= CorruptedContainerMinX;
+        var minX = seedFromContainer ? container.CanvasX : double.PositiveInfinity;
+        var minY = seedFromContainer ? container.CanvasY : double.PositiveInfinity;
+        var maxX = seedFromContainer ? container.CanvasX + container.CanvasWidth : double.NegativeInfinity;
+        var maxY = seedFromContainer ? container.CanvasY + container.CanvasHeight : double.NegativeInfinity;
+
+        foreach (var child in children)
+        {
+            if (ShouldIgnoreChildForContainerLayout(child, container))
+            {
+                continue;
+            }
+
+            var shouldInclude = child.BoundsModifiedByUser ||
+                                child.IsAddedByEditor ||
+                                ((child.Visible || HudPreviewVisibilityPolicy.ShouldAutoPreview(screenDocument.Elements, child)) &&
+                                 child.CanvasX >= -64 &&
+                                 child.CanvasY >= -64 &&
+                                 child.CanvasX + child.CanvasWidth <= VguiLayoutResolver.DefaultCanvasWidth + 64 &&
+                                 child.CanvasY + child.CanvasHeight <= VguiLayoutResolver.DefaultCanvasHeight + 64);
+
+            if (!shouldInclude)
+            {
+                continue;
+            }
+
+            minX = Math.Min(minX, child.CanvasX);
+            minY = Math.Min(minY, child.CanvasY);
+            maxX = Math.Max(maxX, child.CanvasX + child.CanvasWidth);
+            maxY = Math.Max(maxY, child.CanvasY + child.CanvasHeight);
+
+            if (child.SourceBlock is { } block &&
+                (block.FindProperty("xpos_minmode") is not null ||
+                 block.FindProperty("ypos_minmode") is not null ||
+                 block.FindProperty("wide_minmode") is not null ||
+                 block.FindProperty("tall_minmode") is not null))
+            {
+                var minRect = ResolveChildMinmodeLocalRect(child, block, container);
+                var minCanvasX = container.CanvasX + minRect.X;
+                var minCanvasY = container.CanvasY + minRect.Y;
+                if (minCanvasX >= CorruptedContainerMinX &&
+                    minCanvasX < 9000 &&
+                    minRect.Width <= CorruptedContainerMaxWidth)
+                {
+                    minX = Math.Min(minX, minCanvasX);
+                    minY = Math.Min(minY, minCanvasY);
+                    maxX = Math.Max(maxX, minCanvasX + minRect.Width);
+                    maxY = Math.Max(maxY, minCanvasY + minRect.Height);
+                }
+            }
+        }
+
+        if (double.IsInfinity(minX) || double.IsInfinity(maxX) || double.IsInfinity(minY) || double.IsInfinity(maxY))
+        {
+            return new ResolvedRect(
+                seedFromContainer ? container.CanvasX : 0,
+                seedFromContainer ? container.CanvasY : 0,
+                seedFromContainer ? container.CanvasWidth : 250,
+                seedFromContainer ? container.CanvasHeight : 120);
+        }
+
+        var minWidth = seedFromContainer ? container.CanvasWidth : 0;
+        var minHeight = seedFromContainer ? container.CanvasHeight : 0;
+        return new ResolvedRect(
+            minX,
+            minY,
+            Math.Max(minWidth, maxX - minX),
+            Math.Max(minHeight, maxY - minY));
+    }
+
+    private ResolvedRect ResolveChildMinmodeLocalRect(
+        HudVisualElement child,
+        VdfBlockNode block,
+        HudVisualElement container)
+    {
+        var refW = child.ParentContainerWidth ?? container.CanvasWidth;
+        var refH = child.ParentContainerHeight ?? container.CanvasHeight;
+
+        var mWideRaw = block.GetPropertyValue("wide_minmode") ?? child.WideRaw;
+        var mTallRaw = block.GetPropertyValue("tall_minmode") ?? child.TallRaw;
+        var mWidth = _layoutResolver.ResolveSize(mWideRaw, refW, child.CanvasWidth);
+        var mHeight = _layoutResolver.ResolveSize(mTallRaw, refH, child.CanvasHeight);
+
+        var mXRaw = block.GetPropertyValue("xpos_minmode");
+        var mYRaw = block.GetPropertyValue("ypos_minmode");
+        var mLocalX = mXRaw is not null
+            ? _layoutResolver.ResolveCoordinate(mXRaw, refW, mWidth)
+            : child.CanvasX - container.CanvasX;
+        var mLocalY = mYRaw is not null
+            ? _layoutResolver.ResolveCoordinate(mYRaw, refH, mHeight)
+            : child.CanvasY - container.CanvasY;
+
+        return new ResolvedRect(mLocalX, mLocalY, mWidth, mHeight);
+    }
+
+    private void SyncExistingContainerMinmodeSize(
+        VdfBlockNode containerBlock,
+        HudVisualElement container,
+        IReadOnlyList<HudVisualElement> children)
+    {
+        var minWProp = containerBlock.FindProperty("wide_minmode");
+        var minHProp = containerBlock.FindProperty("tall_minmode");
+        if (minWProp is null && minHProp is null)
+        {
+            return;
+        }
+
+        var requiredMinW = container.CanvasWidth;
+        var requiredMinH = container.CanvasHeight;
+        foreach (var child in children)
+        {
+            if (child.SourceBlock is null || ShouldIgnoreChildForContainerLayout(child, container))
+            {
+                continue;
+            }
+
+            var minRect = ResolveChildMinmodeLocalRect(child, child.SourceBlock, container);
+            if (minRect.X < CorruptedContainerMinX || minRect.X >= 9000 || minRect.Width > CorruptedContainerMaxWidth)
+            {
+                continue;
+            }
+
+            requiredMinW = Math.Max(requiredMinW, minRect.X + minRect.Width);
+            requiredMinH = Math.Max(requiredMinH, minRect.Y + minRect.Height);
+        }
+
+        if (minWProp is not null)
+        {
+            var currentMinW = _layoutResolver.ResolveSize(minWProp.Value, VguiLayoutResolver.DefaultCanvasWidth, container.CanvasWidth);
+            if (requiredMinW > currentMinW)
+            {
+                containerBlock.SetProperty(
+                    "wide_minmode",
+                    _layoutResolver.ToVguiSize(requiredMinW, VguiLayoutResolver.DefaultCanvasWidth, minWProp.Value));
+            }
+        }
+
+        if (minHProp is not null)
+        {
+            var currentMinH = _layoutResolver.ResolveSize(minHProp.Value, VguiLayoutResolver.DefaultCanvasHeight, container.CanvasHeight);
+            if (requiredMinH > currentMinH)
+            {
+                containerBlock.SetProperty(
+                    "tall_minmode",
+                    _layoutResolver.ToVguiSize(requiredMinH, VguiLayoutResolver.DefaultCanvasHeight, minHProp.Value));
+            }
+        }
+    }
+
+    private void RebaseChildrenToContainer(
+        HudScreenDocument screenDocument,
+        HudVisualElement container,
+        IReadOnlyList<HudVisualElement> children,
+        double originShiftX,
+        double originShiftY)
+    {
+        foreach (var child in children)
+        {
+            if (ShouldIgnoreChildForContainerLayout(child, container))
+            {
+                continue;
+            }
+
+            child.ParentOffsetX = container.CanvasX;
+            child.ParentOffsetY = container.CanvasY;
+            child.ParentContainerWidth = container.CanvasWidth;
+            child.ParentContainerHeight = container.CanvasHeight;
+
+            var localX = child.CanvasX - container.CanvasX;
+            var localY = child.CanvasY - container.CanvasY;
+            child.XPosRaw = _layoutResolver.ToVguiCoordinate(
+                localX, container.CanvasWidth, child.CanvasWidth, child.XPosRaw);
+            child.YPosRaw = _layoutResolver.ToVguiCoordinate(
+                localY, container.CanvasHeight, child.CanvasHeight, child.YPosRaw);
+
+            if (child.SourceBlock is not null)
+            {
+                ShiftExistingMinmodeCoordinates(
+                    child.SourceBlock,
+                    -originShiftX,
+                    -originShiftY,
+                    container.CanvasWidth,
+                    container.CanvasHeight,
+                    child.CanvasWidth,
+                    child.CanvasHeight);
+
+                // Ya ajustamos *_minmode manualmente por (-originShiftX, -originShiftY);
+                // alinear xpos/ypos antes de SyncElementToVdf evita un segundo delta en minmode.
+                child.SourceBlock.SetProperty("xpos", child.XPosRaw);
+                child.SourceBlock.SetProperty("ypos", child.YPosRaw);
+            }
+
+            SyncElementToVdf(screenDocument, child);
+        }
+    }
+
+    private void ShiftExistingMinmodeCoordinates(
+        VdfBlockNode block,
+        double deltaX,
+        double deltaY,
+        double parentW,
+        double parentH,
+        double elementW,
+        double elementH)
+    {
+        if (Math.Abs(deltaX) > 0.01 && block.FindProperty("xpos_minmode") is { } minXProp)
+        {
+            var prevMinX = _layoutResolver.ResolveCoordinate(minXProp.Value, parentW, elementW);
+            var updatedMinX = _layoutResolver.ToVguiCoordinate(prevMinX + deltaX, parentW, elementW, minXProp.Value);
+            block.SetProperty("xpos_minmode", updatedMinX);
+        }
+
+        if (Math.Abs(deltaY) > 0.01 && block.FindProperty("ypos_minmode") is { } minYProp)
+        {
+            var prevMinY = _layoutResolver.ResolveCoordinate(minYProp.Value, parentH, elementH);
+            var updatedMinY = _layoutResolver.ToVguiCoordinate(prevMinY + deltaY, parentH, elementH, minYProp.Value);
+            block.SetProperty("ypos_minmode", updatedMinY);
+        }
+    }
+
+    private readonly record struct ResolvedHudLayoutContainer(
+        VdfDocument LayoutDocument,
+        string LayoutPath,
+        VdfBlockNode ContainerBlock,
+        ResolvedRect Rect);
+
+    private ResolvedHudLayoutContainer? ResolveHudLayoutContainer(string screenFilePath, string layoutBlockName)
+    {
+        // Subir desde .../resource/ui/archivo.res hasta la raíz del proyecto para buscar scripts/hudlayout.res
+        var dir = new DirectoryInfo(Path.GetDirectoryName(screenFilePath)!);
+        string? hudLayoutPath = null;
+        for (var i = 0; i < 5 && dir is not null; i++)
+        {
+            var candidate = Path.Combine(dir.FullName, "scripts", "hudlayout.res");
+            if (File.Exists(candidate))
+            {
+                hudLayoutPath = candidate;
+                break;
+            }
+
+            dir = dir.Parent;
+        }
+
+        if (hudLayoutPath is null)
+        {
+            return null;
+        }
+
+        var layoutDoc = _parser.Parse(File.ReadAllText(hudLayoutPath));
+        var containerBlock = layoutDoc.FirstRootBlock?.FindBlock(layoutBlockName);
+        if (containerBlock is null)
+        {
+            return null;
+        }
+
+        var rect = _layoutResolver.ResolveElement(
+            containerBlock.GetPropertyValue("xpos") ?? "0",
+            containerBlock.GetPropertyValue("ypos") ?? "0",
+            containerBlock.GetPropertyValue("wide") ?? "100",
+            containerBlock.GetPropertyValue("tall") ?? "48");
+
+        return new ResolvedHudLayoutContainer(layoutDoc, hudLayoutPath, containerBlock, rect);
+    }
+
     private static string? ExtractBaseDirectivePath(string rawDirective)
     {
         if (!rawDirective.StartsWith("#base", StringComparison.OrdinalIgnoreCase))
@@ -444,7 +1226,7 @@ public sealed class HudScreenParser
                block.FindProperty("wide") is not null;
     }
 
-    private static HudVisualElement BuildElement(VdfBlockNode block, bool inherited)
+    private HudVisualElement BuildElement(VdfBlockNode block, bool inherited, bool screenHasHiddenUserBlock = false)
     {
         var controlName = block.GetPropertyValue("ControlName") ?? "EditablePanel";
         var fieldName = block.GetPropertyValue("fieldName") ?? block.Key;
@@ -462,6 +1244,82 @@ public sealed class HudScreenParser
             ? Math.Clamp(a, 0, 255)
             : 255;
 
+        var xposRaw = block.GetPropertyValue("xpos") ?? "0";
+        var yposRaw = block.GetPropertyValue("ypos") ?? "0";
+        var wideRaw = block.GetPropertyValue("wide") ?? "80";
+        var tallRaw = block.GetPropertyValue("tall") ?? "32";
+
+        var isHiddenByUser = ParseBoolFlag(block.GetPropertyValue("tf2studio_hidden"), defaultValue: false);
+        if (isHiddenByUser)
+        {
+            visible = false;
+            var restoreRaw = block.GetPropertyValue("tf2studio_restore_bounds");
+            if (!string.IsNullOrWhiteSpace(restoreRaw))
+            {
+                var parts = restoreRaw.Split('|');
+                if (parts.Length >= 6)
+                {
+                    xposRaw = parts[0];
+                    yposRaw = parts[1];
+                    wideRaw = parts[2];
+                    tallRaw = parts[3];
+                    enabled = parts[4] != "0";
+                    if (int.TryParse(parts[5], NumberStyles.Integer, CultureInfo.InvariantCulture, out var restoredAlpha))
+                    {
+                        alpha = Math.Clamp(restoredAlpha, 0, 255);
+                    }
+                }
+            }
+
+            // Si un contenedor corrupto previo contaminó las cotas restauradas, acotarlas al crear el elemento
+            var resolvedHiddenRect = _layoutResolver.ResolveElement(xposRaw, yposRaw, wideRaw, tallRaw);
+            if (resolvedHiddenRect.X < CorruptedContainerMinX || resolvedHiddenRect.X >= 9000)
+            {
+                xposRaw = "0";
+            }
+
+            if (resolvedHiddenRect.Width > CorruptedContainerMaxWidth ||
+                (string.IsNullOrWhiteSpace(restoreRaw) && resolvedHiddenRect.Width <= 0))
+            {
+                wideRaw = "64";
+            }
+
+            if (resolvedHiddenRect.Height > CorruptedContainerMaxWidth ||
+                (string.IsNullOrWhiteSpace(restoreRaw) && resolvedHiddenRect.Height <= 0))
+            {
+                tallRaw = "64";
+            }
+        }
+        else if (screenHasHiddenUserBlock &&
+                 (SiblingParentContainerNames.Contains(block.Key) ||
+                  PromotedParentContainerNames.Contains(block.Key) ||
+                  HudLayoutContainersByFileName.Values.Contains(block.Key, StringComparer.OrdinalIgnoreCase)))
+        {
+            var containerRect = _layoutResolver.ResolveElement(xposRaw, yposRaw, wideRaw, tallRaw);
+            if (IsCorruptedContainerRect(containerRect))
+            {
+                if (DefaultContainerBounds.TryGetValue(block.Key, out var defaults))
+                {
+                    xposRaw = defaults.XPos;
+                    yposRaw = defaults.YPos;
+                    wideRaw = defaults.Wide;
+                    tallRaw = defaults.Tall;
+                }
+                else
+                {
+                    if (containerRect.X < CorruptedContainerMinX)
+                    {
+                        xposRaw = "0";
+                    }
+
+                    if (containerRect.Width > CorruptedContainerMaxWidth)
+                    {
+                        wideRaw = "250";
+                    }
+                }
+            }
+        }
+
         var borderName = block.GetPropertyValue("border");
         var borderDefault = block.GetPropertyValue("border_default");
         var borderArmed = block.GetPropertyValue("border_armed");
@@ -477,10 +1335,10 @@ public sealed class HudScreenParser
             FieldName = fieldName,
             FriendlyName = HudControlDisplayNames.GetFriendlyName(block.Key, fieldName),
             Kind = kind,
-            XPosRaw = block.GetPropertyValue("xpos") ?? "0",
-            YPosRaw = block.GetPropertyValue("ypos") ?? "0",
-            WideRaw = block.GetPropertyValue("wide") ?? "80",
-            TallRaw = block.GetPropertyValue("tall") ?? "32",
+            XPosRaw = xposRaw,
+            YPosRaw = yposRaw,
+            WideRaw = wideRaw,
+            TallRaw = tallRaw,
             Visible = visible,
             Enabled = enabled,
             ZPos = zpos,
@@ -493,7 +1351,10 @@ public sealed class HudScreenParser
             FillColorRaw = block.GetPropertyValue("fillcolor"),
             Font = block.GetPropertyValue("font"),
             LabelText = labelText,
+            TextAlignmentRaw = block.GetPropertyValue("textAlignment"),
             Image = image,
+            ImageDrawColorRaw = block.GetPropertyValue("drawColor")
+                ?? block.GetPropertyValue("image_drawcolor"),
             ScaleImage = ParseBoolFlag(block.GetPropertyValue("scaleImage"), defaultValue: false),
             Alpha = alpha,
             BorderName = borderName,
@@ -505,14 +1366,76 @@ public sealed class HudScreenParser
             PinCornerToSibling = block.GetPropertyValue("pin_corner_to_sibling"),
             IsInheritedFromBase = inherited,
             IsAddedByEditor = block.Key.StartsWith("TF2Studio_", StringComparison.OrdinalIgnoreCase),
+            IsHiddenByUser = isHiddenByUser,
             SourceBlock = block
         };
     }
 
-    private void PopulateSubElements(HudVisualElement parent, VdfBlockNode block)
+    private static bool ShouldLockAsRootScreenContainer(HudVisualElement element, string? rootBlockKey)
     {
+        if (PromotedParentContainerNames.Contains(element.Id) ||
+            SiblingParentContainerNames.Contains(element.Id))
+        {
+            return false;
+        }
+
+        if (RootLockedContainerNames.Contains(element.Id) ||
+            (!string.IsNullOrWhiteSpace(element.FieldName) && RootLockedContainerNames.Contains(element.FieldName)))
+        {
+            return true;
+        }
+
+        var isRootNamed = !string.IsNullOrWhiteSpace(rootBlockKey) &&
+                          string.Equals(element.Id, rootBlockKey, StringComparison.OrdinalIgnoreCase);
+
+        return (isRootNamed || string.Equals(element.ControlName, "Frame", StringComparison.OrdinalIgnoreCase)) &&
+               element.CanvasWidth >= VguiLayoutResolver.DefaultCanvasWidth - 4 &&
+               element.CanvasHeight >= VguiLayoutResolver.DefaultCanvasHeight - 4 &&
+               Math.Abs(element.CanvasX) <= 2 &&
+               Math.Abs(element.CanvasY) <= 2;
+    }
+
+    public static void PopulateSubElements(
+        VguiLayoutResolver layoutResolver,
+        HudVisualElement parent,
+        VdfBlockNode block,
+        double? containerWidth = null,
+        double? containerHeight = null)
+    {
+        ArgumentNullException.ThrowIfNull(layoutResolver);
+        ArgumentNullException.ThrowIfNull(parent);
+        ArgumentNullException.ThrowIfNull(block);
+
         parent.SubElements.Clear();
-        foreach (var subBlock in block.Blocks)
+        CollectSubElementsRecursive(
+            layoutResolver,
+            parent,
+            block,
+            offsetX: 0,
+            offsetY: 0,
+            containerWidth: containerWidth ?? parent.CanvasWidth,
+            containerHeight: containerHeight ?? parent.CanvasHeight,
+            inheritedDrawColor: parent.ImageDrawColorRaw,
+            depth: 0);
+    }
+
+    private static void CollectSubElementsRecursive(
+        VguiLayoutResolver layoutResolver,
+        HudVisualElement parent,
+        VdfBlockNode containerBlock,
+        double offsetX,
+        double offsetY,
+        double containerWidth,
+        double containerHeight,
+        string? inheritedDrawColor,
+        int depth)
+    {
+        if (depth > 3)
+        {
+            return;
+        }
+
+        foreach (var subBlock in containerBlock.Blocks)
         {
             if (!IsVisualElementBlock(subBlock))
             {
@@ -520,30 +1443,69 @@ public sealed class HudScreenParser
             }
 
             var subControl = subBlock.GetPropertyValue("ControlName") ?? "EditablePanel";
-            var subRect = _layoutResolver.ResolveElement(
+            var subRect = layoutResolver.ResolveElement(
                 subBlock.GetPropertyValue("xpos") ?? "0",
                 subBlock.GetPropertyValue("ypos") ?? "0",
                 subBlock.GetPropertyValue("wide") ?? "16",
                 subBlock.GetPropertyValue("tall") ?? "16",
-                parent.CanvasWidth,
-                parent.CanvasHeight);
+                Math.Max(16, containerWidth),
+                Math.Max(16, containerHeight));
+
+            var subDrawColor = subBlock.GetPropertyValue("drawColor")
+                ?? subBlock.GetPropertyValue("image_drawcolor")
+                ?? (string.Equals(subBlock.Key, "SubImage", StringComparison.OrdinalIgnoreCase)
+                    ? inheritedDrawColor
+                    : null);
+
+            var subVisible = ParseBoolFlag(subBlock.GetPropertyValue("visible"), defaultValue: true);
+            var subZPos = int.TryParse(subBlock.GetPropertyValue("zpos"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var sz)
+                ? sz
+                : depth;
+
+            var absX = offsetX + subRect.X;
+            var absY = offsetY + subRect.Y;
 
             parent.SubElements.Add(new HudSubElementPreview
             {
                 Id = subBlock.Key,
                 ControlName = subControl,
-                X = subRect.X,
-                Y = subRect.Y,
+                X = absX,
+                Y = absY,
                 Width = subRect.Width,
                 Height = subRect.Height,
+                ZPos = subZPos,
+                Visible = subVisible,
+                Font = subBlock.GetPropertyValue("font"),
                 LabelText = subBlock.GetPropertyValue("labelText"),
+                TextAlignmentRaw = subBlock.GetPropertyValue("textAlignment"),
                 Image = subBlock.GetPropertyValue("image"),
+                ScaleImage = ParseBoolFlag(subBlock.GetPropertyValue("scaleImage"), defaultValue: true),
+                ImageDrawColorRaw = subDrawColor,
+                BorderName = subBlock.GetPropertyValue("border")
+                    ?? subBlock.GetPropertyValue("border_default"),
                 FgColorRaw = subBlock.GetPropertyValue("fgcolor_override")
                     ?? subBlock.GetPropertyValue("fgcolor")
+                    ?? subBlock.GetPropertyValue("defaultFgColor_override")
                     ?? subBlock.GetPropertyValue("image_drawcolor"),
                 BgColorRaw = subBlock.GetPropertyValue("bgcolor_override")
+                    ?? subBlock.GetPropertyValue("bgcolor")
+                    ?? subBlock.GetPropertyValue("defaultBgColor_override")
                     ?? subBlock.GetPropertyValue("fillcolor")
             });
+
+            if (subVisible && subBlock.Blocks.Any(IsVisualElementBlock))
+            {
+                CollectSubElementsRecursive(
+                    layoutResolver,
+                    parent,
+                    subBlock,
+                    absX,
+                    absY,
+                    subRect.Width,
+                    subRect.Height,
+                    subDrawColor,
+                    depth + 1);
+            }
         }
     }
 

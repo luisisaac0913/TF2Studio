@@ -7,12 +7,20 @@ public sealed record GlobalSchemeSettings(string FontColorRgba, string FontFamil
 
 public sealed record SchemeFontMetadata(string Key, string FamilyName, double ApproximatePixelSize);
 
+public sealed record CustomFontFileEntry(string Key, string RelativeFontPath, string? DeclaredName);
+
 public sealed record BorderPreviewInfo(
     bool HasBorder,
     HudColor BorderColor,
     int Thickness,
     bool IsRounded,
-    string? ImageName);
+    string? ImageName,
+    string? ImageDrawColorRaw = null,
+    bool IsScalableImage = false,
+    int SrcCornerWidth = 0,
+    int SrcCornerHeight = 0,
+    int DrawCornerWidth = 0,
+    int DrawCornerHeight = 0);
 
 /// <summary>
 /// Lee y modifica resource/clientscheme.res preservando el resto del esquema intacto.
@@ -99,7 +107,47 @@ public sealed class ClientSchemeService
             }
         }
 
+        foreach (var custom in GetCustomFontFiles(schemeDocument))
+        {
+            if (!string.IsNullOrWhiteSpace(custom.DeclaredName) &&
+                !families.Contains(custom.DeclaredName, StringComparer.OrdinalIgnoreCase))
+            {
+                families.Add(custom.DeclaredName);
+            }
+        }
+
         return families;
+    }
+
+    public IReadOnlyList<CustomFontFileEntry> GetCustomFontFiles(VdfDocument? schemeDocument)
+    {
+        var customFontsBlock = schemeDocument?.FirstRootBlock?.FindBlock("CustomFontFiles");
+        if (customFontsBlock is null)
+        {
+            return [];
+        }
+
+        var entries = new List<CustomFontFileEntry>();
+        foreach (var node in customFontsBlock.Children)
+        {
+            if (node is VdfPropertyNode prop && !string.IsNullOrWhiteSpace(prop.Value))
+            {
+                entries.Add(new CustomFontFileEntry(prop.Key, prop.Value.Trim().Replace('\\', '/'), null));
+            }
+            else if (node is VdfBlockNode block)
+            {
+                var fontPath = block.GetPropertyValue("font");
+                if (!string.IsNullOrWhiteSpace(fontPath))
+                {
+                    entries.Add(new CustomFontFileEntry(
+                        block.Key,
+                        fontPath.Trim().Replace('\\', '/'),
+                        block.GetPropertyValue("name")?.Trim()));
+                }
+            }
+        }
+
+        return entries;
     }
 
     public SchemeFontMetadata ResolveFontMetadata(VdfDocument? schemeDocument, string? fontKey)
@@ -110,11 +158,29 @@ public sealed class ClientSchemeService
 
         if (targetFontBlock is null)
         {
+            var customMatch = GetCustomFontFiles(schemeDocument).FirstOrDefault(c =>
+                string.Equals(c.DeclaredName, fallbackKey, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(Path.GetFileNameWithoutExtension(c.RelativeFontPath), fallbackKey, StringComparison.OrdinalIgnoreCase));
+
+            if (customMatch is not null)
+            {
+                var familyName = !string.IsNullOrWhiteSpace(customMatch.DeclaredName)
+                    ? customMatch.DeclaredName
+                    : fallbackKey;
+                return new SchemeFontMetadata(fallbackKey, familyName, 16.0);
+            }
+
+            if (CommonFontFamilies.Contains(fallbackKey, StringComparer.OrdinalIgnoreCase))
+            {
+                return new SchemeFontMetadata(fallbackKey, fallbackKey, 16.0);
+            }
+
             return new SchemeFontMetadata(fallbackKey, "Segoe UI", 13.0);
         }
 
-        var subBlock = targetFontBlock.Blocks.FirstOrDefault(b => b.Key == "3")
+        var subBlock = targetFontBlock.Blocks.FirstOrDefault(b => b.Key == "1")
             ?? targetFontBlock.Blocks.FirstOrDefault(b => b.Key == "2")
+            ?? targetFontBlock.Blocks.FirstOrDefault(b => b.Key == "3")
             ?? targetFontBlock.Blocks.FirstOrDefault();
 
         var family = subBlock?.GetPropertyValue("name") ?? "Verdana";
@@ -206,6 +272,16 @@ public sealed class ClientSchemeService
         var bgType = borderBlock.GetPropertyValue("backgroundtype");
         var isRounded = string.Equals(bgType?.Trim(), "2", StringComparison.Ordinal);
         var image = borderBlock.GetPropertyValue("image");
+        var drawColor = borderBlock.GetPropertyValue("drawColor")
+            ?? borderBlock.GetPropertyValue("color");
+        var borderType = borderBlock.GetPropertyValue("bordertype");
+        var isScalableImage = string.Equals(borderType?.Trim(), "scalable_image", StringComparison.OrdinalIgnoreCase) &&
+                              !string.IsNullOrWhiteSpace(image);
+
+        var srcCornerW = ParseCornerDimension(borderBlock.GetPropertyValue("src_corner_width"));
+        var srcCornerH = ParseCornerDimension(borderBlock.GetPropertyValue("src_corner_height"));
+        var drawCornerW = ParseCornerDimension(borderBlock.GetPropertyValue("draw_corner_width"));
+        var drawCornerH = ParseCornerDimension(borderBlock.GetPropertyValue("draw_corner_height"));
 
         var leftBlock = borderBlock.FindBlock("Left");
         if (leftBlock is not null)
@@ -213,10 +289,14 @@ public sealed class ClientSchemeService
             var thickness = Math.Clamp(leftBlock.Blocks.Count(), 1, 8);
             var firstLineColor = leftBlock.Blocks.FirstOrDefault()?.GetPropertyValue("color");
             var resolvedColor = ResolveColor(schemeDocument, firstLineColor) ?? new HudColor(235, 226, 202, 255);
-            return new BorderPreviewInfo(true, resolvedColor, thickness, isRounded, image);
+            return new BorderPreviewInfo(
+                true, resolvedColor, thickness, isRounded, image, drawColor,
+                isScalableImage, srcCornerW, srcCornerH, drawCornerW, drawCornerH);
         }
 
-        return new BorderPreviewInfo(true, new HudColor(200, 190, 170, 220), 2, isRounded, image);
+        return new BorderPreviewInfo(
+            true, new HudColor(200, 190, 170, 220), 2, isRounded, image, drawColor,
+            isScalableImage, srcCornerW, srcCornerH, drawCornerW, drawCornerH);
     }
 
     public void ApplyCustomBorder(
@@ -252,7 +332,7 @@ public sealed class ClientSchemeService
         if (!string.IsNullOrWhiteSpace(vguiBorderImage))
         {
             borderBlock.SetProperty("bordertype", "scalable_image");
-            borderBlock.SetProperty("backgroundtype", rounded ? "2" : "0");
+            borderBlock.SetProperty("backgroundtype", "2");
             borderBlock.SetProperty("image", vguiBorderImage.Trim());
             borderBlock.SetProperty("src_corner_height", "16");
             borderBlock.SetProperty("src_corner_width", "16");
@@ -282,5 +362,8 @@ public sealed class ClientSchemeService
             }
         }
     }
+
+    private static int ParseCornerDimension(string? raw) =>
+        int.TryParse(raw?.Trim(), out var parsed) && parsed > 0 ? parsed : 0;
 }
 

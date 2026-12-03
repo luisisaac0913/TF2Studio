@@ -8,13 +8,16 @@ using Microsoft.Extensions.Logging;
 using TF2Studio.Application.Interfaces;
 using TF2Studio.Application.UseCases;
 using TF2Studio.App.Behaviors;
+using TF2Studio.App.Services;
 using TF2Studio.Core.Entities;
 using TF2Studio.HUD.Layout;
+using TF2Studio.HUD.Localization;
 using TF2Studio.HUD.Models;
 using TF2Studio.HUD.Scheme;
 using TF2Studio.HUD.Screens;
 using TF2Studio.HUD.Services;
 using TF2Studio.HUD.Vdf;
+using TF2Studio.Models.Parsing;
 
 namespace TF2Studio.App.ViewModels;
 
@@ -25,6 +28,9 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
 {
     private readonly IHudScreenService _hudScreenService;
     private readonly ClientSchemeService _schemeService;
+    private readonly Tf2FontRegistryService _fontRegistry;
+    private readonly Tf2TextureCacheService _textureCache;
+    private readonly Tf2LocalizationService _localizationService;
     private readonly VguiLayoutResolver _layoutResolver;
     private readonly IUndoRedoService _undoRedoService;
     private readonly IDialogService _dialogService;
@@ -36,6 +42,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
     private readonly LoadProjectUseCase _loadProjectUseCase;
     private readonly ILogger<HudWorkspaceViewModel> _logger;
 
+    private readonly HudCanvasViewportState _viewportState = new();
     private HudScreenDocument? _activeScreenDocument;
     private VdfDocument? _clientSchemeDocument;
     private bool _isSyncingInspector;
@@ -122,11 +129,17 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
         INavigationService navigationService,
         ITf2InstallationService tf2InstallationService,
         LoadProjectUseCase loadProjectUseCase,
+        Tf2FontRegistryService fontRegistry,
+        Tf2TextureCacheService textureCache,
+        Tf2LocalizationService localizationService,
         ILogger<HudWorkspaceViewModel> logger)
     {
         Project = project;
         _hudScreenService = hudScreenService;
         _schemeService = schemeService;
+        _fontRegistry = fontRegistry;
+        _textureCache = textureCache;
+        _localizationService = localizationService;
         _layoutResolver = layoutResolver;
         _undoRedoService = undoRedoService;
         _dialogService = dialogService;
@@ -157,13 +170,14 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
     public bool HasSelectedItem => SelectedItem is not null;
     public bool CanUndo => _undoRedoService.CanUndo;
     public bool CanRedo => _undoRedoService.CanRedo;
+    public double CanvasZoomScale => _viewportState.ZoomScale;
+    public string CanvasZoomText => $"{_viewportState.ZoomPercent}%";
+    public double CanvasPanX => _viewportState.PanX;
+    public double CanvasPanY => _viewportState.PanY;
 
     partial void OnShowHiddenElementsChanged(bool value)
     {
-        foreach (var item in CanvasItems)
-        {
-            item.UpdateCanvasVisibility(value);
-        }
+        RefreshAllCanvasVisibilities();
     }
 
     partial void OnSelectedItemChanged(HudCanvasItemViewModel? oldValue, HudCanvasItemViewModel? newValue)
@@ -236,25 +250,27 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
 
     partial void OnInspectorWidthChanged(double value)
     {
-        if (_isSyncingInspector || SelectedItem is null)
+        if (_isSyncingInspector || SelectedItem is null || !SelectedItem.CanMoveOrResize)
         {
             return;
         }
 
         SelectedItem.CanvasWidth = Math.Max(10.0, value);
         SelectedItem.CommitBoundsToModel();
+        SyncContainerLayoutAndRefresh(SelectedItem);
         MarkDirty();
     }
 
     partial void OnInspectorHeightChanged(double value)
     {
-        if (_isSyncingInspector || SelectedItem is null)
+        if (_isSyncingInspector || SelectedItem is null || !SelectedItem.CanMoveOrResize)
         {
             return;
         }
 
         SelectedItem.CanvasHeight = Math.Max(10.0, value);
         SelectedItem.CommitBoundsToModel();
+        SyncContainerLayoutAndRefresh(SelectedItem);
         MarkDirty();
     }
 
@@ -275,25 +291,27 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
 
     partial void OnInspectorXChanged(double value)
     {
-        if (_isSyncingInspector || SelectedItem is null)
+        if (_isSyncingInspector || SelectedItem is null || !SelectedItem.CanMoveOrResize)
         {
             return;
         }
 
         SelectedItem.CanvasX = value;
         SelectedItem.CommitBoundsToModel();
+        SyncContainerLayoutAndRefresh(SelectedItem);
         MarkDirty();
     }
 
     partial void OnInspectorYChanged(double value)
     {
-        if (_isSyncingInspector || SelectedItem is null)
+        if (_isSyncingInspector || SelectedItem is null || !SelectedItem.CanMoveOrResize)
         {
             return;
         }
 
         SelectedItem.CanvasY = value;
         SelectedItem.CommitBoundsToModel();
+        SyncContainerLayoutAndRefresh(SelectedItem);
         MarkDirty();
     }
 
@@ -319,7 +337,9 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
 
         SelectedItem.Visible = value;
         SelectedItem.Model.Visible = value;
-        SelectedItem.UpdateCanvasVisibility(ShowHiddenElements);
+        SelectedItem.Model.IsHiddenByUser = !value;
+        SelectedItem.SyncFromModel();
+        RefreshAllCanvasVisibilities();
         MarkDirty();
     }
 
@@ -364,6 +384,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
         };
 
         item.CommitBoundsToModel();
+        SyncContainerLayoutAndRefresh(item);
         var after = item.CaptureSnapshot();
 
         _undoRedoService.RecordExecuted(
@@ -374,10 +395,13 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
                 after,
                 () =>
                 {
-                    item.UpdateCanvasVisibility(ShowHiddenElements);
+                    SyncContainerLayoutAndRefresh(item);
+                    RefreshAllCanvasVisibilities();
                     SyncInspectorFromSelection();
                     MarkDirty();
                 }));
+
+        RefreshAllCanvasVisibilities();
 
         SyncInspectorFromSelection();
         MarkDirty();
@@ -405,7 +429,10 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
             _schemeService,
             _clientSchemeDocument,
             AvailableFonts.ToList(),
-            _dialogService);
+            _dialogService,
+            _fontRegistry,
+            _textureCache,
+            _localizationService);
 
         var accepted = await _dialogService.ShowElementDetailDialogAsync(detailVm);
         if (!accepted)
@@ -426,10 +453,13 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
                 after,
                 () =>
                 {
-                    item.UpdateCanvasVisibility(ShowHiddenElements);
+                    SyncContainerLayoutAndRefresh(item);
+                    RefreshAllCanvasVisibilities();
                     SyncInspectorFromSelection();
                     MarkDirty();
                 }));
+
+        RefreshAllCanvasVisibilities();
 
         if (detailVm.ClientSchemeModified && _clientSchemeDocument is not null)
         {
@@ -449,8 +479,34 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
         }
     }
 
+    [RelayCommand]
+    private void SelectParentContainer(HudCanvasItemViewModel? targetItem)
+    {
+        var item = targetItem ?? SelectedItem;
+        if (item is null || string.IsNullOrWhiteSpace(item.Model.ParentContainerId))
+        {
+            return;
+        }
+
+        var parent = CanvasItems.FirstOrDefault(c =>
+            c.Model.IsParentContainer &&
+            string.Equals(c.Model.Id, item.Model.ParentContainerId, StringComparison.OrdinalIgnoreCase));
+
+        if (parent is null)
+        {
+            return;
+        }
+
+        CommitInspectorUndoIfChanged();
+        SelectedItem = parent;
+        StatusMessage = $"Contenedor '{parent.FriendlyName}' seleccionado. Arrastra para mover todo el grupo unido.";
+    }
+
     private bool CanDeleteSelectedElement(HudCanvasItemViewModel? targetItem) =>
-        _activeScreenDocument is not null && (targetItem ?? SelectedItem) is not null;
+        _activeScreenDocument is not null &&
+        (targetItem ?? SelectedItem) is { } target &&
+        !target.Model.IsHudLayoutContainer &&
+        !target.Model.IsRootScreenLocked;
 
     [RelayCommand(CanExecute = nameof(CanDeleteSelectedElement))]
     private void DeleteSelectedElement(HudCanvasItemViewModel? targetItem)
@@ -475,7 +531,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
                 item,
                 nextSelection =>
                 {
-                    item.UpdateCanvasVisibility(ShowHiddenElements);
+                    RefreshAllCanvasVisibilities();
                     SelectedItem = nextSelection;
                     SyncInspectorFromSelection();
                     MarkDirty();
@@ -495,7 +551,8 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
         }
 
         var before = item.CaptureSnapshot();
-        var after = before with { Visible = !before.Visible };
+        var nextVisible = !before.Visible;
+        var after = before with { Visible = nextVisible, IsHiddenByUser = !nextVisible };
 
         _undoRedoService.RecordAndExecute(
             new ModifyHudElementAction(
@@ -505,7 +562,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
                 after,
                 () =>
                 {
-                    item.UpdateCanvasVisibility(ShowHiddenElements);
+                    RefreshAllCanvasVisibilities();
                     SyncInspectorFromSelection();
                     MarkDirty();
                 }));
@@ -711,6 +768,13 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
         }
 
         StatusMessage = $"Carpeta de TF2 configurada: {saved.Value!.CustomDirectory}";
+        await _fontRegistry.EnsureFontsLoadedAsync(Project.RootDirectory, _clientSchemeDocument);
+        await _textureCache.EnsureInitializedAsync();
+        await EnsureLocalizationLoadedAsync();
+        foreach (var item in CanvasItems)
+        {
+            item.SyncFromModel();
+        }
     }
 
     [RelayCommand]
@@ -762,6 +826,10 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
             AvailableGlobalFontFamilies.Add("Segoe UI");
         }
 
+        await _fontRegistry.EnsureFontsLoadedAsync(Project.RootDirectory, _clientSchemeDocument);
+        await _textureCache.EnsureInitializedAsync();
+        await EnsureLocalizationLoadedAsync();
+
         var firstAvailable = ProjectTreeRoots
             .SelectMany(r => r.Children)
             .SelectMany(c => c.Children)
@@ -808,6 +876,8 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
         CanvasItems.Clear();
         SelectedItem = null;
         _undoRedoService.Clear();
+        _viewportState.Reset();
+        NotifyViewportChanged();
 
         SelectedScreen = definition;
         ActiveScreenTitle = definition.DisplayName;
@@ -826,19 +896,41 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
         }
 
         _activeScreenDocument = result.Value!;
+        if (_activeScreenDocument.HudLayoutContainer is { } hudLayoutContainer &&
+            HudPreviewVisibilityPolicy.ShouldIncludeInEditorCanvas(hudLayoutContainer))
+        {
+            CanvasItems.Add(new HudCanvasItemViewModel(
+                hudLayoutContainer,
+                Project.RootDirectory,
+                _layoutResolver,
+                _schemeService,
+                _clientSchemeDocument,
+                _fontRegistry,
+                _textureCache,
+                _localizationService));
+        }
+
         foreach (var element in _activeScreenDocument.Elements)
         {
+            if (!HudPreviewVisibilityPolicy.ShouldIncludeInEditorCanvas(element))
+            {
+                continue;
+            }
+
             var itemVm = new HudCanvasItemViewModel(
                 element,
                 Project.RootDirectory,
                 _layoutResolver,
                 _schemeService,
-                _clientSchemeDocument);
+                _clientSchemeDocument,
+                _fontRegistry,
+                _textureCache,
+                _localizationService);
 
-            itemVm.UpdateCanvasVisibility(ShowHiddenElements);
             CanvasItems.Add(itemVm);
         }
 
+        RefreshAllCanvasVisibilities();
         SelectedItem = CanvasItems.FirstOrDefault(i => i.IsVisibleOnCanvas) ?? CanvasItems.FirstOrDefault();
         HasUnsavedChanges = false;
         StatusMessage = $"{definition.DisplayName}: {CanvasItems.Count} elementos cargados desde {definition.RelativePath}.";
@@ -866,14 +958,25 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
         var halfW = (int)Math.Round(width / 2.0);
         var halfH = (int)Math.Round(height / 2.0);
 
+        var parentContainer = CanvasItems.FirstOrDefault(c => c.Model.IsParentContainer && !c.Model.IsRootScreenLocked);
+        var containerId = parentContainer?.Model.Id;
+        var offsetX = parentContainer?.CanvasX ?? 0.0;
+        var offsetY = parentContainer?.CanvasY ?? 0.0;
+        var containerW = parentContainer?.CanvasWidth ?? VguiLayoutResolver.DefaultCanvasWidth;
+        var containerH = parentContainer?.CanvasHeight ?? VguiLayoutResolver.DefaultCanvasHeight;
+
         var model = new HudVisualElement
         {
             Id = id,
             ControlName = controlName,
             FieldName = id,
             Kind = kind,
-            XPosRaw = $"c-{halfW}",
-            YPosRaw = $"c-{halfH}",
+            XPosRaw = parentContainer is not null
+                ? _layoutResolver.ToVguiCoordinate(centerX - offsetX, containerW, width)
+                : $"c-{halfW}",
+            YPosRaw = parentContainer is not null
+                ? _layoutResolver.ToVguiCoordinate(centerY - offsetY, containerH, height)
+                : $"c-{halfH}",
             WideRaw = ((int)width).ToString(CultureInfo.InvariantCulture),
             TallRaw = ((int)height).ToString(CultureInfo.InvariantCulture),
             CanvasX = centerX,
@@ -889,6 +992,11 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
             Font = kind == HudElementKind.Text ? "HudFontMediumBold" : null,
             LabelText = labelText,
             Alpha = 255,
+            ParentContainerId = containerId,
+            ParentOffsetX = offsetX,
+            ParentOffsetY = offsetY,
+            ParentContainerWidth = parentContainer is not null ? containerW : null,
+            ParentContainerHeight = parentContainer is not null ? containerH : null,
             IsAddedByEditor = true
         };
 
@@ -897,7 +1005,10 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
             Project.RootDirectory,
             _layoutResolver,
             _schemeService,
-            _clientSchemeDocument);
+            _clientSchemeDocument,
+            _fontRegistry,
+            _textureCache,
+            _localizationService);
         itemVm.UpdateCanvasVisibility(ShowHiddenElements);
 
         _undoRedoService.RecordAndExecute(
@@ -908,6 +1019,8 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
                 itemVm,
                 selected =>
                 {
+                    SyncContainerLayoutAndRefresh(itemVm);
+                    RefreshAllCanvasVisibilities();
                     SelectedItem = selected;
                     MarkDirty();
                 }));
@@ -946,14 +1059,25 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
         var centerX = Math.Round((VguiLayoutResolver.DefaultCanvasWidth - size) / 2.0);
         var centerY = Math.Round((VguiLayoutResolver.DefaultCanvasHeight - size) / 2.0);
 
+        var parentContainer = CanvasItems.FirstOrDefault(c => c.Model.IsParentContainer && !c.Model.IsRootScreenLocked);
+        var containerId = parentContainer?.Model.Id;
+        var offsetX = parentContainer?.CanvasX ?? 0.0;
+        var offsetY = parentContainer?.CanvasY ?? 0.0;
+        var containerW = parentContainer?.CanvasWidth ?? VguiLayoutResolver.DefaultCanvasWidth;
+        var containerH = parentContainer?.CanvasHeight ?? VguiLayoutResolver.DefaultCanvasHeight;
+
         var model = new HudVisualElement
         {
             Id = id,
             ControlName = "ImagePanel",
             FieldName = id,
             Kind = kind,
-            XPosRaw = $"c-{halfSize}",
-            YPosRaw = $"c-{halfSize}",
+            XPosRaw = parentContainer is not null
+                ? _layoutResolver.ToVguiCoordinate(centerX - offsetX, containerW, size)
+                : $"c-{halfSize}",
+            YPosRaw = parentContainer is not null
+                ? _layoutResolver.ToVguiCoordinate(centerY - offsetY, containerH, size)
+                : $"c-{halfSize}",
             WideRaw = ((int)size).ToString(CultureInfo.InvariantCulture),
             TallRaw = ((int)size).ToString(CultureInfo.InvariantCulture),
             CanvasX = centerX,
@@ -966,6 +1090,11 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
             Image = imported.VguiImageValue,
             ScaleImage = true,
             Alpha = 255,
+            ParentContainerId = containerId,
+            ParentOffsetX = offsetX,
+            ParentOffsetY = offsetY,
+            ParentContainerWidth = parentContainer is not null ? containerW : null,
+            ParentContainerHeight = parentContainer is not null ? containerH : null,
             IsAddedByEditor = true
         };
 
@@ -974,7 +1103,10 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
             Project.RootDirectory,
             _layoutResolver,
             _schemeService,
-            _clientSchemeDocument);
+            _clientSchemeDocument,
+            _fontRegistry,
+            _textureCache,
+            _localizationService);
         itemVm.UpdateCanvasVisibility(ShowHiddenElements);
 
         _undoRedoService.RecordAndExecute(
@@ -985,6 +1117,8 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
                 itemVm,
                 selected =>
                 {
+                    SyncContainerLayoutAndRefresh(itemVm);
+                    RefreshAllCanvasVisibilities();
                     SelectedItem = selected;
                     MarkDirty();
                 }));
@@ -1097,14 +1231,131 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
                 current,
                 () =>
                 {
-                    item.UpdateCanvasVisibility(ShowHiddenElements);
+                    SyncContainerLayoutAndRefresh(item);
+                    RefreshAllCanvasVisibilities();
                     SyncInspectorFromSelection();
                     MarkDirty();
                 }));
+
+        RefreshAllCanvasVisibilities();
+    }
+
+    private void SyncContainerLayoutAndRefresh(HudCanvasItemViewModel? changedItem)
+    {
+        if (changedItem?.Model.IsParentContainer == true)
+        {
+            SyncChildrenOffsetFromContainer(changedItem);
+        }
+
+        if (_activeScreenDocument is null)
+        {
+            return;
+        }
+
+        _hudScreenService.SyncContainerLayout(_activeScreenDocument);
+        var container = _activeScreenDocument.HudLayoutContainer
+            ?? _activeScreenDocument.Elements.FirstOrDefault(e => e.IsParentContainer);
+        if (container is null)
+        {
+            return;
+        }
+
+        var containerVm = CanvasItems.FirstOrDefault(c => ReferenceEquals(c.Model, container));
+        containerVm?.SyncFromModel();
+    }
+
+    private void SyncChildrenOffsetFromContainer(HudCanvasItemViewModel container)
+    {
+        if (!container.Model.IsParentContainer)
+        {
+            return;
+        }
+
+        foreach (var child in CanvasItems)
+        {
+            if (!ReferenceEquals(child, container) &&
+                string.Equals(child.Model.ParentContainerId, container.Model.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                child.UpdateParentContainerOffset(
+                    container.CanvasX,
+                    container.CanvasY,
+                    container.CanvasWidth,
+                    container.CanvasHeight);
+            }
+        }
     }
 
     private void MarkDirty()
     {
         HasUnsavedChanges = true;
+    }
+
+    [RelayCommand]
+    private void ZoomIn()
+    {
+        _viewportState.ZoomIn();
+        NotifyViewportChanged();
+    }
+
+    [RelayCommand]
+    private void ZoomOut()
+    {
+        _viewportState.ZoomOut();
+        NotifyViewportChanged();
+    }
+
+    [RelayCommand]
+    private void ResetViewport()
+    {
+        _viewportState.Reset();
+        NotifyViewportChanged();
+    }
+
+    [RelayCommand]
+    private void AdjustZoomByWheel(int delta)
+    {
+        _viewportState.ApplyWheelDelta(delta);
+        NotifyViewportChanged();
+    }
+
+    [RelayCommand]
+    private void PanViewport(System.Windows.Vector delta)
+    {
+        _viewportState.ApplyPanDelta(delta.X, delta.Y);
+        NotifyViewportChanged();
+    }
+
+    private void NotifyViewportChanged()
+    {
+        OnPropertyChanged(nameof(CanvasZoomScale));
+        OnPropertyChanged(nameof(CanvasZoomText));
+        OnPropertyChanged(nameof(CanvasPanX));
+        OnPropertyChanged(nameof(CanvasPanY));
+    }
+
+    private void RefreshAllCanvasVisibilities()
+    {
+        var allModels = CanvasItems.Select(c => c.Model).ToList();
+        foreach (var item in CanvasItems)
+        {
+            var autoPreview = HudPreviewVisibilityPolicy.ShouldAutoPreview(allModels, item.Model);
+            var suppressedOverlap = HudPreviewVisibilityPolicy.ShouldSuppressOverlapPreview(allModels, item.Model);
+            item.UpdateCanvasVisibility(ShowHiddenElements, autoPreview, suppressedOverlap);
+        }
+    }
+
+    private async Task EnsureLocalizationLoadedAsync()
+    {
+        var info = await _tf2InstallationService.DetectAsync();
+        if (!info.IsValid || string.IsNullOrWhiteSpace(info.TfDirectory))
+        {
+            return;
+        }
+
+        var tfDir = info.TfDirectory;
+        var miscVpk = Path.Combine(tfDir, "tf2_misc_dir.vpk");
+        await Task.Run(() => _localizationService.LoadFromTf2Directory(
+            tfDir,
+            rel => File.Exists(miscVpk) ? VpkDirectoryReader.ReadEntryBytes(miscVpk, rel) : null));
     }
 }
