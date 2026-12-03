@@ -202,18 +202,49 @@ public sealed partial class ExportHudViewModel : ObservableObject
 
             RefreshCustomFolderInspection();
             var info = installResult.Value!;
+            var extraNotes = new List<string>();
+
+            if (File.Exists(Path.Combine(info.InstalledDirectory, "cfg", "tf2studio_autoexec.cfg")))
+            {
+                var conflictReport = _hudScreenService.InspectAutoexecConflicts(CustomDirectoryText, _project.Name);
+                if (conflictReport.TfCfgAutoexecExists && !conflictReport.TfCfgAutoexecAlreadyExecsTf2Studio)
+                {
+                    var updateTfAutoexec = await _dialogService.ConfirmActionAsync(
+                        "Conflicto potencial con tf/cfg/autoexec.cfg",
+                        $"Se detectó un 'autoexec.cfg' previo en:\n{conflictReport.TfCfgAutoexecPath}\n\n" +
+                        "Para asegurar que los comandos de TF2 Studio (viewmodels transparentes, hitsounds y sensibilidad por clase) se ejecuten al abrir TF2 sin perder tu configuración previa, ¿deseas añadir 'exec tf2studio_autoexec' protegido con marcadores (con copia .bak)?");
+
+                    if (updateTfAutoexec)
+                    {
+                        var ensureResult = await _hudScreenService.EnsureTfAutoexecExecAsync(conflictReport.TfCfgAutoexecPath);
+                        extraNotes.Add(ensureResult.IsSuccess
+                            ? $"Se añadió 'exec tf2studio_autoexec' de forma segura en {conflictReport.TfCfgAutoexecPath}."
+                            : $"No se pudo actualizar {conflictReport.TfCfgAutoexecPath}: {ensureResult.ErrorMessage}");
+                    }
+                }
+
+                if (conflictReport.ConflictingCustomAutoexecMods.Count > 0)
+                {
+                    extraNotes.Add(
+                        $"Prioridad CFG en tf/custom/: también tienen cfg/autoexec.cfg ({string.Join(", ", conflictReport.ConflictingCustomAutoexecMods)}). Si tus CVars no cargan al inicio, ejecuta 'exec tf2studio_autoexec' en tu autoexec principal.");
+                }
+            }
+
             var msg = $"HUD instalado correctamente en:\n{info.InstalledDirectory}\n\nArchivos copiados: {info.FilesCopied}";
             if (!string.IsNullOrEmpty(info.BackupDirectory))
             {
                 msg += $"\nCopia de seguridad previa guardada en:\n{info.BackupDirectory}";
             }
 
-            if (info.Warnings.Count > 0)
+            var combinedWarnings = info.Warnings.Concat(extraNotes).ToList();
+            if (combinedWarnings.Count > 0)
             {
-                msg += "\n\nAdvertencias:\n" + string.Join("\n", info.Warnings);
+                msg += "\n\nNotas y advertencias:\n" + string.Join("\n", combinedWarnings);
             }
 
-            OperationStatusText = $"Instalado en {info.InstalledDirectory}.";
+            OperationStatusText = extraNotes.Count > 0
+                ? $"Instalado en {info.InstalledDirectory} (revisa notas de prioridad CFG)."
+                : $"Instalado en {info.InstalledDirectory}.";
             await _dialogService.ShowMessageAsync("Instalación completada", msg);
         }
         finally

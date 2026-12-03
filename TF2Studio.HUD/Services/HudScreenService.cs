@@ -21,6 +21,12 @@ public sealed record ImportedMediaResource(
     string AbsoluteFilePath,
     bool IsGif);
 
+public sealed record AutoexecConflictReport(
+    bool TfCfgAutoexecExists,
+    string TfCfgAutoexecPath,
+    bool TfCfgAutoexecAlreadyExecsTf2Studio,
+    IReadOnlyList<string> ConflictingCustomAutoexecMods);
+
 public interface IHudScreenService
 {
     Task<Result<HudScreenDocument>> LoadScreenAsync(
@@ -60,6 +66,14 @@ public interface IHudScreenService
     IReadOnlyList<string> DetectConflictingCustomHuds(
         string customRootDirectory,
         string currentHudName);
+
+    AutoexecConflictReport InspectAutoexecConflicts(
+        string customRootDirectory,
+        string currentHudName);
+
+    Task<Result> EnsureTfAutoexecExecAsync(
+        string tfCfgAutoexecPath,
+        CancellationToken cancellationToken = default);
 
     Task<Result<HudInstallResult>> InstallToCustomAsync(
         StudioProject project,
@@ -380,6 +394,23 @@ public sealed class HudScreenService : IHudScreenService
                 "Se detectaron elementos Círculo: Source Engine VGUI los dibuja con esquinas redondeadas (PaintBackgroundType \"2\"); para un círculo perfecto en TF2 se requiere asignar una textura .vtf circular.");
         }
 
+        var audioValidator = new Tf2AudioAssetService();
+        foreach (var audioRelPath in new[] { Tf2AudioAssetService.HitsoundRelativePath, Tf2AudioAssetService.KillsoundRelativePath })
+        {
+            var audioFullPath = Path.Combine(project.RootDirectory, audioRelPath.Replace('/', Path.DirectorySeparatorChar));
+            if (!File.Exists(audioFullPath))
+            {
+                continue;
+            }
+
+            var inspection = audioValidator.InspectFile(audioFullPath);
+            if (!inspection.IsTf2Compatible)
+            {
+                warnings.Add(
+                    $"Audio '{audioRelPath}' podría no reproducirse en TF2: {inspection.IssueMessage ?? inspection.FormatSummary}");
+            }
+        }
+
         return new HudExportValidationResult(true, null, warnings);
     }
 
@@ -411,6 +442,84 @@ public sealed class HudScreenService : IHudScreenService
 
         conflicts.Sort(StringComparer.OrdinalIgnoreCase);
         return conflicts;
+    }
+
+    public AutoexecConflictReport InspectAutoexecConflicts(
+        string customRootDirectory,
+        string currentHudName)
+    {
+        if (string.IsNullOrWhiteSpace(customRootDirectory))
+        {
+            return new AutoexecConflictReport(false, string.Empty, false, []);
+        }
+
+        var fullCustom = Path.GetFullPath(customRootDirectory);
+        var tfRoot = Directory.GetParent(fullCustom)?.FullName;
+        var tfAutoexecPath = tfRoot is not null
+            ? Path.Combine(tfRoot, "cfg", "autoexec.cfg")
+            : string.Empty;
+
+        var tfAutoexecExists = !string.IsNullOrWhiteSpace(tfAutoexecPath) && File.Exists(tfAutoexecPath);
+        var alreadyExecs = false;
+        if (tfAutoexecExists)
+        {
+            try
+            {
+                var content = File.ReadAllText(tfAutoexecPath);
+                alreadyExecs = content.Contains("tf2studio_autoexec", StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                alreadyExecs = false;
+            }
+        }
+
+        var customConflicts = new List<string>();
+        if (Directory.Exists(fullCustom))
+        {
+            foreach (var dir in Directory.EnumerateDirectories(fullCustom))
+            {
+                var name = Path.GetFileName(dir);
+                if (string.Equals(name, currentHudName, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (File.Exists(Path.Combine(dir, "cfg", "autoexec.cfg")))
+                {
+                    customConflicts.Add(name);
+                }
+            }
+
+            customConflicts.Sort(StringComparer.OrdinalIgnoreCase);
+        }
+
+        return new AutoexecConflictReport(tfAutoexecExists, tfAutoexecPath, alreadyExecs, customConflicts);
+    }
+
+    public async Task<Result> EnsureTfAutoexecExecAsync(
+        string tfCfgAutoexecPath,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(tfCfgAutoexecPath))
+        {
+            return Result.Failure("Hud.AutoexecEmptyPath", "La ruta de tf/cfg/autoexec.cfg es obligatoria.");
+        }
+
+        try
+        {
+            var fullPath = Path.GetFullPath(tfCfgAutoexecPath);
+            var existing = File.Exists(fullPath)
+                ? await File.ReadAllTextAsync(fullPath, cancellationToken)
+                : null;
+            var merged = Tf2CfgGeneratorService.MergeMarkedSection(existing, "exec tf2studio_autoexec");
+            await WriteTextAtomicallyAsync(fullPath, merged, createBackup: File.Exists(fullPath), cancellationToken);
+            return Result.Success();
+        }
+        catch (Exception ex)
+        {
+            return Result.Failure("Hud.AutoexecUpdateFailed", $"No se pudo actualizar tf/cfg/autoexec.cfg: {ex.Message}");
+        }
     }
 
     public async Task<Result<HudExportResult>> ExportHudAsync(
@@ -497,8 +606,25 @@ public sealed class HudScreenService : IHudScreenService
 
             await MigrateLegacyCustomTexturesForSvPureAsync(installTarget, cancellationToken);
 
+            var warnings = validation.Warnings.ToList();
+            if (File.Exists(Path.Combine(installTarget, "cfg", "tf2studio_autoexec.cfg")))
+            {
+                var autoexecReport = InspectAutoexecConflicts(fullCustomRoot, project.Name);
+                if (autoexecReport.TfCfgAutoexecExists && !autoexecReport.TfCfgAutoexecAlreadyExecsTf2Studio)
+                {
+                    warnings.Add(
+                        $"Existe '{autoexecReport.TfCfgAutoexecPath}': en TF2 los archivos en tf/custom/ pueden quedar sombreados o reemplazar tu autoexec.cfg original; añade 'exec tf2studio_autoexec' si tus ajustes CFG no cargan al iniciar.");
+                }
+
+                if (autoexecReport.ConflictingCustomAutoexecMods.Count > 0)
+                {
+                    warnings.Add(
+                        $"Otras carpetas en tf/custom/ contienen su propio cfg/autoexec.cfg ({string.Join(", ", autoexecReport.ConflictingCustomAutoexecMods)}) y pueden impedir por prioridad que se ejecute cfg/autoexec.cfg de '{project.Name}'. Ejecuta 'exec tf2studio_autoexec' desde tu autoexec principal si hace falta.");
+                }
+            }
+
             return Result<HudInstallResult>.Success(
-                new HudInstallResult(installTarget, backupDir, copiedCount, validation.Warnings));
+                new HudInstallResult(installTarget, backupDir, copiedCount, warnings));
         }
         catch (Exception ex)
         {

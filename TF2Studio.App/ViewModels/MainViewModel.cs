@@ -31,6 +31,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly Tf2FontRegistryService _fontRegistry;
     private readonly Tf2TextureCacheService _textureCache;
     private readonly Tf2LocalizationService _localizationService;
+    private readonly Tf2AudioAssetService _audioAssetService;
+    private readonly TransparentViewmodelService _transparentViewmodelService;
+    private readonly Tf2CfgGeneratorService _cfgGeneratorService;
+    private readonly IAudioPreviewService _audioPreviewService;
     private readonly LoadProjectUseCase _loadProjectUseCase;
     private readonly ILoggerFactory _loggerFactory;
 
@@ -57,6 +61,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Tf2FontRegistryService fontRegistry,
         Tf2TextureCacheService textureCache,
         Tf2LocalizationService localizationService,
+        Tf2AudioAssetService audioAssetService,
+        TransparentViewmodelService transparentViewmodelService,
+        Tf2CfgGeneratorService cfgGeneratorService,
+        IAudioPreviewService audioPreviewService,
         LoadProjectUseCase loadProjectUseCase,
         ILoggerFactory loggerFactory)
     {
@@ -76,6 +84,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _fontRegistry = fontRegistry;
         _textureCache = textureCache;
         _localizationService = localizationService;
+        _audioAssetService = audioAssetService;
+        _transparentViewmodelService = transparentViewmodelService;
+        _cfgGeneratorService = cfgGeneratorService;
+        _audioPreviewService = audioPreviewService;
         _loadProjectUseCase = loadProjectUseCase;
         _loggerFactory = loggerFactory;
 
@@ -118,6 +130,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     _navigationService,
                     _tf2InstallationService,
                     _loadProjectUseCase,
+                    _projectRepository,
+                    _audioAssetService,
+                    _transparentViewmodelService,
+                    _cfgGeneratorService,
+                    _audioPreviewService,
                     _fontRegistry,
                     _textureCache,
                     _localizationService,

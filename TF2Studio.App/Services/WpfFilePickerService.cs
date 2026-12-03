@@ -34,6 +34,19 @@ public sealed class WpfFilePickerService : IFilePickerService
         return ShowOpenDialog(dialog, initialDirectory);
     }
 
+    public string? PickAudioFile(string? initialDirectory = null)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Seleccionar archivo de sonido (.wav)",
+            Filter = "Sonidos WAV (*.wav)|*.wav|Archivos de audio (*.wav;*.mp3;*.ogg;*.flac)|*.wav;*.mp3;*.ogg;*.flac",
+            CheckFileExists = true,
+            Multiselect = false
+        };
+
+        return ShowOpenDialog(dialog, initialDirectory);
+    }
+
     public string? PickModelFile(string? initialDirectory = null)
     {
         var dialog = new OpenFileDialog

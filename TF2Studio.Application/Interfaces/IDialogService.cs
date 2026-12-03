@@ -11,6 +11,7 @@ public interface IDialogService
     Task<bool> ShowElementDetailDialogAsync(object elementDetailViewModel);
     Task<string?> ShowColorPickerDialogAsync(string? initialColorRgbaOrHex);
     Task<bool> ShowExportHudDialogAsync(object exportViewModel);
+    Task<bool> ShowProjectExtrasDialogAsync(object projectExtrasViewModel);
     Task<bool> ConfirmActionAsync(string title, string message);
     Task ShowMessageAsync(string title, string message, bool isError = false);
 }
