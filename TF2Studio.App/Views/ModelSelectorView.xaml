@@ -33,14 +33,14 @@
 
         <!-- Dos tarjetas grandes: Arma vs Personaje -->
         <Grid Grid.Row="1"
-              MaxWidth="760"
-              MaxHeight="340"
+              MaxWidth="780"
+              MaxHeight="390"
               VerticalAlignment="Center"
               HorizontalAlignment="Center">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="340" />
+                <ColumnDefinition Width="350" />
                 <ColumnDefinition Width="28" />
-                <ColumnDefinition Width="340" />
+                <ColumnDefinition Width="350" />
             </Grid.ColumnDefinitions>
 
             <Button Grid.Column="0"
@@ -55,12 +55,18 @@
                                 BorderBrush="{DynamicResource ModelCardBorderBrush}"
                                 BorderThickness="2"
                                 CornerRadius="14"
-                                Padding="28">
+                                Padding="24">
                             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <ui:SymbolIcon Symbol="Wrench24"
-                                               FontSize="48"
-                                               Foreground="{DynamicResource ModelCardAccentBrush}"
-                                               Margin="0,0,0,16" />
+                                <Border Height="156"
+                                        CornerRadius="10"
+                                        ClipToBounds="True"
+                                        Margin="0,0,0,16">
+                                    <Image Source="pack://application:,,,/Assets/weapons.png"
+                                           Stretch="Uniform"
+                                           RenderOptions.BitmapScalingMode="HighQuality"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center" />
+                                </Border>
                                 <TextBlock Text="Arma"
                                            FontSize="22"
                                            FontWeight="Bold"
@@ -94,12 +100,18 @@
                                 BorderBrush="{DynamicResource HudCardBorderBrush}"
                                 BorderThickness="2"
                                 CornerRadius="14"
-                                Padding="28">
+                                Padding="24">
                             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <ui:SymbolIcon Symbol="Person24"
-                                               FontSize="48"
-                                               Foreground="{DynamicResource HudCardAccentBrush}"
-                                               Margin="0,0,0,16" />
+                                <Border Height="156"
+                                        CornerRadius="10"
+                                        ClipToBounds="True"
+                                        Margin="0,0,0,16">
+                                    <Image Source="pack://application:,,,/Assets/character.png"
+                                           Stretch="Uniform"
+                                           RenderOptions.BitmapScalingMode="HighQuality"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center" />
+                                </Border>
                                 <TextBlock Text="Personaje"
                                            FontSize="22"
                                            FontWeight="Bold"

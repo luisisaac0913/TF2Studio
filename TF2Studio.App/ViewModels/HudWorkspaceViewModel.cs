@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 using TF2Studio.Application.Interfaces;
 using TF2Studio.Application.UseCases;
 using TF2Studio.App.Behaviors;
+using TF2Studio.App.Services;
 using TF2Studio.Core.Entities;
 using TF2Studio.HUD.Layout;
 using TF2Studio.HUD.Models;
@@ -25,6 +26,8 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
 {
     private readonly IHudScreenService _hudScreenService;
     private readonly ClientSchemeService _schemeService;
+    private readonly Tf2FontRegistryService _fontRegistry;
+    private readonly Tf2TextureCacheService _textureCache;
     private readonly VguiLayoutResolver _layoutResolver;
     private readonly IUndoRedoService _undoRedoService;
     private readonly IDialogService _dialogService;
@@ -122,11 +125,15 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
         INavigationService navigationService,
         ITf2InstallationService tf2InstallationService,
         LoadProjectUseCase loadProjectUseCase,
+        Tf2FontRegistryService fontRegistry,
+        Tf2TextureCacheService textureCache,
         ILogger<HudWorkspaceViewModel> logger)
     {
         Project = project;
         _hudScreenService = hudScreenService;
         _schemeService = schemeService;
+        _fontRegistry = fontRegistry;
+        _textureCache = textureCache;
         _layoutResolver = layoutResolver;
         _undoRedoService = undoRedoService;
         _dialogService = dialogService;
@@ -405,7 +412,9 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
             _schemeService,
             _clientSchemeDocument,
             AvailableFonts.ToList(),
-            _dialogService);
+            _dialogService,
+            _fontRegistry,
+            _textureCache);
 
         var accepted = await _dialogService.ShowElementDetailDialogAsync(detailVm);
         if (!accepted)
@@ -711,6 +720,12 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
         }
 
         StatusMessage = $"Carpeta de TF2 configurada: {saved.Value!.CustomDirectory}";
+        await _fontRegistry.EnsureFontsLoadedAsync(Project.RootDirectory, _clientSchemeDocument);
+        await _textureCache.EnsureInitializedAsync();
+        foreach (var item in CanvasItems)
+        {
+            item.SyncFromModel();
+        }
     }
 
     [RelayCommand]
@@ -761,6 +776,9 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
             AvailableGlobalFontFamilies.Add("Verdana");
             AvailableGlobalFontFamilies.Add("Segoe UI");
         }
+
+        await _fontRegistry.EnsureFontsLoadedAsync(Project.RootDirectory, _clientSchemeDocument);
+        await _textureCache.EnsureInitializedAsync();
 
         var firstAvailable = ProjectTreeRoots
             .SelectMany(r => r.Children)
@@ -833,7 +851,9 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
                 Project.RootDirectory,
                 _layoutResolver,
                 _schemeService,
-                _clientSchemeDocument);
+                _clientSchemeDocument,
+                _fontRegistry,
+                _textureCache);
 
             itemVm.UpdateCanvasVisibility(ShowHiddenElements);
             CanvasItems.Add(itemVm);
@@ -897,7 +917,9 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
             Project.RootDirectory,
             _layoutResolver,
             _schemeService,
-            _clientSchemeDocument);
+            _clientSchemeDocument,
+            _fontRegistry,
+            _textureCache);
         itemVm.UpdateCanvasVisibility(ShowHiddenElements);
 
         _undoRedoService.RecordAndExecute(
@@ -974,7 +996,9 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
             Project.RootDirectory,
             _layoutResolver,
             _schemeService,
-            _clientSchemeDocument);
+            _clientSchemeDocument,
+            _fontRegistry,
+            _textureCache);
         itemVm.UpdateCanvasVisibility(ShowHiddenElements);
 
         _undoRedoService.RecordAndExecute(

@@ -184,6 +184,54 @@ Registro limpio de avance desde la especificación v2.0 ([docs/tf2studio (1).md]
 - `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **Correcta** — **0 advertencias, 0 errores**.
 - `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **57/57 pruebas superadas** (`0` fallidas, `0` omitidas).
 
+---
+
+## Rama `feat/editar-en-detalle` — Fuentes reales `.ttf` de TF2 y vistas simuladas interactivas (Completada)
+
+- [x] **Contraste fijo en visor oscuro de `ElementDetailWindow.xaml`:**
+  - Título superior (`#F3F4F6`), identificador técnico/control y nota inferior (`#A5ADBA`) en colores claros fijos sobre el fondo `#181B22` para legibilidad total en Tema Claro y Oscuro.
+- [x] **Carga de fuentes `.ttf`/`.otf` reales de TF2 (`ClientSchemeService`, `Tf2FontRegistryService`):**
+  - Lectura de `CustomFontFiles` y `Fonts` desde `resource/clientscheme.res` (`HudFontBiggerBold`, `HudFontMediumBold`, `HudFontSmallBold`, `TF2Icons`, `TF2 Build`, `TF2 Secondary`, etc.).
+  - Registro dinámico de archivos `.ttf`/`.otf` del proyecto, `tf/resource/` o extraídos de `tf2_misc_dir.vpk` en caché local (`%LocalAppData%\TF2Studio\FontCache\`), aplicando las `FontFamily` reales tanto en el lienzo principal como en `ElementDetailWindow`.
+- [x] **Vistas simuladas interactivas en tiempo real (`ElementMockPreviewResolver`, `ElementDetailViewModel`, `ElementDetailWindow.xaml`):**
+  - Añadido contenido simulado en vivo para **Salud** (`HudPlayerHealth`, `PlayerStatusHealthValue`), **Munición** (`HudAmmoWeapons`, `AmmoInClip`, `AmmoInReserve`), **Marcador** (`scores`, `BluePlayerList`, `RedPlayerList`), **Tarjetas del menú** (`EventPromo`, `RankBorder`, `TooltipPanel`, `MOTD_ShowButtonPanel`, `QuestLogButton`), además de `FriendsContainer`, `backpack_panel` y `store_panel`, reaccionando en tiempo real a color, fuente, texto, borde y capa `zpos`.
+
+### Archivos agregados/actualizados en `feat/editar-en-detalle`
+
+- **HUD:** `TF2Studio.HUD/Models/ElementMockPreviewResolver.cs`; `TF2Studio.HUD/Scheme/ClientSchemeService.cs`
+- **App:** `TF2Studio.App/Services/Tf2FontRegistryService.cs`; `TF2Studio.App/App.xaml.cs`; `TF2Studio.App/ViewModels/MainViewModel.cs`, `HudCanvasItemViewModel.cs`, `HudWorkspaceViewModel.cs`, `ElementDetailViewModel.cs`; `TF2Studio.App/Views/ElementDetailWindow.xaml`
+- **Tests & Docs:** `TF2Studio.Tests/Phase10DetailAndFontsTests.cs`; `docs/PROGRESS.md`
+
+### Verificación
+
+- `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **Correcta** — **0 advertencias, 0 errores**.
+- `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **75/75 pruebas superadas** (`0` fallidas, `0` omitidas).
+
+---
+
+## Rama `feat/editar-en-detalle` (Parte 2) — Lector real `.vmt`/`.vtf` y renderizado automático de gráficos TF2 (Completada)
+
+- [x] **Decodificador binario `.vtf` y lector `.vmt` en C# puro (`TF2Studio.HUD/Materials/`):**
+  - Implementado `VtfDecoder` soportando `BGRA8888`, `RGBA8888`, `DXT1`, `DXT5` (y variantes comunes de 8/24/32 bits y DXT3), saltando el thumbnail `lowRes` y los mipmaps menores (`Math.Max(1, (w + 3) / 4) * Math.Max(1, (h + 3) / 4) * blockSize`) hasta el mipmap principal.
+  - Implementado `VmtMaterialResolver` sobre `VdfParser` (corrigiendo preservación de `\` como separador de rutas en Source VDF/VMT) para extraer `"$basetexture"`, `"$color"`/`"$color2"` y normalizar rutas `../hud/...` respecto a `materials/vgui/`.
+- [x] **Indexación rápida VPK y caché de texturas (`VpkDirectoryReader`, `Tf2TextureCacheService`):**
+  - Agregado `VpkDirectoryReader.BuildIndex` y `ReadIndexedEntryBytes` para buscar materiales y texturas en proyecto → `tf/materials/` → `tf2_misc_dir.vpk` → `tf2_textures_dir.vpk` con caché en memoria + `%LocalAppData%\TF2Studio\TextureCache\`.
+  - Generación de `BitmapSource` congelado para WPF con tinte multiplicativo desde `drawColor` / `image_drawcolor` y soporte en `AnimatedGifImage`.
+- [x] **Renderizado automático de controles, bordes `scalable_image` y subelementos (`HudWorkspaceView`, `ElementDetailWindow`):**
+  - `HudScreenParser`, `ClientSchemeService`, `HudCanvasItemViewModel` y `ElementDetailViewModel` resuelven automáticamente texturas, tintes y subcontroles hijos reales del `.res` (dejando las vistas simuladas de `ElementDetailWindow` únicamente como respaldo cuando el control de C++ no tiene textura ni subcontroles visibles).
+
+### Archivos agregados/actualizados
+
+- **HUD & Models:** `TF2Studio.HUD/Materials/VtfDecoder.cs`, `VmtMaterialResolver.cs`; `TF2Studio.HUD/Vdf/VdfParser.cs`; `TF2Studio.HUD/Models/HudVisualElement.cs`; `TF2Studio.HUD/Screens/HudScreenParser.cs`; `TF2Studio.HUD/Scheme/ClientSchemeService.cs`; `TF2Studio.Models/Parsing/VpkDirectoryReader.cs`
+- **App:** `TF2Studio.App/Services/Tf2TextureCacheService.cs`; `TF2Studio.App/Controls/AnimatedGifImage.cs`; `TF2Studio.App/App.xaml.cs`; `TF2Studio.App/ViewModels/MainViewModel.cs`, `HudWorkspaceViewModel.cs`, `HudCanvasItemViewModel.cs`, `ElementDetailViewModel.cs`; `TF2Studio.App/Views/HudWorkspaceView.xaml`, `ElementDetailWindow.xaml`
+- **Tests & Docs:** `TF2Studio.Tests/Phase11VtfMaterialPreviewTests.cs`; `docs/PROGRESS.md`
+
+### Verificación
+
+- `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **Correcta** — **0 advertencias, 0 errores**.
+- `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **83/83 pruebas superadas** (`0` fallidas, `0` omitidas), incluyendo decodificación `.vmt`→`.vtf` real desde `tf2_misc_dir.vpk` / `tf2_textures_dir.vpk`.
+
+
 
 
 

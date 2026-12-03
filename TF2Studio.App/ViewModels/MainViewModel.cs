@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
 using TF2Studio.Application.Interfaces;
 using TF2Studio.Application.UseCases;
+using TF2Studio.App.Services;
 using TF2Studio.Core.Enums;
 using TF2Studio.HUD.Layout;
 using TF2Studio.HUD.Scheme;
@@ -26,6 +27,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly IFolderPickerService _folderPickerService;
     private readonly ITf2InstallationService _tf2InstallationService;
     private readonly IModelWorkspaceService _modelWorkspaceService;
+    private readonly Tf2FontRegistryService _fontRegistry;
+    private readonly Tf2TextureCacheService _textureCache;
     private readonly LoadProjectUseCase _loadProjectUseCase;
     private readonly ILoggerFactory _loggerFactory;
 
@@ -49,6 +52,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         IFolderPickerService folderPickerService,
         ITf2InstallationService tf2InstallationService,
         IModelWorkspaceService modelWorkspaceService,
+        Tf2FontRegistryService fontRegistry,
+        Tf2TextureCacheService textureCache,
         LoadProjectUseCase loadProjectUseCase,
         ILoggerFactory loggerFactory)
     {
@@ -65,6 +70,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _folderPickerService = folderPickerService;
         _tf2InstallationService = tf2InstallationService;
         _modelWorkspaceService = modelWorkspaceService;
+        _fontRegistry = fontRegistry;
+        _textureCache = textureCache;
         _loadProjectUseCase = loadProjectUseCase;
         _loggerFactory = loggerFactory;
 
@@ -107,6 +114,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     _navigationService,
                     _tf2InstallationService,
                     _loadProjectUseCase,
+                    _fontRegistry,
+                    _textureCache,
                     _loggerFactory.CreateLogger<HudWorkspaceViewModel>());
                 break;
 

@@ -494,6 +494,8 @@ public sealed class HudScreenParser
             Font = block.GetPropertyValue("font"),
             LabelText = labelText,
             Image = image,
+            ImageDrawColorRaw = block.GetPropertyValue("drawColor")
+                ?? block.GetPropertyValue("image_drawcolor"),
             ScaleImage = ParseBoolFlag(block.GetPropertyValue("scaleImage"), defaultValue: false),
             Alpha = alpha,
             BorderName = borderName,
@@ -512,7 +514,33 @@ public sealed class HudScreenParser
     private void PopulateSubElements(HudVisualElement parent, VdfBlockNode block)
     {
         parent.SubElements.Clear();
-        foreach (var subBlock in block.Blocks)
+        CollectSubElementsRecursive(
+            parent,
+            block,
+            offsetX: 0,
+            offsetY: 0,
+            containerWidth: parent.CanvasWidth,
+            containerHeight: parent.CanvasHeight,
+            inheritedDrawColor: parent.ImageDrawColorRaw,
+            depth: 0);
+    }
+
+    private void CollectSubElementsRecursive(
+        HudVisualElement parent,
+        VdfBlockNode containerBlock,
+        double offsetX,
+        double offsetY,
+        double containerWidth,
+        double containerHeight,
+        string? inheritedDrawColor,
+        int depth)
+    {
+        if (depth > 3)
+        {
+            return;
+        }
+
+        foreach (var subBlock in containerBlock.Blocks)
         {
             if (!IsVisualElementBlock(subBlock))
             {
@@ -525,25 +553,62 @@ public sealed class HudScreenParser
                 subBlock.GetPropertyValue("ypos") ?? "0",
                 subBlock.GetPropertyValue("wide") ?? "16",
                 subBlock.GetPropertyValue("tall") ?? "16",
-                parent.CanvasWidth,
-                parent.CanvasHeight);
+                Math.Max(16, containerWidth),
+                Math.Max(16, containerHeight));
+
+            var subDrawColor = subBlock.GetPropertyValue("drawColor")
+                ?? subBlock.GetPropertyValue("image_drawcolor")
+                ?? (string.Equals(subBlock.Key, "SubImage", StringComparison.OrdinalIgnoreCase)
+                    ? inheritedDrawColor
+                    : null);
+
+            var subVisible = ParseBoolFlag(subBlock.GetPropertyValue("visible"), defaultValue: true);
+            var subZPos = int.TryParse(subBlock.GetPropertyValue("zpos"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var sz)
+                ? sz
+                : depth;
+
+            var absX = offsetX + subRect.X;
+            var absY = offsetY + subRect.Y;
 
             parent.SubElements.Add(new HudSubElementPreview
             {
                 Id = subBlock.Key,
                 ControlName = subControl,
-                X = subRect.X,
-                Y = subRect.Y,
+                X = absX,
+                Y = absY,
                 Width = subRect.Width,
                 Height = subRect.Height,
+                ZPos = subZPos,
+                Visible = subVisible,
+                Font = subBlock.GetPropertyValue("font"),
                 LabelText = subBlock.GetPropertyValue("labelText"),
                 Image = subBlock.GetPropertyValue("image"),
+                ScaleImage = ParseBoolFlag(subBlock.GetPropertyValue("scaleImage"), defaultValue: true),
+                ImageDrawColorRaw = subDrawColor,
+                BorderName = subBlock.GetPropertyValue("border")
+                    ?? subBlock.GetPropertyValue("border_default"),
                 FgColorRaw = subBlock.GetPropertyValue("fgcolor_override")
                     ?? subBlock.GetPropertyValue("fgcolor")
+                    ?? subBlock.GetPropertyValue("defaultFgColor_override")
                     ?? subBlock.GetPropertyValue("image_drawcolor"),
                 BgColorRaw = subBlock.GetPropertyValue("bgcolor_override")
+                    ?? subBlock.GetPropertyValue("bgcolor")
+                    ?? subBlock.GetPropertyValue("defaultBgColor_override")
                     ?? subBlock.GetPropertyValue("fillcolor")
             });
+
+            if (subVisible && subBlock.Blocks.Any(IsVisualElementBlock))
+            {
+                CollectSubElementsRecursive(
+                    parent,
+                    subBlock,
+                    absX,
+                    absY,
+                    subRect.Width,
+                    subRect.Height,
+                    subDrawColor,
+                    depth + 1);
+            }
         }
     }
 

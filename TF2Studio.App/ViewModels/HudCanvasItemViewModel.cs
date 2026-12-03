@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using TF2Studio.App.Behaviors;
+using TF2Studio.App.Services;
 using TF2Studio.HUD.Layout;
 using TF2Studio.HUD.Models;
 using TF2Studio.HUD.Scheme;
@@ -46,11 +47,22 @@ public sealed class HudSubElementRenderItem
     public double Y { get; init; }
     public double Width { get; init; }
     public double Height { get; init; }
+    public int ZPos { get; init; }
     public string LabelText { get; init; } = string.Empty;
     public string? AbsoluteImagePath { get; init; }
+    public ImageSource? TextureSource { get; init; }
     public Brush BackgroundBrush { get; init; } = Brushes.Transparent;
     public Brush ForegroundBrush { get; init; } = Brushes.White;
-    public bool HasImage => !string.IsNullOrWhiteSpace(AbsoluteImagePath);
+    public Brush BorderBrush { get; init; } = Brushes.Transparent;
+    public Thickness BorderThickness { get; init; } = new(0);
+    public CornerRadius CornerRadius { get; init; } = new(0);
+    public string? BorderImagePath { get; init; }
+    public ImageSource? BorderImageSource { get; init; }
+    public FontFamily FontFamily { get; init; } = new("Segoe UI");
+    public double FontSize { get; init; } = 11.0;
+    public Stretch ImageStretch { get; init; } = Stretch.Uniform;
+    public bool HasImage => !string.IsNullOrWhiteSpace(AbsoluteImagePath) || TextureSource is not null;
+    public bool HasBorderImage => !string.IsNullOrWhiteSpace(BorderImagePath) || BorderImageSource is not null;
     public bool HasText => !string.IsNullOrWhiteSpace(LabelText);
 }
 
@@ -59,6 +71,8 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
     private readonly string _projectRootDirectory;
     private readonly VguiLayoutResolver _layoutResolver;
     private readonly ClientSchemeService _schemeService;
+    private readonly Tf2FontRegistryService? _fontRegistry;
+    private readonly Tf2TextureCacheService? _textureCache;
     private VdfDocument? _schemeDocument;
 
     [ObservableProperty]
@@ -104,6 +118,12 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
     private string? _absoluteImagePath;
 
     [ObservableProperty]
+    private ImageSource? _previewImageSource;
+
+    [ObservableProperty]
+    private Stretch _previewImageStretch = Stretch.Uniform;
+
+    [ObservableProperty]
     private Brush _previewBackgroundBrush = Brushes.Transparent;
 
     [ObservableProperty]
@@ -122,6 +142,9 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
     private string? _previewBorderImagePath;
 
     [ObservableProperty]
+    private ImageSource? _previewBorderImageSource;
+
+    [ObservableProperty]
     private FontFamily _previewFontFamily = new("Segoe UI");
 
     [ObservableProperty]
@@ -138,13 +161,17 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
         string projectRootDirectory,
         VguiLayoutResolver layoutResolver,
         ClientSchemeService schemeService,
-        VdfDocument? schemeDocument)
+        VdfDocument? schemeDocument,
+        Tf2FontRegistryService? fontRegistry = null,
+        Tf2TextureCacheService? textureCache = null)
     {
         Model = model;
         _projectRootDirectory = projectRootDirectory;
         _layoutResolver = layoutResolver;
         _schemeService = schemeService;
         _schemeDocument = schemeDocument;
+        _fontRegistry = fontRegistry;
+        _textureCache = textureCache;
 
         SyncFromModel();
     }
@@ -161,13 +188,19 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
     public bool IsCircleKind => Kind == HudElementKind.Circle;
     public bool IsImageOrGifKind => Kind is HudElementKind.Image or HudElementKind.Gif;
     public bool IsGenericControlKind => Kind == HudElementKind.Control;
+    public bool HasResolvedImage => !string.IsNullOrWhiteSpace(AbsoluteImagePath) || PreviewImageSource is not null;
+    public bool HasResolvedBorderImage => !string.IsNullOrWhiteSpace(PreviewBorderImagePath) || PreviewBorderImageSource is not null;
+    public bool HasVisibleSubElements => PreviewSubElements.Count > 0;
+    public bool ShowGenericControlFallbackLabel => IsGenericControlKind && !HasResolvedImage && !HasVisibleSubElements;
 
     public string DisplayLabel => string.IsNullOrWhiteSpace(LabelText) ? DisplayName : LabelText;
 
     public void UpdateScheme(VdfDocument? schemeDocument)
     {
         _schemeDocument = schemeDocument;
+        ResolveAbsoluteImagePath();
         RefreshVisualBrushesAndFont();
+        RefreshPreviewSubElements();
     }
 
     public void UpdateCanvasVisibility(bool showHiddenElements)
@@ -205,6 +238,10 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
         OnPropertyChanged(nameof(DisplayLabel));
         OnPropertyChanged(nameof(FriendlyName));
         OnPropertyChanged(nameof(TechnicalId));
+        OnPropertyChanged(nameof(HasResolvedImage));
+        OnPropertyChanged(nameof(HasResolvedBorderImage));
+        OnPropertyChanged(nameof(HasVisibleSubElements));
+        OnPropertyChanged(nameof(ShowGenericControlFallbackLabel));
     }
 
     public void CommitBoundsToModel()
@@ -319,7 +356,9 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
         }
 
         var fontMeta = _schemeService.ResolveFontMetadata(_schemeDocument, Font);
-        PreviewFontFamily = new FontFamily(fontMeta.FamilyName);
+        PreviewFontFamily = _fontRegistry is not null
+            ? _fontRegistry.ResolveWpfFontFamily(_schemeDocument, Font)
+            : new FontFamily(fontMeta.FamilyName);
         PreviewFontSize = fontMeta.ApproximatePixelSize;
 
         RefreshBorderPreview();
@@ -334,6 +373,8 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
             PreviewBorderThickness = new Thickness(0);
             PreviewCornerRadius = new CornerRadius(0);
             PreviewBorderImagePath = null;
+            PreviewBorderImageSource = null;
+            OnPropertyChanged(nameof(HasResolvedBorderImage));
             return;
         }
 
@@ -345,6 +386,8 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
             PreviewBorderThickness = new Thickness(thickness);
             PreviewCornerRadius = new CornerRadius(Model.CustomBorderRounded ? Math.Max(4, thickness * 2) : 0);
             PreviewBorderImagePath = ResolveMediaFilePath(Model.CustomBorderImage);
+            PreviewBorderImageSource = _textureCache?.ResolveTexture(_projectRootDirectory, Model.CustomBorderImage);
+            OnPropertyChanged(nameof(HasResolvedBorderImage));
             return;
         }
 
@@ -356,6 +399,8 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
             PreviewBorderThickness = new Thickness(0);
             PreviewCornerRadius = new CornerRadius(0);
             PreviewBorderImagePath = null;
+            PreviewBorderImageSource = null;
+            OnPropertyChanged(nameof(HasResolvedBorderImage));
             return;
         }
 
@@ -363,17 +408,36 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
         PreviewBorderThickness = new Thickness(Math.Clamp(resolved.Thickness, 1, 8));
         PreviewCornerRadius = new CornerRadius(resolved.IsRounded ? 6 : 0);
         PreviewBorderImagePath = ResolveMediaFilePath(resolved.ImageName);
+        var borderTint = _schemeService.ResolveColor(_schemeDocument, resolved.ImageDrawColorRaw);
+        PreviewBorderImageSource = _textureCache?.ResolveTexture(_projectRootDirectory, resolved.ImageName, borderTint);
+        OnPropertyChanged(nameof(HasResolvedBorderImage));
     }
 
     private void RefreshPreviewSubElements()
     {
         PreviewSubElements.Clear();
-        foreach (var sub in Model.SubElements)
+        foreach (var sub in Model.SubElements.Where(s => s.Visible).OrderBy(s => s.ZPos))
         {
             var bg = _schemeService.ResolveColor(_schemeDocument, sub.BgColorRaw);
             var fg = _schemeService.ResolveColor(_schemeDocument, sub.FgColorRaw)
                 ?? _schemeService.ResolveColor(_schemeDocument, FgColorText)
                 ?? new HudColor(235, 226, 202, 255);
+            var drawTint = _schemeService.ResolveColor(_schemeDocument, sub.ImageDrawColorRaw);
+
+            var borderInfo = _schemeService.ResolveBorderPreview(_schemeDocument, sub.BorderName);
+            var subBorderBrush = borderInfo.HasBorder ? CreateFrozenBrush(borderInfo.BorderColor) : Brushes.Transparent;
+            var subBorderThickness = borderInfo.HasBorder ? new Thickness(Math.Clamp(borderInfo.Thickness, 1, 8)) : new Thickness(0);
+            var subCornerRadius = borderInfo.IsRounded ? new CornerRadius(6) : new CornerRadius(0);
+            var subBorderImagePath = borderInfo.HasBorder ? ResolveMediaFilePath(borderInfo.ImageName) : null;
+            var subBorderTint = _schemeService.ResolveColor(_schemeDocument, borderInfo.ImageDrawColorRaw);
+            var subBorderImageSource = borderInfo.HasBorder
+                ? _textureCache?.ResolveTexture(_projectRootDirectory, borderInfo.ImageName, subBorderTint)
+                : null;
+
+            var subFontMeta = _schemeService.ResolveFontMetadata(_schemeDocument, sub.Font);
+            var subFontFamily = _fontRegistry is not null
+                ? _fontRegistry.ResolveWpfFontFamily(_schemeDocument, sub.Font)
+                : new FontFamily(subFontMeta.FamilyName);
 
             PreviewSubElements.Add(new HudSubElementRenderItem
             {
@@ -381,17 +445,35 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
                 Y = sub.Y,
                 Width = Math.Max(4, sub.Width),
                 Height = Math.Max(4, sub.Height),
+                ZPos = sub.ZPos,
                 LabelText = sub.LabelText ?? string.Empty,
                 AbsoluteImagePath = ResolveMediaFilePath(sub.Image),
+                TextureSource = _textureCache?.ResolveTexture(_projectRootDirectory, sub.Image, drawTint),
                 BackgroundBrush = bg is not null ? CreateFrozenBrush(bg.Value) : Brushes.Transparent,
-                ForegroundBrush = CreateFrozenBrush(fg)
+                ForegroundBrush = CreateFrozenBrush(fg),
+                BorderBrush = subBorderBrush,
+                BorderThickness = subBorderThickness,
+                CornerRadius = subCornerRadius,
+                BorderImagePath = subBorderImagePath,
+                BorderImageSource = subBorderImageSource,
+                FontFamily = subFontFamily,
+                FontSize = Math.Clamp(subFontMeta.ApproximatePixelSize, 8.0, 32.0),
+                ImageStretch = sub.ScaleImage ? Stretch.Fill : Stretch.Uniform
             });
         }
+
+        OnPropertyChanged(nameof(HasVisibleSubElements));
+        OnPropertyChanged(nameof(ShowGenericControlFallbackLabel));
     }
 
     private void ResolveAbsoluteImagePath()
     {
         AbsoluteImagePath = ResolveMediaFilePath(Image);
+        var imageTint = _schemeService.ResolveColor(_schemeDocument, Model.ImageDrawColorRaw);
+        PreviewImageSource = _textureCache?.ResolveTexture(_projectRootDirectory, Image, imageTint);
+        PreviewImageStretch = Model.ScaleImage ? Stretch.Fill : Stretch.Uniform;
+        OnPropertyChanged(nameof(HasResolvedImage));
+        OnPropertyChanged(nameof(ShowGenericControlFallbackLabel));
     }
 
     private string? ResolveMediaFilePath(string? imageValue)

@@ -423,9 +423,10 @@
                                                                    HorizontalAlignment="Center" />
                                                     </Border>
 
-                                                    <Grid Visibility="{Binding IsImageOrGifKind, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                    <Grid Visibility="{Binding HasResolvedImage, Converter={StaticResource BoolToVisibilityConverter}}">
                                                         <controls:AnimatedGifImage SourcePath="{Binding AbsoluteImagePath}"
-                                                                                   Stretch="Uniform" />
+                                                                                   TextureSource="{Binding PreviewImageSource}"
+                                                                                   Stretch="{Binding PreviewImageStretch}" />
                                                     </Grid>
 
                                                     <Border Background="{Binding PreviewBackgroundBrush}"
@@ -434,13 +435,15 @@
                                                             Visibility="{Binding IsGenericControlKind, Converter={StaticResource BoolToVisibilityConverter}}">
                                                         <TextBlock Text="{Binding FriendlyName}"
                                                                    Foreground="{Binding PreviewForegroundBrush}"
+                                                                   FontFamily="{Binding PreviewFontFamily}"
                                                                    FontSize="11"
                                                                    TextTrimming="CharacterEllipsis"
                                                                    VerticalAlignment="Top"
-                                                                   HorizontalAlignment="Left" />
+                                                                   HorizontalAlignment="Left"
+                                                                   Visibility="{Binding ShowGenericControlFallbackLabel, Converter={StaticResource BoolToVisibilityConverter}}" />
                                                     </Border>
 
-                                                    <!-- Sub-elementos nativos (SubImage / etiquetas internas) -->
+                                                    <!-- Sub-elementos nativos (SubImage / botones / etiquetas internas) -->
                                                     <ItemsControl ItemsSource="{Binding PreviewSubElements}"
                                                                   IsHitTestVisible="False">
                                                         <ItemsControl.ItemsPanel>
@@ -452,20 +455,30 @@
                                                             <Style TargetType="ContentPresenter">
                                                                 <Setter Property="Canvas.Left" Value="{Binding X}" />
                                                                 <Setter Property="Canvas.Top" Value="{Binding Y}" />
+                                                                <Setter Property="Panel.ZIndex" Value="{Binding ZPos}" />
                                                             </Style>
                                                         </ItemsControl.ItemContainerStyle>
                                                         <ItemsControl.ItemTemplate>
                                                             <DataTemplate>
                                                                 <Border Width="{Binding Width}"
                                                                         Height="{Binding Height}"
-                                                                        Background="{Binding BackgroundBrush}">
+                                                                        Background="{Binding BackgroundBrush}"
+                                                                        BorderBrush="{Binding BorderBrush}"
+                                                                        BorderThickness="{Binding BorderThickness}"
+                                                                        CornerRadius="{Binding CornerRadius}">
                                                                     <Grid>
+                                                                        <controls:AnimatedGifImage SourcePath="{Binding BorderImagePath}"
+                                                                                                   TextureSource="{Binding BorderImageSource}"
+                                                                                                   Stretch="Fill"
+                                                                                                   Visibility="{Binding HasBorderImage, Converter={StaticResource BoolToVisibilityConverter}}" />
                                                                         <controls:AnimatedGifImage SourcePath="{Binding AbsoluteImagePath}"
-                                                                                                   Stretch="Uniform"
+                                                                                                   TextureSource="{Binding TextureSource}"
+                                                                                                   Stretch="{Binding ImageStretch}"
                                                                                                    Visibility="{Binding HasImage, Converter={StaticResource BoolToVisibilityConverter}}" />
                                                                         <TextBlock Text="{Binding LabelText}"
                                                                                    Foreground="{Binding ForegroundBrush}"
-                                                                                   FontSize="10"
+                                                                                   FontFamily="{Binding FontFamily}"
+                                                                                   FontSize="{Binding FontSize}"
                                                                                    TextTrimming="CharacterEllipsis"
                                                                                    VerticalAlignment="Center"
                                                                                    HorizontalAlignment="Center"
@@ -477,8 +490,9 @@
                                                     </ItemsControl>
 
                                                     <controls:AnimatedGifImage SourcePath="{Binding PreviewBorderImagePath}"
+                                                                               TextureSource="{Binding PreviewBorderImageSource}"
                                                                                Stretch="Fill"
-                                                                               Visibility="{Binding PreviewBorderImagePath, Converter={StaticResource StringNotEmptyToVisibilityConverter}}"
+                                                                               Visibility="{Binding HasResolvedBorderImage, Converter={StaticResource BoolToVisibilityConverter}}"
                                                                                IsHitTestVisible="False" />
 
                                                     <Border BorderBrush="{Binding PreviewBorderBrush}"

@@ -86,6 +86,8 @@ public partial class App : System.Windows.Application
         services.AddSingleton<VguiLayoutResolver>();
         services.AddSingleton<HudScreenParser>();
         services.AddSingleton<ClientSchemeService>();
+        services.AddSingleton<Tf2FontRegistryService>();
+        services.AddSingleton<Tf2TextureCacheService>();
         services.AddSingleton<IHudScreenService, HudScreenService>();
         services.AddSingleton<IModelWorkspaceService, ModelWorkspaceService>();
 

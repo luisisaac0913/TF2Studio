@@ -17,7 +17,14 @@ public sealed class AnimatedGifImage : Image
             nameof(SourcePath),
             typeof(string),
             typeof(AnimatedGifImage),
-            new PropertyMetadata(null, OnSourcePathChanged));
+            new PropertyMetadata(null, OnVisualSourceChanged));
+
+    public static readonly DependencyProperty TextureSourceProperty =
+        DependencyProperty.Register(
+            nameof(TextureSource),
+            typeof(ImageSource),
+            typeof(AnimatedGifImage),
+            new PropertyMetadata(null, OnVisualSourceChanged));
 
     private readonly DispatcherTimer _frameTimer = new();
     private readonly List<(BitmapSource Frame, TimeSpan Delay)> _frames = [];
@@ -35,15 +42,21 @@ public sealed class AnimatedGifImage : Image
         set => SetValue(SourcePathProperty, value);
     }
 
-    private static void OnSourcePathChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    public ImageSource? TextureSource
+    {
+        get => (ImageSource?)GetValue(TextureSourceProperty);
+        set => SetValue(TextureSourceProperty, value);
+    }
+
+    private static void OnVisualSourceChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
         if (d is AnimatedGifImage image)
         {
-            image.LoadImage(e.NewValue as string);
+            image.LoadImage(image.SourcePath, image.TextureSource);
         }
     }
 
-    private void LoadImage(string? path)
+    private void LoadImage(string? path, ImageSource? textureSource)
     {
         _frameTimer.Stop();
         _frames.Clear();
@@ -52,6 +65,7 @@ public sealed class AnimatedGifImage : Image
 
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
         {
+            Source = textureSource;
             return;
         }
 
@@ -100,7 +114,7 @@ public sealed class AnimatedGifImage : Image
         }
         catch
         {
-            Source = null;
+            Source = textureSource;
         }
     }
 

@@ -5,6 +5,7 @@ using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using TF2Studio.Application.Interfaces;
+using TF2Studio.App.Services;
 using TF2Studio.Core.Entities;
 using TF2Studio.HUD.Layout;
 using TF2Studio.HUD.Models;
@@ -110,7 +111,9 @@ public sealed partial class ElementDetailViewModel : ObservableObject
         ClientSchemeService schemeService,
         VdfDocument? schemeDocument,
         IReadOnlyList<string> availableFonts,
-        IDialogService dialogService)
+        IDialogService dialogService,
+        Tf2FontRegistryService? fontRegistry = null,
+        Tf2TextureCacheService? textureCache = null)
     {
         _sourceItem = sourceItem;
         _screenItems = screenItems;
@@ -147,6 +150,8 @@ public sealed partial class ElementDetailViewModel : ObservableObject
             Font = sourceItem.Font,
             LabelText = sourceItem.LabelText,
             Image = sourceItem.Image,
+            ImageDrawColorRaw = sourceItem.Model.ImageDrawColorRaw,
+            ScaleImage = sourceItem.Model.ScaleImage,
             Alpha = sourceItem.Model.Alpha,
             BorderName = sourceItem.Model.BorderName,
             BorderDefaultName = sourceItem.Model.BorderDefaultName,
@@ -166,7 +171,13 @@ public sealed partial class ElementDetailViewModel : ObservableObject
             project.RootDirectory,
             layoutResolver,
             schemeService,
-            schemeDocument);
+            schemeDocument,
+            fontRegistry,
+            textureCache);
+
+        MockPreviewKind = ElementMockPreviewResolver.Resolve(
+            sourceItem.Model.Id,
+            sourceItem.Model.ControlName);
 
         _bgColorText = sourceItem.BgColorText;
         _fgColorText = sourceItem.FgColorText;
@@ -195,16 +206,30 @@ public sealed partial class ElementDetailViewModel : ObservableObject
     public string ControlTypeName => _sourceItem.Model.ControlName;
     public bool ClientSchemeModified { get; private set; }
 
-    public bool IsFriendsContainerMock =>
-        _sourceItem.Model.Id.Contains("FriendsContainer", StringComparison.OrdinalIgnoreCase);
+    public ElementMockPreviewKind MockPreviewKind { get; }
+    public bool HasMockPreview => MockPreviewKind != ElementMockPreviewKind.None;
+    public bool HasRealVisualContent =>
+        PreviewItem.HasResolvedImage ||
+        PreviewItem.HasResolvedBorderImage ||
+        PreviewItem.PreviewSubElements.Any(s => s.HasImage || s.HasBorderImage || s.HasText);
+    public bool ShouldShowMockFallback => HasMockPreview && !HasRealVisualContent;
+    public bool ShowElementControlFallbackLabel => PreviewItem.ShowGenericControlFallbackLabel && !ShouldShowMockFallback;
+    public bool IsFriendsContainerMock => MockPreviewKind == ElementMockPreviewKind.FriendsContainer;
+    public bool IsBackpackMock => MockPreviewKind == ElementMockPreviewKind.Backpack;
+    public bool IsStoreMock => MockPreviewKind == ElementMockPreviewKind.Store;
+    public bool IsHealthMock => MockPreviewKind == ElementMockPreviewKind.Health;
+    public bool IsAmmoMock => MockPreviewKind == ElementMockPreviewKind.Ammo;
+    public bool IsScoreboardMock => MockPreviewKind == ElementMockPreviewKind.Scoreboard;
+    public bool IsMenuCardMock => MockPreviewKind == ElementMockPreviewKind.MenuCard;
 
-    public bool IsBackpackMock =>
-        _sourceItem.Model.Id.Contains("backpack", StringComparison.OrdinalIgnoreCase) &&
-        !_sourceItem.Model.Id.Contains("button", StringComparison.OrdinalIgnoreCase);
+    public string HealthMockValue =>
+        string.IsNullOrWhiteSpace(LabelText) || LabelText.StartsWith('%') ? "125" : LabelText;
 
-    public bool IsStoreMock =>
-        _sourceItem.Model.Id.Contains("store", StringComparison.OrdinalIgnoreCase) &&
-        !_sourceItem.Model.Id.Contains("button", StringComparison.OrdinalIgnoreCase);
+    public string AmmoMockPrimaryValue =>
+        string.IsNullOrWhiteSpace(LabelText) || LabelText.StartsWith('%') ? "6" : LabelText;
+
+    public string MenuCardMockTitle =>
+        string.IsNullOrWhiteSpace(LabelText) ? ElementTitle : LabelText;
 
     public double PreviewCanvasWidth => Math.Max(24, WidthValue);
     public double PreviewCanvasHeight => Math.Max(20, HeightValue);
@@ -304,6 +329,9 @@ public sealed partial class ElementDetailViewModel : ObservableObject
     partial void OnLabelTextChanged(string value)
     {
         PreviewItem.LabelText = value;
+        OnPropertyChanged(nameof(HealthMockValue));
+        OnPropertyChanged(nameof(AmmoMockPrimaryValue));
+        OnPropertyChanged(nameof(MenuCardMockTitle));
     }
 
     partial void OnVisibleChanged(bool value)
@@ -369,6 +397,9 @@ public sealed partial class ElementDetailViewModel : ObservableObject
         PreviewItem.RefreshBorderPreview();
 
         UpdateBorderStatus();
+        OnPropertyChanged(nameof(HasRealVisualContent));
+        OnPropertyChanged(nameof(ShouldShowMockFallback));
+        OnPropertyChanged(nameof(ShowElementControlFallbackLabel));
     }
 
     [RelayCommand]
@@ -422,6 +453,9 @@ public sealed partial class ElementDetailViewModel : ObservableObject
         {
             PreviewItem.RefreshBorderPreview();
             UpdateBorderStatus();
+            OnPropertyChanged(nameof(HasRealVisualContent));
+            OnPropertyChanged(nameof(ShouldShowMockFallback));
+            OnPropertyChanged(nameof(ShowElementControlFallbackLabel));
         }
     }
 
@@ -444,6 +478,9 @@ public sealed partial class ElementDetailViewModel : ObservableObject
 
         PreviewItem.RefreshBorderPreview();
         UpdateBorderStatus();
+        OnPropertyChanged(nameof(HasRealVisualContent));
+        OnPropertyChanged(nameof(ShouldShowMockFallback));
+        OnPropertyChanged(nameof(ShowElementControlFallbackLabel));
     }
 
     [RelayCommand]

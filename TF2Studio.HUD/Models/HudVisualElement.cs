@@ -93,8 +93,14 @@ public sealed class HudSubElementPreview
     public double Y { get; set; }
     public double Width { get; set; }
     public double Height { get; set; }
+    public int ZPos { get; set; }
+    public bool Visible { get; set; } = true;
+    public string? Font { get; set; }
     public string? LabelText { get; set; }
     public string? Image { get; set; }
+    public bool ScaleImage { get; set; }
+    public string? ImageDrawColorRaw { get; set; }
+    public string? BorderName { get; set; }
     public string? FgColorRaw { get; set; }
     public string? BgColorRaw { get; set; }
 }
@@ -130,6 +136,7 @@ public sealed class HudVisualElement
     public string? Font { get; set; }
     public string? LabelText { get; set; }
     public string? Image { get; set; }
+    public string? ImageDrawColorRaw { get; set; }
     public bool ScaleImage { get; set; }
     public int Alpha { get; set; } = 255;
 
