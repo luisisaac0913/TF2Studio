@@ -2,7 +2,9 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <!-- Superficies y texto (Tema Oscuro) -->
     <SolidColorBrush x:Key="BackgroundBrush" Color="#111318" />
+    <SolidColorBrush x:Key="ApplicationBackgroundBrush" Color="#111318" />
     <SolidColorBrush x:Key="SurfaceBrush" Color="#191D26" />
+    <SolidColorBrush x:Key="SurfaceSecondaryBrush" Color="#212633" />
     <SolidColorBrush x:Key="SurfaceElevatedBrush" Color="#212633" />
     <SolidColorBrush x:Key="SurfaceHoverBrush" Color="#2A3040" />
     <SolidColorBrush x:Key="BorderBrush" Color="#2D3445" />

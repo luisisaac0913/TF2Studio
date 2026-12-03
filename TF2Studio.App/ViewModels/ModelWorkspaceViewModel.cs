@@ -33,12 +33,12 @@ public sealed partial class ModelWorkspaceViewModel : ObservableObject, IDisposa
     private readonly IFolderPickerService _folderPickerService;
     private readonly IDialogService _dialogService;
     private readonly INavigationService _navigationService;
-    private readonly IProjectRepository _projectRepository;
     private readonly ILogger<ModelWorkspaceViewModel> _logger;
 
     private IEffectsManager? _effectsManager;
     private IReadOnlyList<Tf2ModelCatalogItem> _allCatalogItems = [];
     private string? _detectedTfDirectory;
+    private int _loadSequence;
     private bool _disposed;
 
     [ObservableProperty]
@@ -88,7 +88,6 @@ public sealed partial class ModelWorkspaceViewModel : ObservableObject, IDisposa
         IFolderPickerService folderPickerService,
         IDialogService dialogService,
         INavigationService navigationService,
-        IProjectRepository projectRepository,
         ILogger<ModelWorkspaceViewModel> logger)
     {
         Project = project;
@@ -98,7 +97,6 @@ public sealed partial class ModelWorkspaceViewModel : ObservableObject, IDisposa
         _folderPickerService = folderPickerService;
         _dialogService = dialogService;
         _navigationService = navigationService;
-        _projectRepository = projectRepository;
         _logger = logger;
 
         _activeCategory = project.SelectedModelCategory ?? ModelCategory.Weapon;
@@ -119,6 +117,11 @@ public sealed partial class ModelWorkspaceViewModel : ObservableObject, IDisposa
     public string CatalogSectionTitle =>
         ActiveCategory == ModelCategory.Character ? "Lista de personajes" : "Lista de armas";
 
+    public string WorkspaceSubtitle =>
+        ActiveCategory == ModelCategory.Character
+            ? "Personajes de TF2 · Visor 3D, validación Source Engine y empaquetado"
+            : "Armas de TF2 · Visor 3D, validación Source Engine y empaquetado";
+
     public bool IsValidationReady => ValidationSeverity == ModelValidationSeverity.Ready;
     public bool IsValidationWarning => ValidationSeverity == ModelValidationSeverity.Warning;
     public bool IsValidationIncomplete => ValidationSeverity == ModelValidationSeverity.Incomplete;
@@ -126,6 +129,7 @@ public sealed partial class ModelWorkspaceViewModel : ObservableObject, IDisposa
     partial void OnActiveCategoryChanged(ModelCategory value)
     {
         OnPropertyChanged(nameof(CatalogSectionTitle));
+        OnPropertyChanged(nameof(WorkspaceSubtitle));
     }
 
     partial void OnValidationSeverityChanged(ModelValidationSeverity value)
@@ -141,34 +145,12 @@ public sealed partial class ModelWorkspaceViewModel : ObservableObject, IDisposa
     {
         if (value is not null && !_disposed)
         {
-            LoadModelIntoViewport(value);
+            _ = LoadModelIntoViewportAsync(value);
         }
     }
 
     [RelayCommand]
     private void BackToHome() => _navigationService.NavigateToHome();
-
-    [RelayCommand]
-    private void ChangeCategory() => _navigationService.NavigateToProject(Project);
-
-    [RelayCommand]
-    private async Task SwitchCategoryAsync(ModelCategory category)
-    {
-        if (ActiveCategory == category)
-        {
-            return;
-        }
-
-        ActiveCategory = category;
-        Project.SelectedModelCategory = category;
-        Project.UpdatedAtUtc = DateTimeOffset.UtcNow;
-        await _projectRepository.SaveAsync(Project);
-
-        RefreshCatalog();
-        StatusMessage = category == ModelCategory.Character
-            ? "Mostrando lista de personajes de TF2."
-            : "Mostrando lista de armas de TF2.";
-    }
 
     [RelayCommand]
     private void ResetCamera()
@@ -367,7 +349,8 @@ public sealed partial class ModelWorkspaceViewModel : ObservableObject, IDisposa
 
             ApplyValidationResult(validation);
             RefreshCatalog();
-            StatusMessage = $"{CatalogSectionTitle} cargada ({FilteredCatalogItems.Count} modelos).";
+            var tfSourceLabel = _detectedTfDirectory is not null ? tf2Info.DetectionSource : "Sin carpeta TF2";
+            StatusMessage = $"{CatalogSectionTitle} cargada ({FilteredCatalogItems.Count} modelos · {tfSourceLabel}).";
         }
         catch (Exception ex)
         {
@@ -418,8 +401,9 @@ public sealed partial class ModelWorkspaceViewModel : ObservableObject, IDisposa
         }
     }
 
-    private void LoadModelIntoViewport(Tf2ModelCatalogItem item)
+    private async Task LoadModelIntoViewportAsync(Tf2ModelCatalogItem item)
     {
+        var loadId = Interlocked.Increment(ref _loadSequence);
         ActiveModelTitle = item.DisplayName;
         ActiveModelSubtitle = item.RelativeMdlPath;
 
@@ -430,9 +414,7 @@ public sealed partial class ModelWorkspaceViewModel : ObservableObject, IDisposa
 
         SceneRoot = null;
         PreviewGeometry = null;
-        PreviewMaterial = item.Category == ModelCategory.Weapon
-            ? PhongMaterials.Orange
-            : PhongMaterials.Blue;
+        PreviewMaterial = PhongMaterials.LightGray;
 
         if (!string.IsNullOrWhiteSpace(item.LocalFilePath) && File.Exists(item.LocalFilePath))
         {
@@ -441,6 +423,12 @@ public sealed partial class ModelWorkspaceViewModel : ObservableObject, IDisposa
             {
                 if (TryLoadSceneWithAssimp(item.LocalFilePath, out var sceneRoot) && sceneRoot is not null)
                 {
+                    if (loadId != _loadSequence || _disposed)
+                    {
+                        sceneRoot.Dispose();
+                        return;
+                    }
+
                     SceneRoot = sceneRoot;
                     Camera = CreateDefaultCamera();
                     ViewerNotice = $"Modelo 3D '{Path.GetFileName(item.LocalFilePath)}' cargado con Assimp/SharpDX. Arrastra para rotar y usa la rueda para acercar.";
@@ -449,7 +437,12 @@ public sealed partial class ModelWorkspaceViewModel : ObservableObject, IDisposa
 
                 if (ext == ".obj")
                 {
-                    var objData = ObjMeshLoader.Load(item.LocalFilePath);
+                    var objData = await Task.Run(() => ObjMeshLoader.Load(item.LocalFilePath));
+                    if (loadId != _loadSequence || _disposed)
+                    {
+                        return;
+                    }
+
                     if (objData is not null)
                     {
                         PreviewGeometry = ModelPreviewMeshFactory.BuildFromObjData(objData);
@@ -459,6 +452,7 @@ public sealed partial class ModelWorkspaceViewModel : ObservableObject, IDisposa
                     }
                 }
 
+                PreviewMaterial = item.Category == ModelCategory.Weapon ? PhongMaterials.Orange : PhongMaterials.Blue;
                 PreviewGeometry = ModelPreviewMeshFactory.BuildPreviewMesh(item);
                 Camera = CreateDefaultCamera();
                 ViewerNotice = $"No se pudo decodificar la malla directa de '{Path.GetFileName(item.LocalFilePath)}'; se muestra geometría de respaldo.";
@@ -467,19 +461,133 @@ public sealed partial class ModelWorkspaceViewModel : ObservableObject, IDisposa
 
             if (ext == ".mdl")
             {
-                var header = MdlHeaderReader.Read(item.LocalFilePath);
+                var mdlPath = item.LocalFilePath;
+                var localMesh = await Task.Run(() => TryLoadSourceMdlFromDisk(mdlPath));
+                if (loadId != _loadSequence || _disposed)
+                {
+                    return;
+                }
+
+                if (localMesh is not null)
+                {
+                    PreviewGeometry = ModelPreviewMeshFactory.BuildFromObjData(localMesh);
+                    Camera = CreateCameraForObj(localMesh);
+                    ViewerNotice = $"Malla Source real '{Path.GetFileName(mdlPath)}' cargada ({localMesh.TriangleCount} triángulos, LOD 0). Arrastra para rotar y usa la rueda para acercar.";
+                    return;
+                }
+
+                var header = MdlHeaderReader.Read(mdlPath);
+                PreviewMaterial = item.Category == ModelCategory.Weapon ? PhongMaterials.Orange : PhongMaterials.Blue;
                 PreviewGeometry = ModelPreviewMeshFactory.BuildPreviewMesh(item, header);
                 Camera = CreateDefaultCamera();
                 ViewerNotice = header.IsValid
-                    ? $"Modelo Source binario '{header.InternalName}' (IDST v{header.Version}, {header.BodyPartCount} bodyparts). Se muestra silueta/límites proporcionales en el visor; TF2 cargará la malla compilada al exportar."
-                    : $"Archivo .mdl sin cabecera IDST estándar; se muestra silueta proporcional de referencia.";
+                    ? $"Archivo .mdl '{header.InternalName}' sin archivos hermanos (.vvd / .dx90.vtx). Se muestra silueta de respaldo."
+                    : "Archivo .mdl sin cabecera IDST válida; se muestra silueta de respaldo.";
                 return;
             }
         }
 
+        // Intentar extraer y renderizar la malla real (.mdl + .vvd + .dx90.vtx) desde tf2_misc_dir.vpk
+        if (!string.IsNullOrWhiteSpace(_detectedTfDirectory))
+        {
+            var tfDir = _detectedTfDirectory;
+            var relMdl = item.RelativeMdlPath;
+            var vpkMesh = await Task.Run(() => TryLoadSourceMdlFromVpk(tfDir, relMdl));
+            if (loadId != _loadSequence || _disposed)
+            {
+                return;
+            }
+
+            if (vpkMesh is not null)
+            {
+                PreviewGeometry = ModelPreviewMeshFactory.BuildFromObjData(vpkMesh);
+                PreviewMaterial = PhongMaterials.Orange;
+                Camera = CreateCameraForObj(vpkMesh);
+                ViewerNotice = $"Modelo real de TF2 cargado desde tf2_misc_dir.vpk ({vpkMesh.TriangleCount} triángulos, LOD 0). Arrastra para rotar y usa la rueda para acercar.";
+                return;
+            }
+        }
+
+        PreviewMaterial = item.Category == ModelCategory.Weapon ? PhongMaterials.Orange : PhongMaterials.Blue;
         PreviewGeometry = ModelPreviewMeshFactory.BuildPreviewMesh(item);
         Camera = CreateDefaultCamera();
-        ViewerNotice = $"Referencia TF2 ({item.RelativeMdlPath}). Importa un .obj/.fbx/.glb/.mdl o paquete .zip en el panel derecho para inspeccionar y exportar tu mod.";
+        ViewerNotice = $"Vista de respaldo ({item.RelativeMdlPath}). Configura la carpeta de TF2 o importa un modelo en el panel derecho.";
+    }
+
+    private static ObjMeshData? TryLoadSourceMdlFromDisk(string mdlPath)
+    {
+        var dir = Path.GetDirectoryName(mdlPath);
+        if (string.IsNullOrWhiteSpace(dir))
+        {
+            return null;
+        }
+
+        var baseName = Path.GetFileNameWithoutExtension(mdlPath);
+        var vvdPath = Path.Combine(dir, $"{baseName}.vvd");
+        var vtxPath = Path.Combine(dir, $"{baseName}.dx90.vtx");
+        if (!File.Exists(vvdPath) || !File.Exists(vtxPath))
+        {
+            return null;
+        }
+
+        var raw = SourceMdlMeshLoader.Load(
+            File.ReadAllBytes(mdlPath),
+            File.ReadAllBytes(vvdPath),
+            File.ReadAllBytes(vtxPath));
+
+        return raw is null ? null : NormalizeSourceMeshScale(raw);
+    }
+
+    private static ObjMeshData? TryLoadSourceMdlFromVpk(string tfDirectory, string relativeMdlPath)
+    {
+        var vpkPath = Path.Combine(tfDirectory, "tf2_misc_dir.vpk");
+        if (!File.Exists(vpkPath))
+        {
+            return null;
+        }
+
+        var normalized = relativeMdlPath.Replace('\\', '/');
+        if (!normalized.EndsWith(".mdl", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var stem = normalized[..^4];
+        var mdlBytes = VpkDirectoryReader.ReadEntryBytes(vpkPath, normalized);
+        var vvdBytes = VpkDirectoryReader.ReadEntryBytes(vpkPath, $"{stem}.vvd");
+        var vtxBytes = VpkDirectoryReader.ReadEntryBytes(vpkPath, $"{stem}.dx90.vtx");
+
+        if (mdlBytes is null || vvdBytes is null || vtxBytes is null)
+        {
+            return null;
+        }
+
+        var raw = SourceMdlMeshLoader.Load(mdlBytes, vvdBytes, vtxBytes);
+        return raw is null ? null : NormalizeSourceMeshScale(raw);
+    }
+
+    private static ObjMeshData NormalizeSourceMeshScale(ObjMeshData mesh)
+    {
+        var spanX = mesh.BoundsMax.X - mesh.BoundsMin.X;
+        var spanY = mesh.BoundsMax.Y - mesh.BoundsMin.Y;
+        var spanZ = mesh.BoundsMax.Z - mesh.BoundsMin.Z;
+        var maxSpan = Math.Max(spanX, Math.Max(spanY, spanZ));
+        var scale = maxSpan > 0.001f ? 3.2f / maxSpan : 1.0f;
+
+        var centerX = (mesh.BoundsMin.X + mesh.BoundsMax.X) * 0.5f;
+        var baseY = mesh.BoundsMin.Y;
+        var centerZ = (mesh.BoundsMin.Z + mesh.BoundsMax.Z) * 0.5f;
+
+        var scaledPositions = mesh.Positions
+            .Select(p => ((p.X - centerX) * scale, (p.Y - baseY) * scale, (p.Z - centerZ) * scale))
+            .ToList();
+
+        return new ObjMeshData(
+            scaledPositions,
+            mesh.Normals,
+            mesh.Indices,
+            ((mesh.BoundsMin.X - centerX) * scale, 0f, (mesh.BoundsMin.Z - centerZ) * scale),
+            ((mesh.BoundsMax.X - centerX) * scale, (mesh.BoundsMax.Y - baseY) * scale, (mesh.BoundsMax.Z - centerZ) * scale));
     }
 
     private bool TryLoadSceneWithAssimp(string filePath, out SceneNode? sceneRoot)

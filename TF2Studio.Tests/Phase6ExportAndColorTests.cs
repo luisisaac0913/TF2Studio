@@ -172,7 +172,7 @@ public sealed class Phase6ExportAndColorTests : IDisposable
             Path.Combine(steamRoot, "steamapps", "libraryfolders.vdf"),
             $"\"libraryfolders\"\n{{\n\t\"0\"\n\t{{\n\t\t\"path\"\t\t\"{escapedLib}\"\n\t}}\n}}\n");
 
-        var service = new Tf2InstallationService(prefsStore, [steamRoot]);
+        var service = Tf2InstallationService.CreateWithSteamRoots(prefsStore, [steamRoot]);
         var detected = await service.DetectAsync();
 
         Assert.True(detected.IsValid);

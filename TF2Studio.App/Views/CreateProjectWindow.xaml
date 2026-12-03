@@ -126,6 +126,7 @@
 
                     <!-- Tarjeta azul: HUD -->
                     <Button Grid.Column="0"
+                            AutomationProperties.Name="HUD"
                             Command="{Binding SelectHudCommand}"
                             Cursor="Hand"
                             Padding="0">
@@ -193,6 +194,7 @@
 
                     <!-- Tarjeta roja: Modelo -->
                     <Button Grid.Column="2"
+                            AutomationProperties.Name="Modelo"
                             Command="{Binding SelectModelCommand}"
                             Cursor="Hand"
                             Padding="0">

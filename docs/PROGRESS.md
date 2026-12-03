@@ -136,4 +136,54 @@ Registro limpio de avance desde la especificación v2.0 ([docs/tf2studio (1).md]
 - `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **Correcta** — **0 advertencias, 0 errores**.
 - `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **51/51 pruebas superadas** (`0` fallidas, `0` omitidas).
 
+---
+
+## Fase 8 (v2.1) — Pulido final, lector VPK y documentación (Versión en pruebas)
+
+- [x] **Corrección del Tema Claro (`LightTheme.xaml`, `DarkTheme.xaml`, `ThemeService.cs`, `MainWindow.xaml`, `HomeView.xaml`, `ModelSelectorView.xaml`):**
+  - Definidos `ApplicationBackgroundBrush` y `SurfaceSecondaryBrush` en ambos diccionarios, reasignación de `ApplicationBackgroundBrush` y del fondo de `MainWindow` después de `ApplicationThemeManager.Apply(...)`, y `Background="{DynamicResource BackgroundBrush}"` en el raíz de las vistas principales para evitar fondos negros tras usar el visor 3D.
+- [x] **Pulido de `ModelWorkspaceView` y escaneo real de `tf2_misc_dir.vpk` (`VpkDirectoryReader`, `Tf2ModelCatalog`):**
+  - Eliminados botones redundantes de cambio de categoría en la barra superior de `ModelWorkspaceView.xaml` (muestra únicamente `Lista de armas` o `Lista de personajes` según el proyecto y un botón discreto **Volver a Inicio**).
+  - Lector en C# puro de directorios Source VPK v1/v2 (`VpkDirectoryReader`) para listar automáticamente los `.mdl` reales bajo `models/weapons/c_models/` y `models/player/` desde `tf2_misc_dir.vpk`, manteniendo el catálogo base como respaldo.
+  - Aclaración bajo **`IMPORTAR`** para probar/reemplazar modelos propios (`.obj`, `.fbx`, `.glb`, `.mdl` o `.zip`).
+- [x] **Pulido de "Editar en detalle" (`ElementDetailWindow.xaml`, `ElementDetailViewModel.cs`):**
+  - Renombrada la opción a **"Imagen de fondo / marco (PNG)"** con botón **`Quitar`** (`ClearBorderImageCommand`) junto a `Elegir PNG...`.
+  - Agregado contenido simulado ligero en la vista aislada para contenedores conocidos (`FriendsContainer`, `backpack_panel`, `store_panel`).
+- [x] **Documentación pública de estado en desarrollo (`README.md` + `docs/screenshots/`):**
+  - Creado [README.md](../README.md) en la raíz describiendo la visión de TF2 Studio, funcionalidades actuales, trabajo pendiente (render `.vtf` nativo en *Editar en detalle* y mallas `.mdl` directas) y enlaces listos a `docs/screenshots/`.
+  - *Nota:* Empaquetado/instalador Release diferido intencionalmente mientras continúa la etapa de pruebas.
+
+### Archivos agregados/actualizados en Fase 8
+
+- **Models:** `TF2Studio.Models/Parsing/VpkDirectoryReader.cs`, `Catalog/Tf2ModelCatalog.cs`
+- **App:** `TF2Studio.App/Themes/LightTheme.xaml`, `DarkTheme.xaml`; `TF2Studio.App/Services/ThemeService.cs`; `TF2Studio.App/MainWindow.xaml`; `TF2Studio.App/Views/HomeView.xaml`, `ModelSelectorView.xaml`, `ModelWorkspaceView.xaml`, `ElementDetailWindow.xaml`; `TF2Studio.App/ViewModels/MainViewModel.cs`, `ModelWorkspaceViewModel.cs`, `ElementDetailViewModel.cs`
+- **Docs & Tests:** `README.md`, `docs/screenshots/.gitkeep`, `docs/PROGRESS.md`, `TF2Studio.Tests/Phase8PolishAndVpkTests.cs`
+
+### Verificación (Versión en pruebas — Fases 1 a 8)
+
+- `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **Correcta** — **0 advertencias, 0 errores**.
+- `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **53/53 pruebas superadas** (`0` fallidas, `0` omitidas).
+
+---
+
+## Rama Módulo de Modelos 3D — Persistencia de categoría y mallas reales VPK (Completada)
+
+- [x] **Persistencia y apertura directa de categoría (`NavigationService`, `ModelSelectorViewModel`):**
+  - `SelectedModelCategory` (`Weapon` / `Character`) se guarda en `.tf2studio.json` y, al reabrir un proyecto `Model` con categoría definida desde Inicio o Cargar proyecto, navega directamente a `ModelWorkspaceView` sin volver a mostrar el selector.
+- [x] **Extracción VPK y decodificador de mallas Source Engine en C# puro (`VpkDirectoryReader`, `SourceMdlMeshLoader`, `ModelWorkspaceViewModel`):**
+  - Ampliado `VpkDirectoryReader.ReadEntryBytes` para extraer `.mdl`, `.vvd` y `.dx90.vtx` desde `tf2_misc_dir.vpk` y sus bloques `tf2_misc_XXX.vpk` (soporte `PreloadBytes` e índice inline `0x7FFF`).
+  - Implementado `SourceMdlMeshLoader` en C# puro leyendo vértices/normales de `.vvd` (`IDSV`, tabla fixup LOD 0), jerarquía `bodyparts`/`models`/`meshes` de `.mdl` (`IDST`) y triángulos (`trilist`/`tristrip`) de `.dx90.vtx`, mostrándose en `Viewport3DX` con normalización de escala y `CullMode="None"`.
+  - Corregida ambigüedad de constructores DI en `Tf2InstallationService` para garantizar la detección automática real de Steam/TF2 (308 armas del VPK detectadas).
+- [x] **Documentación y capturas reales (`README.md` + `docs/screenshots/`):**
+  - Capturadas las 6 pantallas reales de la aplicación en pruebas (`01-inicio.png`, `02-nuevo-proyecto.png`, `03-editor-hud.png`, `04-editar-en-detalle.png`, `05-selector-modelo.png`, `05-visor-modelos-3d.png`) y actualizado `README.md` con propósito, flujo de uso y estado actual.
+- [x] **Pruebas unitarias (`Phase9SourceModelTests.cs`):**
+  - Verificación de persistencia de `SelectedModelCategory`, extracción VPK con `PreloadBytes` + chunk, carga de mallas `.mdl`/`.vvd`/`.dx90.vtx` y prueba contra `tf2_misc_dir.vpk` real.
+
+### Verificación
+
+- `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **Correcta** — **0 advertencias, 0 errores**.
+- `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **57/57 pruebas superadas** (`0` fallidas, `0` omitidas).
+
+
+
 

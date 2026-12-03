@@ -126,7 +126,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     _folderPickerService,
                     _dialogService,
                     _navigationService,
-                    _projectRepository,
                     _loggerFactory.CreateLogger<ModelWorkspaceViewModel>());
                 break;
         }
