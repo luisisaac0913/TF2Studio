@@ -6,8 +6,8 @@
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
              xmlns:hx="http://helix-toolkit.org/wpf/SharpDX"
              xmlns:behaviors="clr-namespace:TF2Studio.App.Behaviors"
-             xmlns:enums="clr-namespace:TF2Studio.Core.Enums;assembly=TF2Studio.Core"
-             mc:Ignorable="d">
+             mc:Ignorable="d"
+             Background="{DynamicResource BackgroundBrush}">
     <Grid Background="{DynamicResource BackgroundBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -22,39 +22,20 @@
                 BorderThickness="0,0,0,1"
                 Padding="18,10">
             <DockPanel>
-                <StackPanel DockPanel.Dock="Right"
-                            Orientation="Horizontal"
-                            VerticalAlignment="Center">
-                    <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
-                               Content="Armas"
-                               Command="{Binding SwitchCategoryCommand}"
-                               CommandParameter="{x:Static enums:ModelCategory.Weapon}"
-                               Padding="12,6"
-                               Margin="0,0,6,0" />
-                    <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
-                               Content="Personajes"
-                               Command="{Binding SwitchCategoryCommand}"
-                               CommandParameter="{x:Static enums:ModelCategory.Character}"
-                               Padding="12,6"
-                               Margin="0,0,10,0" />
-                    <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
-                               Content="Cambiar selector"
-                               Command="{Binding ChangeCategoryCommand}"
-                               Padding="12,6"
-                               Margin="0,0,6,0" />
-                    <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
-                               Icon="{ui:SymbolIcon ArrowLeft24}"
-                               Content="Inicio"
-                               Command="{Binding BackToHomeCommand}"
-                               Padding="12,6" />
-                </StackPanel>
+                <ui:Button DockPanel.Dock="Right"
+                           Style="{StaticResource SecondaryActionButtonStyle}"
+                           Icon="{ui:SymbolIcon ArrowLeft24}"
+                           Content="Volver a Inicio"
+                           Command="{Binding BackToHomeCommand}"
+                           VerticalAlignment="Center"
+                           Padding="12,6" />
 
                 <StackPanel VerticalAlignment="Center">
                     <TextBlock Text="{Binding Project.Name}"
                                FontSize="16"
                                FontWeight="SemiBold"
                                Foreground="{DynamicResource TextPrimaryBrush}" />
-                    <TextBlock Text="Módulo de Modelos 3D · Visor, validación Source Engine y empaquetado TF2"
+                    <TextBlock Text="{Binding WorkspaceSubtitle}"
                                Style="{StaticResource MutedTextStyle}" />
                 </StackPanel>
             </DockPanel>
@@ -193,22 +174,24 @@
                         <hx:Viewport3DX EffectsManager="{Binding EffectsManager}"
                                         Camera="{Binding Camera}"
                                         BackgroundColor="#151820"
-                                        ZoomExtentsWhenLoaded="True"
+                                        ZoomExtentsWhenLoaded="False"
                                         ShowCoordinateSystem="True"
                                         CoordinateSystemLabelForeground="#CBD5E1">
-                            <hx:AmbientLight3D Color="#555B6E" />
+                            <hx:AmbientLight3D Color="#64748B" />
                             <hx:DirectionalLight3D Color="#FFF8EB" Direction="-1.2,-2.2,-1.5" />
                             <hx:DirectionalLight3D Color="#93C5FD" Direction="1.5,0.6,1.2" />
 
                             <hx:AxisPlaneGridModel3D UpAxis="Y"
                                                      GridSpacing="1"
                                                      GridThickness="0.02"
-                                                     GridColor="#2E3748" />
+                                                     PlaneColor="Transparent"
+                                                     GridColor="#334155" />
 
                             <hx:SceneNodeGroupModel3D behaviors:SceneNodeGroupBehavior.SceneNode="{Binding SceneRoot}" />
 
                             <hx:MeshGeometryModel3D Geometry="{Binding PreviewGeometry}"
-                                                    Material="{Binding PreviewMaterial}" />
+                                                    Material="{Binding PreviewMaterial}"
+                                                    CullMode="None" />
                         </hx:Viewport3DX>
                     </Border>
 
@@ -247,6 +230,11 @@
                                    Command="{Binding ImportModelFileCommand}"
                                    HorizontalAlignment="Stretch"
                                    Padding="12,11"
+                                   Margin="0,0,0,6" />
+
+                        <TextBlock Text="Reemplaza o prueba el modelo con un archivo propio (.obj, .fbx, .glb, .mdl o .zip)."
+                                   Style="{StaticResource MutedTextStyle}"
+                                   TextWrapping="Wrap"
                                    Margin="0,0,0,8" />
 
                         <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"

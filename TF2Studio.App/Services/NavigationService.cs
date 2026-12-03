@@ -21,9 +21,16 @@ public sealed class NavigationService : INavigationService
     public void NavigateToProject(StudioProject project)
     {
         ActiveProject = project;
-        CurrentScreen = project.Type == ProjectType.Model
-            ? AppScreen.ModelSelector
-            : AppScreen.HudWorkspace;
+        if (project.Type == ProjectType.Model)
+        {
+            CurrentScreen = project.SelectedModelCategory is not null
+                ? AppScreen.ModelWorkspace
+                : AppScreen.ModelSelector;
+        }
+        else
+        {
+            CurrentScreen = AppScreen.HudWorkspace;
+        }
 
         NavigationChanged?.Invoke(this, EventArgs.Empty);
     }

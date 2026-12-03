@@ -1,10 +1,12 @@
+using System.Globalization;
 using TF2Studio.Core.Enums;
 using TF2Studio.Models.Entities;
+using TF2Studio.Models.Parsing;
 
 namespace TF2Studio.Models.Catalog;
 
 /// <summary>
-/// Catálogo base de clases y armas principales de Team Fortress 2 + detección de modelos locales.
+/// Catálogo real de clases y armas de Team Fortress 2, escaneando tf2_misc_dir.vpk cuando está disponible.
 /// </summary>
 public static class Tf2ModelCatalog
 {
@@ -77,10 +79,74 @@ public static class Tf2ModelCatalog
             }
         }
 
-        // Indexar .mdl sueltos en tf/models o tf/custom si el usuario ya tiene archivos extraídos
-        var baseList = GetBaseCatalog(category);
-        foreach (var item in baseList)
+        // Escanear tf2_misc_dir.vpk si hay una carpeta tf/ configurada
+        var vpkItems = DiscoverFromTf2Vpk(tfDirectory, category);
+        if (vpkItems.Count > 0)
         {
+            var vpkSet = new HashSet<string>(vpkItems, StringComparer.OrdinalIgnoreCase);
+
+            // Priorizar modelos icónicos del catálogo base que existan en el VPK
+            foreach (var known in GetBaseCatalog(category))
+            {
+                if (!vpkSet.Contains(known.RelativeMdlPath) || !seenPaths.Add(known.RelativeMdlPath))
+                {
+                    continue;
+                }
+
+                items.Add(new Tf2ModelCatalogItem
+                {
+                    Id = known.Id,
+                    DisplayName = known.DisplayName,
+                    Category = category,
+                    RelativeMdlPath = known.RelativeMdlPath,
+                    Description = known.Description,
+                    IsImported = false,
+                    LocalFilePath = null,
+                    Silhouette = known.Silhouette,
+                    ApproxWidth = known.ApproxWidth,
+                    ApproxHeight = known.ApproxHeight,
+                    ApproxDepth = known.ApproxDepth
+                });
+            }
+
+            foreach (var vpkRelPath in vpkItems)
+            {
+                if (!seenPaths.Add(vpkRelPath))
+                {
+                    continue;
+                }
+
+                var looseLocal = !string.IsNullOrWhiteSpace(tfDirectory)
+                    ? Path.Combine(tfDirectory, vpkRelPath.Replace('/', Path.DirectorySeparatorChar))
+                    : null;
+
+                items.Add(new Tf2ModelCatalogItem
+                {
+                    Id = $"vpk:{vpkRelPath}",
+                    DisplayName = FormatModelFriendlyName(vpkRelPath),
+                    Category = category,
+                    RelativeMdlPath = vpkRelPath,
+                    Description = $"Modelo de TF2 (VPK): {vpkRelPath}",
+                    IsImported = false,
+                    LocalFilePath = looseLocal is not null && File.Exists(looseLocal) ? looseLocal : null,
+                    Silhouette = InferSilhouetteFromPath(vpkRelPath, category),
+                    ApproxWidth = category == ModelCategory.Character ? 1.35 : 2.2,
+                    ApproxHeight = category == ModelCategory.Character ? 3.1 : 1.0,
+                    ApproxDepth = category == ModelCategory.Character ? 1.0 : 0.6
+                });
+            }
+
+            return items;
+        }
+
+        // Respaldo: catálogo base si TF2 / tf2_misc_dir.vpk no está disponible
+        foreach (var item in GetBaseCatalog(category))
+        {
+            if (!seenPaths.Add(item.RelativeMdlPath))
+            {
+                continue;
+            }
+
             string? matchedLocalFile = null;
             if (!string.IsNullOrWhiteSpace(tfDirectory) && Directory.Exists(tfDirectory))
             {
@@ -108,6 +174,87 @@ public static class Tf2ModelCatalog
         }
 
         return items;
+    }
+
+    public static IReadOnlyList<string> DiscoverFromTf2Vpk(string? tfDirectory, ModelCategory category)
+    {
+        if (string.IsNullOrWhiteSpace(tfDirectory) || !Directory.Exists(tfDirectory))
+        {
+            return [];
+        }
+
+        var vpkPath = Path.Combine(tfDirectory, "tf2_misc_dir.vpk");
+        if (!File.Exists(vpkPath))
+        {
+            return [];
+        }
+
+        var prefix = category == ModelCategory.Character
+            ? "models/player/"
+            : "models/weapons/c_models/";
+
+        return VpkDirectoryReader.ReadEntriesByExtension(vpkPath, "mdl", prefix)
+            .Where(p => !p.Contains("_animations", StringComparison.OrdinalIgnoreCase) &&
+                        !p.EndsWith("_arms.mdl", StringComparison.OrdinalIgnoreCase))
+            .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    private static string FormatModelFriendlyName(string relativePath)
+    {
+        var fileName = Path.GetFileNameWithoutExtension(relativePath);
+        if (fileName.StartsWith("c_", StringComparison.OrdinalIgnoreCase) ||
+            fileName.StartsWith("w_", StringComparison.OrdinalIgnoreCase))
+        {
+            fileName = fileName[2..];
+        }
+
+        var words = fileName.Split(['_', '-'], StringSplitOptions.RemoveEmptyEntries);
+        return words.Length == 0
+            ? relativePath
+            : string.Join(' ', words.Select(w => CultureInfo.CurrentCulture.TextInfo.ToTitleCase(w)));
+    }
+
+    private static ModelSilhouetteType InferSilhouetteFromPath(string path, ModelCategory category)
+    {
+        if (category == ModelCategory.Character)
+        {
+            return ModelSilhouetteType.Character;
+        }
+
+        var lower = path.ToLowerInvariant();
+        if (lower.Contains("rocket") || lower.Contains("flame") || lower.Contains("grenade") || lower.Contains("sticky"))
+        {
+            return ModelSilhouetteType.Launcher;
+        }
+
+        if (lower.Contains("minigun"))
+        {
+            return ModelSilhouetteType.Minigun;
+        }
+
+        if (lower.Contains("medigun"))
+        {
+            return ModelSilhouetteType.Medigun;
+        }
+
+        if (lower.Contains("sniper"))
+        {
+            return ModelSilhouetteType.Rifle;
+        }
+
+        if (lower.Contains("bat") || lower.Contains("wrench") || lower.Contains("knife") ||
+            lower.Contains("axe") || lower.Contains("shovel") || lower.Contains("sword") || lower.Contains("bottle"))
+        {
+            return ModelSilhouetteType.Melee;
+        }
+
+        if (lower.Contains("pistol") || lower.Contains("revolver") || lower.Contains("flare"))
+        {
+            return ModelSilhouetteType.Pistol;
+        }
+
+        return ModelSilhouetteType.Shotgun;
     }
 
     private static bool IsSupportedModelExtension(string ext) =>
@@ -158,4 +305,3 @@ public static class Tf2ModelCatalog
             ApproxDepth = depth
         };
 }
-

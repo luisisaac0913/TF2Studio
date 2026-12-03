@@ -4,8 +4,9 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-             mc:Ignorable="d">
-    <Grid Margin="32,24">
+             mc:Ignorable="d"
+             Background="{DynamicResource BackgroundBrush}">
+    <Grid Background="{DynamicResource BackgroundBrush}" Margin="32,24">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -43,6 +44,7 @@
             </Grid.ColumnDefinitions>
 
             <Button Grid.Column="0"
+                    AutomationProperties.Name="Arma"
                     Command="{Binding SelectWeaponCommand}"
                     Cursor="Hand"
                     Padding="0">
@@ -81,6 +83,7 @@
             </Button>
 
             <Button Grid.Column="2"
+                    AutomationProperties.Name="Personaje"
                     Command="{Binding SelectCharacterCommand}"
                     Cursor="Hand"
                     Padding="0">

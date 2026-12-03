@@ -15,15 +15,15 @@ public sealed partial class Tf2InstallationService : ITf2InstallationService
     private readonly IUserPreferencesStore _preferencesStore;
     private readonly IReadOnlyList<string> _steamRoots;
 
-    [ActivatorUtilitiesConstructor]
     public Tf2InstallationService(IUserPreferencesStore preferencesStore)
-        : this(preferencesStore, GetDefaultSteamRoots())
+        : this(preferencesStore, GetDefaultSteamRoots(), fromOverride: false)
     {
     }
 
-    public Tf2InstallationService(
+    private Tf2InstallationService(
         IUserPreferencesStore preferencesStore,
-        IEnumerable<string> steamRootsOverride)
+        IEnumerable<string> steamRootsOverride,
+        bool fromOverride)
     {
         _preferencesStore = preferencesStore;
         _steamRoots = steamRootsOverride
@@ -32,6 +32,11 @@ public sealed partial class Tf2InstallationService : ITf2InstallationService
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
     }
+
+    public static Tf2InstallationService CreateWithSteamRoots(
+        IUserPreferencesStore preferencesStore,
+        IEnumerable<string> steamRootsOverride) =>
+        new(preferencesStore, steamRootsOverride, fromOverride: true);
 
     public async Task<Tf2InstallationInfo> DetectAsync(CancellationToken cancellationToken = default)
     {
@@ -200,11 +205,31 @@ public sealed partial class Tf2InstallationService : ITf2InstallationService
         File.Exists(Path.Combine(path, "gameinfo.txt")) ||
         Directory.Exists(Path.Combine(path, "custom"));
 
-    private static IReadOnlyList<string> GetDefaultSteamRoots() =>
-    [
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Steam"),
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Steam")
-    ];
+    private static IReadOnlyList<string> GetDefaultSteamRoots()
+    {
+        var roots = new List<string>();
+        var pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+        if (!string.IsNullOrWhiteSpace(pf86))
+        {
+            roots.Add(Path.Combine(pf86, "Steam"));
+        }
+
+        var envPf86 = Environment.GetEnvironmentVariable("ProgramFiles(x86)");
+        if (!string.IsNullOrWhiteSpace(envPf86))
+        {
+            roots.Add(Path.Combine(envPf86, "Steam"));
+        }
+
+        var pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        if (!string.IsNullOrWhiteSpace(pf))
+        {
+            roots.Add(Path.Combine(pf, "Steam"));
+        }
+
+        roots.Add(@"C:\Program Files (x86)\Steam");
+        roots.Add(@"C:\Program Files\Steam");
+        return roots.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+    }
 
     [GeneratedRegex("\"path\"\\s+\"(?<path>[^\"]+)\"", RegexOptions.IgnoreCase)]
     private static partial Regex LibraryPathRegex();

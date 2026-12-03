@@ -40,6 +40,15 @@ public sealed class ThemeService : IThemeService
             ApplicationThemeManager.Apply(wpfUiTheme);
 
             SwapCustomThemeDictionary(app.Resources.MergedDictionaries, theme);
+
+            if (app.Resources["BackgroundBrush"] is System.Windows.Media.Brush bgBrush)
+            {
+                app.Resources["ApplicationBackgroundBrush"] = bgBrush;
+                if (app.MainWindow is { } mainWindow)
+                {
+                    mainWindow.SetResourceReference(System.Windows.Controls.Control.BackgroundProperty, "BackgroundBrush");
+                }
+            }
         }
 
         if (persistPreference)

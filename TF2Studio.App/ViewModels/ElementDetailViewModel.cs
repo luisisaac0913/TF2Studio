@@ -195,6 +195,17 @@ public sealed partial class ElementDetailViewModel : ObservableObject
     public string ControlTypeName => _sourceItem.Model.ControlName;
     public bool ClientSchemeModified { get; private set; }
 
+    public bool IsFriendsContainerMock =>
+        _sourceItem.Model.Id.Contains("FriendsContainer", StringComparison.OrdinalIgnoreCase);
+
+    public bool IsBackpackMock =>
+        _sourceItem.Model.Id.Contains("backpack", StringComparison.OrdinalIgnoreCase) &&
+        !_sourceItem.Model.Id.Contains("button", StringComparison.OrdinalIgnoreCase);
+
+    public bool IsStoreMock =>
+        _sourceItem.Model.Id.Contains("store", StringComparison.OrdinalIgnoreCase) &&
+        !_sourceItem.Model.Id.Contains("button", StringComparison.OrdinalIgnoreCase);
+
     public double PreviewCanvasWidth => Math.Max(24, WidthValue);
     public double PreviewCanvasHeight => Math.Max(20, HeightValue);
 
@@ -383,7 +394,7 @@ public sealed partial class ElementDetailViewModel : ObservableObject
         var importResult = await _hudScreenService.ImportMediaAssetAsync(_project, selectedFile);
         if (importResult.IsFailure)
         {
-            await _dialogService.ShowMessageAsync("Error al importar marco PNG", importResult.ErrorMessage!, isError: true);
+            await _dialogService.ShowMessageAsync("Error al importar imagen PNG", importResult.ErrorMessage!, isError: true);
             return;
         }
 
@@ -395,6 +406,23 @@ public sealed partial class ElementDetailViewModel : ObservableObject
 
         BorderImagePath = schemeRelative;
         ApplyCustomBorder();
+    }
+
+    [RelayCommand]
+    private void ClearBorderImage()
+    {
+        BorderImagePath = string.Empty;
+        PreviewItem.Model.CustomBorderImage = null;
+
+        if (_hasPendingCustomBorder || (PreviewItem.Model.BorderModifiedByUser && PreviewItem.Model.PaintBorder != false))
+        {
+            ApplyCustomBorder();
+        }
+        else
+        {
+            PreviewItem.RefreshBorderPreview();
+            UpdateBorderStatus();
+        }
     }
 
     [RelayCommand]
