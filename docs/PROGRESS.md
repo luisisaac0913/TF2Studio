@@ -383,6 +383,35 @@ Registro limpio de avance desde la especificación v2.0 ([docs/tf2studio (1).md]
 - `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **Correcta** — **0 advertencias, 0 errores**.
 - `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **151/151 pruebas superadas** (`0` fallidas, `0` omitidas).
 
+---
+
+## Rama `feat/proyecto-extras` — Menú Proyecto (Sonidos, Viewmodels transparentes, Clases y CFG) (Completada)
+
+- [x] **Modelos e interfaces (`ProjectExtrasConfig`, `StudioProject.Extras`, `IAudioPreviewService`, `IFilePickerService`, `IDialogService`):**
+  - Agregada propiedad opcional `ProjectExtrasConfig? Extras` en `.tf2studio.json` (retrocompatible con proyectos previos sin `extras`), cubriendo `HitsoundSettings`, `ViewmodelExtrasSettings`, `ClassConfigSettings` (las 9 clases `scout`..`spy`) y `GameplayExtrasSettings`.
+- [x] **Audio Source Engine (`Tf2AudioAssetService` + `WaveAudioPreviewService`):**
+  - Inspección real de cabecera `RIFF`/`WAVE` (PCM 16-bit a `44100`/`22050`/`11025` Hz mono o estéreo), rechazo explícito de archivos comprimidos (MP3 renombrado/OGG/FLAC), conversión automática en C# puro de WAV 8/24/32-bit o distinta frecuencia hacia WAV PCM 16-bit 44100 Hz en `sound/ui/hitsound.wav` y `killsound.wav` (autoactivando `HitsoundEnabled = true` / `KillsoundEnabled = true` al importar), y vista previa `▶ Escuchar` en memoria con `SoundPlayer` deteniéndose automáticamente (`Stop()`) al cerrar o cancelar `ProjectExtrasWindow`.
+- [x] **Viewmodels Transparentes en `sv_pure 1` y prioridad CFG (`TransparentViewmodelService`, `VdfBlockNode.RemoveBlock`, `HudScreenService`, `ExportHudViewModel`):**
+  - Generación de textura normal plana `#8080FF` (`tf2studio_refract.vtf`) y material `"Refract"` (`"$refracttint" "[1 1 1]"`, `"$refractamount" "0.0"`, `"$bluramount" "0"`, `"$forcerefract" "1"`, `"$ignorez" "1"`, `"$translucent" "1"`, `"$vertexalpha" "1"`, `"$alpha"` = `1.0 - opacity` en invariant culture y `"$normalmap" "vgui/replay/thumbnails/tf2studio_refract"`) en `materials/vgui/replay/thumbnails/`, e inyección/limpieza reversible de `"TF2StudioTransparentViewmodel"` en `scripts/hudlayout.res` con `"alpha" "255"` (evitando doble multiplicación) y sincronizando también `HudLayoutDocument` en memoria cuando hay pantallas vinculadas abiertas (*Munición*, *Carga Medic*).
+  - Al instalar en `tf/custom/`, `HudScreenService.InspectAutoexecConflicts` y `ExportHudViewModel` detectan si existe `tf/cfg/autoexec.cfg` u otro `tf/custom/*/cfg/autoexec.cfg` con prioridad, ofreciendo agregar limpiamente `exec tf2studio_autoexec` delimitado con respaldo `.bak` o mostrando advertencia en estado/resumen.
+- [x] **Generador CFG no destructivo (`Tf2CfgGeneratorService`):**
+  - Generación de `cfg/tf2studio_base.cfg` (sensibilidad global, `zoom_sensitivity_ratio`, `m_rawinput`, `viewmodel_fov` 54–180, `tf_use_min_viewmodels`, `r_drawviewmodel`, `fov_desired`, `cl_hud_minmode`, `tf_dingaling*`, `hud_combattext*`, `hud_fastswitch`, `cl_autoreload` y `mat_motion_blur_*`/`mat_disable_bloom`), `cfg/tf2studio_autoexec.cfg`, y bloques delimitados (`// >>> TF2Studio Start` .. `// <<< TF2Studio End`) en `cfg/autoexec.cfg` y los 9 archivos `<clase>.cfg` (`exec tf2studio_base` al inicio para evitar sensibilidad pegada entre clases, preservando binds/configs previos del usuario).
+- [x] **UI MVVM y Empaquetado (`HudWorkspaceView.xaml`, `ProjectExtrasWindow.xaml`, `HudScreenService`):**
+  - Menú **Proyecto** a la derecha de **Herramientas**, ventana modal de 4 pestañas (`ProjectExtrasViewModel` + `ProjectExtrasWindow`, con `ComboBox` usando el estilo de `WPF-UI`, slider `54–150` + caja numérica `54–180` para `viewmodel_fov` global y por clase, y `<TextBlock Text="..." />` dentro de los `CheckBox` para mostrar literales con guiones bajos `_`), advertencia WAV en `ValidateHudForExportAsync`, y copia completa de `cfg/` y `sound/` junto con `resource/`, `scripts/` y `materials/` en `ExportHudAsync` e `InstallToCustomAsync`.
+
+### Archivos agregados/actualizados
+
+- **Core & Application:** `TF2Studio.Core/Entities/ProjectExtrasConfig.cs`, `StudioProject.cs`; `TF2Studio.Application/Interfaces/IAudioPreviewService.cs`, `IFilePickerService.cs`, `IDialogService.cs`
+- **HUD:** `TF2Studio.HUD/Services/Tf2AudioAssetService.cs`, `TransparentViewmodelService.cs`, `Tf2CfgGeneratorService.cs`, `HudScreenService.cs`; `TF2Studio.HUD/Vdf/VdfNode.cs`
+- **App:** `TF2Studio.App/Services/WaveAudioPreviewService.cs`, `WpfFilePickerService.cs`, `WpfDialogService.cs`; `TF2Studio.App/ViewModels/ProjectExtrasViewModel.cs`, `HudWorkspaceViewModel.cs`, `MainViewModel.cs`; `TF2Studio.App/Views/ProjectExtrasWindow.xaml(.cs)`, `HudWorkspaceView.xaml`; `TF2Studio.App/App.xaml.cs`
+- **Tests & Docs:** `TF2Studio.Tests/Phase18ProjectExtrasTests.cs`; `docs/PROGRESS.md`
+
+### Verificación
+
+- `TF2Studio.App\Views\HudWorkspaceView.xaml` y `ProjectExtrasWindow.xaml`: UTF-8 con BOM verificado (`BOM=True`).
+- `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **Correcta** — **0 advertencias, 0 errores**.
+- `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **155/155 pruebas superadas** (`0` fallidas, `0` omitidas).
+
 
 
 

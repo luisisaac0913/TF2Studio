@@ -108,6 +108,27 @@ public sealed class WpfDialogService : IDialogService
         return Task.FromResult(result == true);
     }
 
+    public Task<bool> ShowProjectExtrasDialogAsync(object projectExtrasViewModel)
+    {
+        var audioPreview = _serviceProvider.GetService<IAudioPreviewService>();
+        var window = new ProjectExtrasWindow
+        {
+            DataContext = projectExtrasViewModel,
+            Owner = System.Windows.Application.Current?.MainWindow
+        };
+
+        window.Closing += (_, _) => audioPreview?.Stop();
+        try
+        {
+            var result = window.ShowDialog();
+            return Task.FromResult(result == true);
+        }
+        finally
+        {
+            audioPreview?.Stop();
+        }
+    }
+
     public Task<bool> ConfirmActionAsync(string title, string message)
     {
         var owner = System.Windows.Application.Current?.MainWindow;

@@ -1,0 +1,619 @@
+﻿<ui:FluentWindow x:Class="TF2Studio.App.Views.ProjectExtrasWindow"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+                 xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 mc:Ignorable="d"
+                 Title="{Binding WindowTitle}"
+                 Width="960"
+                 Height="680"
+                 MinWidth="840"
+                 MinHeight="560"
+                 ResizeMode="CanResize"
+                 ShowInTaskbar="False"
+                 WindowStartupLocation="CenterOwner"
+                 ExtendsContentIntoTitleBar="True"
+                 WindowBackdropType="None"
+                 Background="{DynamicResource BackgroundBrush}"
+                 Foreground="{DynamicResource TextPrimaryBrush}"
+                 FontFamily="{StaticResource PrimaryFontFamily}">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0"
+                Background="{DynamicResource SurfaceBrush}"
+                BorderBrush="{DynamicResource BorderBrush}"
+                BorderThickness="0,0,0,1">
+            <ui:TitleBar Title="{Binding WindowTitle}"
+                         Height="38"
+                         ShowMaximize="True"
+                         ShowMinimize="False" />
+        </Border>
+
+        <TabControl Grid.Row="1"
+                    SelectedIndex="{Binding SelectedTabIndex, Mode=TwoWay}"
+                    Margin="18,14,18,10"
+                    Background="Transparent"
+                    BorderThickness="0">
+            <!-- PESTAÑA 1: SONIDOS -->
+            <TabItem Header="Sonidos">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="4,12,8,4">
+                    <StackPanel>
+                        <!-- Tarjeta Hitsound -->
+                        <Border Background="{DynamicResource SurfaceBrush}"
+                                BorderBrush="{DynamicResource BorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="16"
+                                Margin="0,0,0,12">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,10">
+                                    <CheckBox DockPanel.Dock="Right"
+                                              Content="Activado"
+                                              IsChecked="{Binding HitsoundEnabled}"
+                                              Foreground="{DynamicResource TextPrimaryBrush}"
+                                              VerticalAlignment="Center" />
+                                    <TextBlock Text="Hitsound (al dañar enemigos)"
+                                               FontSize="15"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                                </DockPanel>
+
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="6" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="6" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ui:TextBox Grid.Column="0"
+                                                Text="{Binding HitsoundDisplayName, Mode=OneWay}"
+                                                IsReadOnly="True"
+                                                PlaceholderText="Predeterminado" />
+                                    <ui:Button Grid.Column="2"
+                                               Style="{StaticResource SecondaryActionButtonStyle}"
+                                               Content="Elegir .wav..."
+                                               Command="{Binding BrowseHitsoundCommand}"
+                                               Padding="12,7" />
+                                    <ui:Button Grid.Column="4"
+                                               Style="{StaticResource SecondaryActionButtonStyle}"
+                                               Content="▶ Escuchar"
+                                               Command="{Binding PlayHitsoundPreviewCommand}"
+                                               ToolTip="Previsualizar con volumen y tono configurados"
+                                               Padding="12,7" />
+                                    <ui:Button Grid.Column="6"
+                                               Style="{StaticResource SecondaryActionButtonStyle}"
+                                               Content="Quitar"
+                                               Command="{Binding ClearHitsoundCommand}"
+                                               Padding="10,7" />
+                                </Grid>
+
+                                <TextBlock Text="{Binding HitsoundFormatStatus}"
+                                           Style="{StaticResource MutedTextStyle}"
+                                           Margin="0,0,0,12" />
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="1.2*" />
+                                        <ColumnDefinition Width="16" />
+                                        <ColumnDefinition Width="0.9*" />
+                                        <ColumnDefinition Width="12" />
+                                        <ColumnDefinition Width="0.9*" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <StackPanel Grid.Column="0">
+                                        <DockPanel Margin="0,0,0,4">
+                                            <TextBlock DockPanel.Dock="Right"
+                                                       Text="{Binding HitsoundVolume, StringFormat={}{0:0.00}}"
+                                                       Style="{StaticResource SecondaryTextStyle}" />
+                                            <TextBlock Text="Volumen" Style="{StaticResource SecondaryTextStyle}" />
+                                        </DockPanel>
+                                        <Slider Minimum="0" Maximum="1" TickFrequency="0.05" IsSnapToTickEnabled="False"
+                                                Value="{Binding HitsoundVolume}" />
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Column="2">
+                                        <DockPanel Margin="0,0,0,4">
+                                            <TextBlock DockPanel.Dock="Right"
+                                                       Text="{Binding HitsoundPitchMin}"
+                                                       Style="{StaticResource SecondaryTextStyle}" />
+                                            <TextBlock Text="Tono daño mín." Style="{StaticResource SecondaryTextStyle}" />
+                                        </DockPanel>
+                                        <Slider Minimum="20" Maximum="255" Value="{Binding HitsoundPitchMin}" />
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Column="4">
+                                        <DockPanel Margin="0,0,0,4">
+                                            <TextBlock DockPanel.Dock="Right"
+                                                       Text="{Binding HitsoundPitchMax}"
+                                                       Style="{StaticResource SecondaryTextStyle}" />
+                                            <TextBlock Text="Tono daño máx." Style="{StaticResource SecondaryTextStyle}" />
+                                        </DockPanel>
+                                        <Slider Minimum="20" Maximum="255" Value="{Binding HitsoundPitchMax}" />
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Tarjeta Killsound -->
+                        <Border Background="{DynamicResource SurfaceBrush}"
+                                BorderBrush="{DynamicResource BorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="16">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,10">
+                                    <CheckBox DockPanel.Dock="Right"
+                                              Content="Activado"
+                                              IsChecked="{Binding KillsoundEnabled}"
+                                              Foreground="{DynamicResource TextPrimaryBrush}"
+                                              VerticalAlignment="Center" />
+                                    <TextBlock Text="Killsound (al eliminar enemigos)"
+                                               FontSize="15"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                                </DockPanel>
+
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="6" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="6" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ui:TextBox Grid.Column="0"
+                                                Text="{Binding KillsoundDisplayName, Mode=OneWay}"
+                                                IsReadOnly="True"
+                                                PlaceholderText="Predeterminado" />
+                                    <ui:Button Grid.Column="2"
+                                               Style="{StaticResource SecondaryActionButtonStyle}"
+                                               Content="Elegir .wav..."
+                                               Command="{Binding BrowseKillsoundCommand}"
+                                               Padding="12,7" />
+                                    <ui:Button Grid.Column="4"
+                                               Style="{StaticResource SecondaryActionButtonStyle}"
+                                               Content="▶ Escuchar"
+                                               Command="{Binding PlayKillsoundPreviewCommand}"
+                                               ToolTip="Previsualizar con volumen y tono configurados"
+                                               Padding="12,7" />
+                                    <ui:Button Grid.Column="6"
+                                               Style="{StaticResource SecondaryActionButtonStyle}"
+                                               Content="Quitar"
+                                               Command="{Binding ClearKillsoundCommand}"
+                                               Padding="10,7" />
+                                </Grid>
+
+                                <TextBlock Text="{Binding KillsoundFormatStatus}"
+                                           Style="{StaticResource MutedTextStyle}"
+                                           Margin="0,0,0,12" />
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="1.2*" />
+                                        <ColumnDefinition Width="16" />
+                                        <ColumnDefinition Width="0.9*" />
+                                        <ColumnDefinition Width="12" />
+                                        <ColumnDefinition Width="0.9*" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <StackPanel Grid.Column="0">
+                                        <DockPanel Margin="0,0,0,4">
+                                            <TextBlock DockPanel.Dock="Right"
+                                                       Text="{Binding KillsoundVolume, StringFormat={}{0:0.00}}"
+                                                       Style="{StaticResource SecondaryTextStyle}" />
+                                            <TextBlock Text="Volumen" Style="{StaticResource SecondaryTextStyle}" />
+                                        </DockPanel>
+                                        <Slider Minimum="0" Maximum="1" Value="{Binding KillsoundVolume}" />
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Column="2">
+                                        <DockPanel Margin="0,0,0,4">
+                                            <TextBlock DockPanel.Dock="Right"
+                                                       Text="{Binding KillsoundPitchMin}"
+                                                       Style="{StaticResource SecondaryTextStyle}" />
+                                            <TextBlock Text="Tono mín." Style="{StaticResource SecondaryTextStyle}" />
+                                        </DockPanel>
+                                        <Slider Minimum="20" Maximum="255" Value="{Binding KillsoundPitchMin}" />
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Column="4">
+                                        <DockPanel Margin="0,0,0,4">
+                                            <TextBlock DockPanel.Dock="Right"
+                                                       Text="{Binding KillsoundPitchMax}"
+                                                       Style="{StaticResource SecondaryTextStyle}" />
+                                            <TextBlock Text="Tono máx." Style="{StaticResource SecondaryTextStyle}" />
+                                        </DockPanel>
+                                        <Slider Minimum="20" Maximum="255" Value="{Binding KillsoundPitchMax}" />
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- PESTAÑA 2: VIEWMODELS Y VISUAL -->
+            <TabItem Header="Viewmodels y Visual">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="4,12,8,4">
+                    <StackPanel>
+                        <Border Background="{DynamicResource SurfaceBrush}"
+                                BorderBrush="{DynamicResource BorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="16"
+                                Margin="0,0,0,12">
+                            <StackPanel>
+                                <CheckBox Content="Activar viewmodels transparentes"
+                                          IsChecked="{Binding TransparentViewmodelsEnabled}"
+                                          FontSize="14.5"
+                                          FontWeight="SemiBold"
+                                          Foreground="{DynamicResource TextPrimaryBrush}"
+                                          Margin="0,0,0,12" />
+
+                                <DockPanel Margin="0,0,0,4">
+                                    <TextBlock DockPanel.Dock="Right"
+                                               Text="{Binding TransparentViewmodelOpacity, StringFormat={}{0:0.00}}"
+                                               Style="{StaticResource SecondaryTextStyle}" />
+                                    <TextBlock Text="Opacidad del arma"
+                                               Style="{StaticResource SecondaryTextStyle}" />
+                                </DockPanel>
+                                <Slider Minimum="0.30"
+                                        Maximum="0.90"
+                                        IsEnabled="{Binding TransparentViewmodelsEnabled}"
+                                        Value="{Binding TransparentViewmodelOpacity}" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Background="{DynamicResource SurfaceBrush}"
+                                BorderBrush="{DynamicResource BorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="16"
+                                Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock Text="Cámara y armas"
+                                           FontSize="15"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextPrimaryBrush}"
+                                           Margin="0,0,0,10" />
+
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="18" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <StackPanel Grid.Column="0">
+                                        <DockPanel Margin="0,0,0,4">
+                                            <TextBlock Text="FOV del arma"
+                                                       Style="{StaticResource SecondaryTextStyle}"
+                                                       VerticalAlignment="Center" />
+                                        </DockPanel>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="10" />
+                                                <ColumnDefinition Width="68" />
+                                            </Grid.ColumnDefinitions>
+                                            <Slider Grid.Column="0"
+                                                    Minimum="54"
+                                                    Maximum="150"
+                                                    VerticalAlignment="Center"
+                                                    Value="{Binding ViewmodelFovSliderValue}" />
+                                            <ui:TextBox Grid.Column="2"
+                                                        Text="{Binding ViewmodelFov, UpdateSourceTrigger=PropertyChanged}"
+                                                        ToolTip="Valor personalizado (54 - 180)" />
+                                        </Grid>
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Column="2">
+                                        <DockPanel Margin="0,0,0,4">
+                                            <TextBlock DockPanel.Dock="Right"
+                                                       Text="{Binding DesiredFov}"
+                                                       Style="{StaticResource SecondaryTextStyle}" />
+                                            <TextBlock Text="Campo de visión (FOV)" Style="{StaticResource SecondaryTextStyle}" />
+                                        </DockPanel>
+                                        <Slider Minimum="75" Maximum="90" Value="{Binding DesiredFov}" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <WrapPanel Orientation="Horizontal">
+                                    <CheckBox Content="Viewmodels minimalistas"
+                                              IsChecked="{Binding UseMinimalViewmodels}"
+                                              Foreground="{DynamicResource TextPrimaryBrush}"
+                                              Margin="0,0,18,8" />
+                                    <CheckBox Content="Mostrar arma en pantalla"
+                                              IsChecked="{Binding DrawViewmodel}"
+                                              Foreground="{DynamicResource TextPrimaryBrush}"
+                                              Margin="0,0,18,8" />
+                                    <CheckBox Content="HUD compacto"
+                                              IsChecked="{Binding HudMinmode}"
+                                              Foreground="{DynamicResource TextPrimaryBrush}"
+                                              Margin="0,0,0,8" />
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Background="{DynamicResource SurfaceBrush}"
+                                BorderBrush="{DynamicResource BorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="16">
+                            <StackPanel>
+                                <TextBlock Text="Combate y controles rápidos"
+                                           FontSize="15"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextPrimaryBrush}"
+                                           Margin="0,0,0,10" />
+                                <WrapPanel Orientation="Horizontal">
+                                    <CheckBox Content="Números de daño"
+                                              IsChecked="{Binding DamageNumbersEnabled}"
+                                              Foreground="{DynamicResource TextPrimaryBrush}"
+                                              Margin="0,0,18,8" />
+                                    <CheckBox Content="Agrupar daño acumulado"
+                                              IsChecked="{Binding DamageBatching}"
+                                              Foreground="{DynamicResource TextPrimaryBrush}"
+                                              Margin="0,0,18,8" />
+                                    <CheckBox Content="Cambio rápido de arma"
+                                              IsChecked="{Binding FastWeaponSwitch}"
+                                              Foreground="{DynamicResource TextPrimaryBrush}"
+                                              Margin="0,0,18,8" />
+                                    <CheckBox Content="Recarga automática"
+                                              IsChecked="{Binding AutoReload}"
+                                              Foreground="{DynamicResource TextPrimaryBrush}"
+                                              Margin="0,0,0,8" />
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- PESTAÑA 3: SENSIBILIDAD Y CLASES -->
+            <TabItem Header="Sensibilidad y Clases">
+                <Grid Margin="0,10,0,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="10" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Border Grid.Row="0"
+                            Background="{DynamicResource SurfaceBrush}"
+                            BorderBrush="{DynamicResource BorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="14">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="16" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="16" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0">
+                                <DockPanel Margin="0,0,0,4">
+                                    <TextBlock DockPanel.Dock="Right"
+                                               Text="{Binding GlobalSensitivity, StringFormat={}{0:0.00}}"
+                                               Style="{StaticResource SecondaryTextStyle}" />
+                                    <TextBlock Text="Sensibilidad global" Style="{StaticResource SecondaryTextStyle}" />
+                                </DockPanel>
+                                <Slider Minimum="0.1" Maximum="20" TickFrequency="0.1" Value="{Binding GlobalSensitivity}" />
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="2">
+                                <DockPanel Margin="0,0,0,4">
+                                    <TextBlock DockPanel.Dock="Right"
+                                               Text="{Binding ZoomSensitivityRatio, StringFormat={}{0:0.00}}"
+                                               Style="{StaticResource SecondaryTextStyle}" />
+                                    <TextBlock Text="Sensibilidad con mira (Sniper)" Style="{StaticResource SecondaryTextStyle}" />
+                                </DockPanel>
+                                <Slider Minimum="0.1" Maximum="5.0" TickFrequency="0.05" Value="{Binding ZoomSensitivityRatio}" />
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="4" VerticalAlignment="Center">
+                                <CheckBox Content="Entrada directa del ratón"
+                                          IsChecked="{Binding RawInput}"
+                                          Foreground="{DynamicResource TextPrimaryBrush}"
+                                          Margin="0,0,0,4" />
+                                <TextBlock Text="Cada clase parte de la configuración global."
+                                           Style="{StaticResource MutedTextStyle}" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{Binding ClassItems}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="{DynamicResource SurfaceBrush}"
+                                            BorderBrush="{DynamicResource BorderBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="8"
+                                            Padding="12"
+                                            Margin="0,0,0,8">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="105" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+
+                                            <TextBlock Grid.Column="0"
+                                                       Text="{Binding DisplayName}"
+                                                       FontSize="14.5"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                                       VerticalAlignment="Center" />
+
+                                            <WrapPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                <StackPanel Orientation="Horizontal" Margin="0,0,14,4" VerticalAlignment="Center">
+                                                    <CheckBox Content="Sensibilidad:"
+                                                              IsChecked="{Binding OverrideSensitivity}"
+                                                              Foreground="{DynamicResource TextPrimaryBrush}"
+                                                              VerticalAlignment="Center"
+                                                              Margin="0,0,4,0" />
+                                                    <ui:TextBox Width="64"
+                                                                IsEnabled="{Binding OverrideSensitivity}"
+                                                                Text="{Binding Sensitivity, UpdateSourceTrigger=PropertyChanged}" />
+                                                </StackPanel>
+
+                                                <StackPanel Orientation="Horizontal" Margin="0,0,14,4" VerticalAlignment="Center">
+                                                    <CheckBox Content="FOV del arma:"
+                                                              IsChecked="{Binding OverrideViewmodelFov}"
+                                                              Foreground="{DynamicResource TextPrimaryBrush}"
+                                                              VerticalAlignment="Center"
+                                                              Margin="0,0,4,0" />
+                                                    <Slider Minimum="54"
+                                                            Maximum="150"
+                                                            Width="76"
+                                                            VerticalAlignment="Center"
+                                                            Margin="0,0,6,0"
+                                                            IsEnabled="{Binding OverrideViewmodelFov}"
+                                                            Value="{Binding ViewmodelFovSliderValue}" />
+                                                    <ui:TextBox Width="58"
+                                                                IsEnabled="{Binding OverrideViewmodelFov}"
+                                                                Text="{Binding ViewmodelFov, UpdateSourceTrigger=PropertyChanged}"
+                                                                ToolTip="Valor personalizado (54 - 180)" />
+                                                </StackPanel>
+
+                                                <StackPanel Orientation="Horizontal" Margin="0,0,14,4" VerticalAlignment="Center">
+                                                    <CheckBox Content="Mostrar arma:"
+                                                              IsChecked="{Binding OverrideDrawViewmodel}"
+                                                              Foreground="{DynamicResource TextPrimaryBrush}"
+                                                              VerticalAlignment="Center"
+                                                              Margin="0,0,4,0" />
+                                                    <CheckBox Content="Visible"
+                                                              IsEnabled="{Binding OverrideDrawViewmodel}"
+                                                              IsChecked="{Binding DrawViewmodel}"
+                                                              Foreground="{DynamicResource TextPrimaryBrush}"
+                                                              VerticalAlignment="Center" />
+                                                </StackPanel>
+
+                                                <StackPanel Orientation="Horizontal"
+                                                            Margin="0,0,14,4"
+                                                            VerticalAlignment="Center"
+                                                            Visibility="{Binding IsSniper, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                    <CheckBox Content="Mira:"
+                                                              IsChecked="{Binding OverrideZoomSensitivityRatio}"
+                                                              Foreground="{DynamicResource TextPrimaryBrush}"
+                                                              VerticalAlignment="Center"
+                                                              Margin="0,0,4,0" />
+                                                    <ui:TextBox Width="62"
+                                                                IsEnabled="{Binding OverrideZoomSensitivityRatio}"
+                                                                Text="{Binding ZoomSensitivityRatio, UpdateSourceTrigger=PropertyChanged}" />
+                                                </StackPanel>
+
+                                                <StackPanel Orientation="Horizontal"
+                                                            Margin="0,0,14,4"
+                                                            VerticalAlignment="Center"
+                                                            Visibility="{Binding IsMedic, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                    <CheckBox Content="Curación automática:"
+                                                              IsChecked="{Binding OverrideAutoHeal}"
+                                                              Foreground="{DynamicResource TextPrimaryBrush}"
+                                                              VerticalAlignment="Center"
+                                                              Margin="0,0,4,0" />
+                                                    <CheckBox Content="Activa"
+                                                              IsEnabled="{Binding OverrideAutoHeal}"
+                                                              IsChecked="{Binding AutoHeal}"
+                                                              Foreground="{DynamicResource TextPrimaryBrush}"
+                                                              VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </WrapPanel>
+
+                                            <ui:Button Grid.Column="2"
+                                                       Style="{StaticResource SecondaryActionButtonStyle}"
+                                                       Content="Restablecer al global"
+                                                       Command="{Binding ResetToGlobalCommand}"
+                                                       VerticalAlignment="Center"
+                                                       Padding="10,6" />
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </Grid>
+            </TabItem>
+
+            <!-- PESTAÑA 4: RESUMEN CFG -->
+            <TabItem Header="Resumen CFG">
+                <Grid Margin="0,10,0,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="10" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <DockPanel Grid.Row="0">
+                        <ComboBox DockPanel.Dock="Right"
+                                  Width="250"
+                                  ItemsSource="{Binding CfgFileNames}"
+                                  SelectedItem="{Binding SelectedCfgFileName, Mode=TwoWay}" />
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Vista previa de archivos .cfg generados (no destructivo)"
+                                       FontSize="14.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimaryBrush}" />
+                            <TextBlock Text="Cualquier contenido previo en autoexec.cfg o &lt;clase&gt;.cfg se conserva fuera de // &gt;&gt;&gt; TF2Studio Start ... End."
+                                       Style="{StaticResource MutedTextStyle}" />
+                        </StackPanel>
+                    </DockPanel>
+
+                    <TextBox Grid.Row="2"
+                             IsReadOnly="True"
+                             AcceptsReturn="True"
+                             VerticalScrollBarVisibility="Auto"
+                             HorizontalScrollBarVisibility="Auto"
+                             FontFamily="Consolas"
+                             FontSize="12.5"
+                             Padding="12"
+                             Background="{DynamicResource SurfaceBrush}"
+                             Foreground="{DynamicResource TextPrimaryBrush}"
+                             BorderBrush="{DynamicResource BorderBrush}"
+                             Text="{Binding SelectedCfgPreviewContent, Mode=OneWay}" />
+                </Grid>
+            </TabItem>
+        </TabControl>
+
+        <!-- Barra inferior de guardado -->
+        <Border Grid.Row="2"
+                Background="{DynamicResource SurfaceBrush}"
+                BorderBrush="{DynamicResource BorderBrush}"
+                BorderThickness="0,1,0,0"
+                Padding="18,12">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
+                               Content="Cancelar"
+                               Command="{Binding CancelCommand}"
+                               Padding="16,8"
+                               Margin="0,0,8,0" />
+                    <ui:Button Style="{StaticResource PrimaryActionButtonStyle}"
+                               Content="Aplicar y Guardar"
+                               Command="{Binding ApplyAndSaveCommand}"
+                               Padding="20,8" />
+                </StackPanel>
+                <TextBlock Text="{Binding StatusMessage}"
+                           Style="{StaticResource MutedTextStyle}"
+                           VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis" />
+            </DockPanel>
+        </Border>
+    </Grid>
+</ui:FluentWindow>
+

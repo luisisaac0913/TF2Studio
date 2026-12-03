@@ -151,6 +151,13 @@ public sealed class VdfBlockNode : VdfNode
             string.Equals(prop.Key, key, StringComparison.OrdinalIgnoreCase));
     }
 
+    public void RemoveBlock(string key)
+    {
+        Children.RemoveAll(c =>
+            c is VdfBlockNode block &&
+            string.Equals(block.Key, key, StringComparison.OrdinalIgnoreCase));
+    }
+
     public void DeduplicateUnconditionalProperty(string key)
     {
         var primary = FindProperty(key);

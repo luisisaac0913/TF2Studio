@@ -40,12 +40,18 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
     private readonly INavigationService _navigationService;
     private readonly ITf2InstallationService _tf2InstallationService;
     private readonly LoadProjectUseCase _loadProjectUseCase;
+    private readonly IProjectRepository _projectRepository;
+    private readonly Tf2AudioAssetService _audioAssetService;
+    private readonly TransparentViewmodelService _transparentViewmodelService;
+    private readonly Tf2CfgGeneratorService _cfgGeneratorService;
+    private readonly IAudioPreviewService _audioPreviewService;
     private readonly ILogger<HudWorkspaceViewModel> _logger;
 
     private readonly HudCanvasViewportState _viewportState = new();
     private HudScreenDocument? _activeScreenDocument;
     private VdfDocument? _clientSchemeDocument;
     private bool _isSyncingInspector;
+    private bool _isSyncingExtrasState;
     private HudElementSnapshot? _inspectorBaseline;
     private int _addedElementCounter = 1;
 
@@ -66,6 +72,9 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _showHiddenElements;
+
+    [ObservableProperty]
+    private bool _transparentViewmodelsEnabled;
 
     [ObservableProperty]
     private HudCanvasItemViewModel? _selectedItem;
@@ -129,6 +138,11 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
         INavigationService navigationService,
         ITf2InstallationService tf2InstallationService,
         LoadProjectUseCase loadProjectUseCase,
+        IProjectRepository projectRepository,
+        Tf2AudioAssetService audioAssetService,
+        TransparentViewmodelService transparentViewmodelService,
+        Tf2CfgGeneratorService cfgGeneratorService,
+        IAudioPreviewService audioPreviewService,
         Tf2FontRegistryService fontRegistry,
         Tf2TextureCacheService textureCache,
         Tf2LocalizationService localizationService,
@@ -149,7 +163,16 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
         _navigationService = navigationService;
         _tf2InstallationService = tf2InstallationService;
         _loadProjectUseCase = loadProjectUseCase;
+        _projectRepository = projectRepository;
+        _audioAssetService = audioAssetService;
+        _transparentViewmodelService = transparentViewmodelService;
+        _cfgGeneratorService = cfgGeneratorService;
+        _audioPreviewService = audioPreviewService;
         _logger = logger;
+
+        _isSyncingExtrasState = true;
+        _transparentViewmodelsEnabled = project.Extras?.Visual.TransparentViewmodelsEnabled ?? false;
+        _isSyncingExtrasState = false;
 
         _undoRedoService.StateChanged += (_, _) =>
         {
@@ -178,6 +201,16 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
     partial void OnShowHiddenElementsChanged(bool value)
     {
         RefreshAllCanvasVisibilities();
+    }
+
+    partial void OnTransparentViewmodelsEnabledChanged(bool value)
+    {
+        if (_isSyncingExtrasState)
+        {
+            return;
+        }
+
+        _ = ToggleTransparentViewmodelsAsync(value);
     }
 
     partial void OnSelectedItemChanged(HudCanvasItemViewModel? oldValue, HudCanvasItemViewModel? newValue)
@@ -796,6 +829,79 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
         _dialogService.ShowMessageAsync(
             "Chat IA (Próximamente)",
             "El asistente de Chat IA para editar el HUD estará disponible en una fase futura.");
+
+    [RelayCommand]
+    private Task OpenProjectExtrasAsync() => OpenProjectExtrasCoreAsync(initialTabIndex: 0);
+
+    [RelayCommand]
+    private Task OpenProjectCfgPreviewAsync() => OpenProjectExtrasCoreAsync(initialTabIndex: 3);
+
+    private async Task OpenProjectExtrasCoreAsync(int initialTabIndex)
+    {
+        var extrasVm = new ProjectExtrasViewModel(
+            Project,
+            _projectRepository,
+            _audioAssetService,
+            _transparentViewmodelService,
+            _cfgGeneratorService,
+            _audioPreviewService,
+            _filePickerService,
+            _dialogService,
+            _activeScreenDocument?.HudLayoutDocument,
+            initialTabIndex);
+
+        var applied = await _dialogService.ShowProjectExtrasDialogAsync(extrasVm);
+        if (applied)
+        {
+            _isSyncingExtrasState = true;
+            TransparentViewmodelsEnabled = Project.Extras?.Visual.TransparentViewmodelsEnabled ?? false;
+            _isSyncingExtrasState = false;
+            StatusMessage = "Configuración de Proyecto guardada (sound/, materials/, scripts/hudlayout.res y cfg/).";
+        }
+    }
+
+    private async Task ToggleTransparentViewmodelsAsync(bool enabled)
+    {
+        try
+        {
+            Project.Extras ??= new ProjectExtrasConfig();
+            Project.Extras.Visual.TransparentViewmodelsEnabled = enabled;
+            Project.UpdatedAtUtc = DateTimeOffset.UtcNow;
+
+            var saveResult = await _projectRepository.SaveAsync(Project);
+            if (saveResult.IsFailure)
+            {
+                await _dialogService.ShowMessageAsync("Error al guardar proyecto", saveResult.ErrorMessage!, isError: true);
+                return;
+            }
+
+            var vmResult = await _transparentViewmodelService.ApplyAsync(
+                Project,
+                Project.Extras.Visual,
+                _activeScreenDocument?.HudLayoutDocument);
+            if (vmResult.IsFailure)
+            {
+                await _dialogService.ShowMessageAsync("Error en Viewmodels transparentes", vmResult.ErrorMessage!, isError: true);
+                return;
+            }
+
+            var cfgResult = await _cfgGeneratorService.GenerateAllAsync(Project, Project.Extras);
+            if (cfgResult.IsFailure)
+            {
+                await _dialogService.ShowMessageAsync("Error al actualizar CFG", cfgResult.ErrorMessage!, isError: true);
+                return;
+            }
+
+            StatusMessage = enabled
+                ? "Viewmodels transparentes activados (hudlayout.res, material Refract y cfg/)."
+                : "Viewmodels transparentes desactivados.";
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error al alternar viewmodels transparentes.");
+            await _dialogService.ShowMessageAsync("Error en Viewmodels", ex.Message, isError: true);
+        }
+    }
 
     private async Task InitializeEditorAsync()
     {

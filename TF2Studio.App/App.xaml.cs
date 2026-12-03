@@ -90,6 +90,10 @@ public partial class App : System.Windows.Application
         services.AddSingleton<Tf2LocalizationService>();
         services.AddSingleton<Tf2FontRegistryService>();
         services.AddSingleton<Tf2TextureCacheService>();
+        services.AddSingleton<Tf2AudioAssetService>();
+        services.AddSingleton<TransparentViewmodelService>();
+        services.AddSingleton<Tf2CfgGeneratorService>();
+        services.AddSingleton<IAudioPreviewService, WaveAudioPreviewService>();
         services.AddSingleton<IHudScreenService, HudScreenService>();
         services.AddSingleton<IModelWorkspaceService, ModelWorkspaceService>();
 

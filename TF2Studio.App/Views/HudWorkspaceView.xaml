@@ -100,6 +100,16 @@
                 <MenuItem Header="Herramientas">
                     <MenuItem Header="Chat IA (Próximamente)" Command="{Binding OpenAiChatCommand}" />
                 </MenuItem>
+                <MenuItem Header="Proyecto">
+                    <MenuItem Header="Configuración de Proyecto (Sonidos, Viewmodels, Clases)..."
+                              Command="{Binding OpenProjectExtrasCommand}" />
+                    <MenuItem Header="Activar/Desactivar Viewmodels transparentes"
+                              IsCheckable="True"
+                              IsChecked="{Binding TransparentViewmodelsEnabled, Mode=TwoWay}" />
+                    <Separator />
+                    <MenuItem Header="Generar / Vista previa de autoexec.cfg"
+                              Command="{Binding OpenProjectCfgPreviewCommand}" />
+                </MenuItem>
             </Menu>
         </Border>
 

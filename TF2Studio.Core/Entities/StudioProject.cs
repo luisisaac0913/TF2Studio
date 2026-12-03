@@ -17,6 +17,7 @@ public sealed class StudioProject
     public string ProjectFilePath { get; set; } = string.Empty;
     public bool CopiedFromDefaultTemplate { get; set; }
     public ModelCategory? SelectedModelCategory { get; set; }
+    public ProjectExtrasConfig? Extras { get; set; }
     public DateTimeOffset CreatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset UpdatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
 }
