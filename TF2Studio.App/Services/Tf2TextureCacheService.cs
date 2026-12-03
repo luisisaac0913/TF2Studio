@@ -116,6 +116,145 @@ public sealed class Tf2TextureCacheService
             LoadAndTintTextureCore(projectRootDirectory, rawImageValue.Trim(), explicitTint));
     }
 
+    public BitmapSource? ResolveNineSliceBorder(
+        string projectRootDirectory,
+        string? rawImageValue,
+        int targetWidth,
+        int targetHeight,
+        int srcCornerWidth,
+        int srcCornerHeight,
+        int drawCornerWidth,
+        int drawCornerHeight,
+        HudColor? explicitTint = null)
+    {
+        if (string.IsNullOrWhiteSpace(rawImageValue))
+        {
+            return null;
+        }
+
+        var safeW = Math.Clamp(targetWidth, 4, 2048);
+        var safeH = Math.Clamp(targetHeight, 4, 2048);
+        var tintKey = explicitTint is { } t ? $"{t.R},{t.G},{t.B},{t.A}" : "none";
+        var cacheKey =
+            $"9slice|{projectRootDirectory}|{rawImageValue.Trim()}|{_configuredTfDirectory ?? ""}|{tintKey}|{safeW}x{safeH}|{srcCornerWidth}x{srcCornerHeight}|{drawCornerWidth}x{drawCornerHeight}";
+
+        return _bitmapCache.GetOrAdd(cacheKey, _ =>
+        {
+            var baseBitmap = ResolveTexture(projectRootDirectory, rawImageValue, explicitTint);
+            if (baseBitmap is null)
+            {
+                return null;
+            }
+
+            return RenderNineSliceBorder(
+                baseBitmap,
+                safeW,
+                safeH,
+                srcCornerWidth,
+                srcCornerHeight,
+                drawCornerWidth,
+                drawCornerHeight);
+        });
+    }
+
+    public static BitmapSource RenderNineSliceBorder(
+        BitmapSource source,
+        int targetW,
+        int targetH,
+        int srcCornerW,
+        int srcCornerH,
+        int drawCornerW,
+        int drawCornerH)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+
+        var safeTargetW = Math.Clamp(targetW, 2, 2048);
+        var safeTargetH = Math.Clamp(targetH, 2, 2048);
+        var srcW = source.PixelWidth;
+        var srcH = source.PixelHeight;
+
+        if (srcW <= 2 || srcH <= 2)
+        {
+            return source;
+        }
+
+        // Acotar esquinas de origen y destino para garantizar regiones válidas en CroppedBitmap
+        var maxSrcCornerW = Math.Max(1, (srcW - 1) / 2);
+        var maxSrcCornerH = Math.Max(1, (srcH - 1) / 2);
+        var scW = Math.Clamp(srcCornerW > 0 ? srcCornerW : 16, 1, maxSrcCornerW);
+        var scH = Math.Clamp(srcCornerH > 0 ? srcCornerH : 16, 1, maxSrcCornerH);
+
+        var maxDrawCornerW = Math.Max(1, safeTargetW / 2);
+        var maxDrawCornerH = Math.Max(1, safeTargetH / 2);
+        var dcW = Math.Clamp(drawCornerW > 0 ? drawCornerW : scW, 1, maxDrawCornerW);
+        var dcH = Math.Clamp(drawCornerH > 0 ? drawCornerH : scH, 1, maxDrawCornerH);
+
+        var srcCenterW = srcW - (2 * scW);
+        var srcCenterH = srcH - (2 * scH);
+        if (srcCenterW < 1 || srcCenterH < 1)
+        {
+            return source;
+        }
+
+        var dstCenterW = safeTargetW - (2 * dcW);
+        var dstCenterH = safeTargetH - (2 * dcH);
+
+        var visual = new DrawingVisual();
+        RenderOptions.SetBitmapScalingMode(visual, BitmapScalingMode.Fant);
+
+        using (var dc = visual.RenderOpen())
+        {
+            DrawSlice(dc, source, 0, 0, scW, scH, 0, 0, dcW, dcH);
+            DrawSlice(dc, source, srcW - scW, 0, scW, scH, safeTargetW - dcW, 0, dcW, dcH);
+            DrawSlice(dc, source, 0, srcH - scH, scW, scH, 0, safeTargetH - dcH, dcW, dcH);
+            DrawSlice(dc, source, srcW - scW, srcH - scH, scW, scH, safeTargetW - dcW, safeTargetH - dcH, dcW, dcH);
+
+            if (dstCenterW > 0)
+            {
+                DrawSlice(dc, source, scW, 0, srcCenterW, scH, dcW, 0, dstCenterW, dcH);
+                DrawSlice(dc, source, scW, srcH - scH, srcCenterW, scH, dcW, safeTargetH - dcH, dstCenterW, dcH);
+            }
+
+            if (dstCenterH > 0)
+            {
+                DrawSlice(dc, source, 0, scH, scW, srcCenterH, 0, dcH, dcW, dstCenterH);
+                DrawSlice(dc, source, srcW - scW, scH, scW, srcCenterH, safeTargetW - dcW, dcH, dcW, dstCenterH);
+            }
+
+            if (dstCenterW > 0 && dstCenterH > 0)
+            {
+                DrawSlice(dc, source, scW, scH, srcCenterW, srcCenterH, dcW, dcH, dstCenterW, dstCenterH);
+            }
+        }
+
+        var rtb = new RenderTargetBitmap(safeTargetW, safeTargetH, 96, 96, PixelFormats.Pbgra32);
+        rtb.Render(visual);
+        rtb.Freeze();
+        return rtb;
+    }
+
+    private static void DrawSlice(
+        DrawingContext dc,
+        BitmapSource source,
+        int srcX,
+        int srcY,
+        int srcW,
+        int srcH,
+        int dstX,
+        int dstY,
+        int dstW,
+        int dstH)
+    {
+        if (srcW <= 0 || srcH <= 0 || dstW <= 0 || dstH <= 0)
+        {
+            return;
+        }
+
+        var crop = new CroppedBitmap(source, new System.Windows.Int32Rect(srcX, srcY, srcW, srcH));
+        crop.Freeze();
+        dc.DrawImage(crop, new System.Windows.Rect(dstX, dstY, dstW, dstH));
+    }
+
     private BitmapSource? LoadAndTintTextureCore(
         string projectRootDirectory,
         string rawImageValue,

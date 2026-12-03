@@ -8,6 +8,7 @@ using TF2Studio.App.Services;
 using TF2Studio.App.ViewModels;
 using TF2Studio.Core.Enums;
 using TF2Studio.HUD.Layout;
+using TF2Studio.HUD.Localization;
 using TF2Studio.HUD.Scheme;
 using TF2Studio.HUD.Screens;
 using TF2Studio.HUD.Services;
@@ -86,6 +87,7 @@ public partial class App : System.Windows.Application
         services.AddSingleton<VguiLayoutResolver>();
         services.AddSingleton<HudScreenParser>();
         services.AddSingleton<ClientSchemeService>();
+        services.AddSingleton<Tf2LocalizationService>();
         services.AddSingleton<Tf2FontRegistryService>();
         services.AddSingleton<Tf2TextureCacheService>();
         services.AddSingleton<IHudScreenService, HudScreenService>();

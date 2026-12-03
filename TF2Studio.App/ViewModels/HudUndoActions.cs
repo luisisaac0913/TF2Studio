@@ -151,7 +151,11 @@ public sealed class RemoveHudElementAction : IUndoableAction
         }
 
         _previousSnapshot ??= _item.CaptureSnapshot();
-        var hiddenSnapshot = _previousSnapshot with { Visible = false };
+        var hiddenSnapshot = _previousSnapshot with
+        {
+            Visible = false,
+            IsHiddenByUser = true
+        };
         _item.ApplySnapshot(hiddenSnapshot);
         _selectAndNotify(_canvasItems.FirstOrDefault(i => i.IsVisibleOnCanvas && !ReferenceEquals(i, _item)));
     }

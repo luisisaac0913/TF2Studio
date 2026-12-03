@@ -108,6 +108,13 @@
                                                TextWrapping="Wrap" />
                                 </Border>
 
+                                <!-- Marco / textura del borde detrás de la imagen del control (como en TF2 VGUI) -->
+                                <controls:AnimatedGifImage SourcePath="{Binding PreviewItem.PreviewBorderImagePath}"
+                                                           TextureSource="{Binding PreviewItem.PreviewBorderImageSource}"
+                                                           Stretch="Fill"
+                                                           Visibility="{Binding PreviewItem.HasResolvedBorderImage, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                           IsHitTestVisible="False" />
+
                                 <Grid Visibility="{Binding PreviewItem.HasResolvedImage, Converter={StaticResource BoolToVisibilityConverter}}">
                                     <controls:AnimatedGifImage SourcePath="{Binding PreviewItem.AbsoluteImagePath}"
                                                                TextureSource="{Binding PreviewItem.PreviewImageSource}"
@@ -163,9 +170,10 @@
                                                                Foreground="{Binding ForegroundBrush}"
                                                                FontFamily="{Binding FontFamily}"
                                                                FontSize="{Binding FontSize}"
+                                                               TextAlignment="{Binding TextAlignment}"
                                                                TextTrimming="CharacterEllipsis"
-                                                               VerticalAlignment="Center"
-                                                               HorizontalAlignment="Center"
+                                                               VerticalAlignment="{Binding TextVerticalAlignment}"
+                                                               HorizontalAlignment="{Binding TextHorizontalAlignment}"
                                                                Visibility="{Binding HasText, Converter={StaticResource BoolToVisibilityConverter}}" />
                                                 </Grid>
                                             </Border>
@@ -173,15 +181,108 @@
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
 
-                                <!-- Marco / textura del borde (scalable_image de ClientScheme o PNG personalizado) -->
-                                <controls:AnimatedGifImage SourcePath="{Binding PreviewItem.PreviewBorderImagePath}"
-                                                           TextureSource="{Binding PreviewItem.PreviewBorderImageSource}"
-                                                           Stretch="Fill"
-                                                           Visibility="{Binding PreviewItem.HasResolvedBorderImage, Converter={StaticResource BoolToVisibilityConverter}}"
-                                                           IsHitTestVisible="False" />
+                                <!-- Controles hermanos pertenecientes a contenedores padre reales (scores, HudPlayerHealth) -->
+                                <ItemsControl ItemsSource="{Binding ContainerChildItems}"
+                                              Visibility="{Binding HasContainerChildren, Converter={StaticResource BoolToVisibilityConverter}}"
+                                              IsHitTestVisible="False">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <Canvas />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemContainerStyle>
+                                        <Style TargetType="ContentPresenter">
+                                            <Setter Property="Canvas.Left" Value="{Binding X}" />
+                                            <Setter Property="Canvas.Top" Value="{Binding Y}" />
+                                            <Setter Property="Panel.ZIndex" Value="{Binding Item.ZPos}" />
+                                        </Style>
+                                    </ItemsControl.ItemContainerStyle>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Width="{Binding Item.CanvasWidth}"
+                                                  Height="{Binding Item.CanvasHeight}"
+                                                  Opacity="{Binding Item.PreviewOpacity}">
+                                                <controls:AnimatedGifImage SourcePath="{Binding Item.PreviewBorderImagePath}"
+                                                                           TextureSource="{Binding Item.PreviewBorderImageSource}"
+                                                                           Stretch="Fill"
+                                                                           Visibility="{Binding Item.HasResolvedBorderImage, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                                <Border Background="{Binding Item.PreviewBackgroundBrush}"
+                                                        CornerRadius="{Binding Item.PreviewCornerRadius}"
+                                                        Padding="4,2"
+                                                        Visibility="{Binding Item.IsTextKind, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                    <TextBlock Text="{Binding Item.DisplayLabel}"
+                                                               Foreground="{Binding Item.PreviewForegroundBrush}"
+                                                               FontFamily="{Binding Item.PreviewFontFamily}"
+                                                               FontSize="{Binding Item.PreviewFontSize}"
+                                                               TextAlignment="{Binding Item.PreviewTextAlignment}"
+                                                               TextTrimming="CharacterEllipsis"
+                                                               VerticalAlignment="Center"
+                                                               HorizontalAlignment="{Binding Item.PreviewTextHorizontalAlignment}" />
+                                                </Border>
+                                                <controls:AnimatedGifImage SourcePath="{Binding Item.AbsoluteImagePath}"
+                                                                           TextureSource="{Binding Item.PreviewImageSource}"
+                                                                           Stretch="{Binding Item.PreviewImageStretch}"
+                                                                           Visibility="{Binding Item.HasResolvedImage, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                                <Border Background="{Binding Item.PreviewBackgroundBrush}"
+                                                        CornerRadius="{Binding Item.PreviewCornerRadius}"
+                                                        Padding="4,2"
+                                                        Visibility="{Binding Item.ShowGenericControlFallbackLabel, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                    <TextBlock Text="{Binding Item.DisplayLabel}"
+                                                               Foreground="{Binding Item.PreviewForegroundBrush}"
+                                                               FontFamily="{Binding Item.PreviewFontFamily}"
+                                                               FontSize="10"
+                                                               TextAlignment="{Binding Item.PreviewTextAlignment}"
+                                                               TextWrapping="Wrap"
+                                                               TextTrimming="CharacterEllipsis"
+                                                               VerticalAlignment="Center"
+                                                               HorizontalAlignment="{Binding Item.PreviewTextHorizontalAlignment}" />
+                                                </Border>
+                                                <ItemsControl ItemsSource="{Binding Item.PreviewSubElements}"
+                                                              IsHitTestVisible="False">
+                                                    <ItemsControl.ItemsPanel>
+                                                        <ItemsPanelTemplate>
+                                                            <Canvas />
+                                                        </ItemsPanelTemplate>
+                                                    </ItemsControl.ItemsPanel>
+                                                    <ItemsControl.ItemContainerStyle>
+                                                        <Style TargetType="ContentPresenter">
+                                                            <Setter Property="Canvas.Left" Value="{Binding X}" />
+                                                            <Setter Property="Canvas.Top" Value="{Binding Y}" />
+                                                            <Setter Property="Panel.ZIndex" Value="{Binding ZPos}" />
+                                                        </Style>
+                                                    </ItemsControl.ItemContainerStyle>
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <Border Width="{Binding Width}"
+                                                                    Height="{Binding Height}"
+                                                                    Background="{Binding BackgroundBrush}">
+                                                                <Grid>
+                                                                    <controls:AnimatedGifImage SourcePath="{Binding AbsoluteImagePath}"
+                                                                                               TextureSource="{Binding TextureSource}"
+                                                                                               Stretch="{Binding ImageStretch}"
+                                                                                               Visibility="{Binding HasImage, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                                                    <TextBlock Text="{Binding LabelText}"
+                                                                               Foreground="{Binding ForegroundBrush}"
+                                                                               FontFamily="{Binding FontFamily}"
+                                                                               FontSize="{Binding FontSize}"
+                                                                               TextAlignment="{Binding TextAlignment}"
+                                                                               TextTrimming="CharacterEllipsis"
+                                                                               VerticalAlignment="{Binding TextVerticalAlignment}"
+                                                                               HorizontalAlignment="{Binding TextHorizontalAlignment}"
+                                                                               Visibility="{Binding HasText, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                                                </Grid>
+                                                            </Border>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
 
-                                <!-- Respaldo simulado ligero únicamente cuando el control es dinámico de C++ sin textura ni subcontroles -->
-                                <Grid Visibility="{Binding ShouldShowMockFallback, Converter={StaticResource BoolToVisibilityConverter}}"
+                                <!-- Contenido simulado superpuesto suavemente encima del fondo/borde real si el panel es dinámico de C++ -->
+                                <Grid Visibility="{Binding ShouldShowMockOverlay, Converter={StaticResource BoolToVisibilityConverter}}"
+                                      Opacity="{Binding MockOverlayOpacity}"
                                       IsHitTestVisible="False">
                                 <Border Padding="8"
                                         IsHitTestVisible="False"
@@ -221,21 +322,21 @@
                                         IsHitTestVisible="False"
                                         Visibility="{Binding IsBackpackMock, Converter={StaticResource BoolToVisibilityConverter}}">
                                     <UniformGrid Rows="3" Columns="5">
-                                        <Border Margin="3" Background="#33302E" BorderBrush="#6B6257" BorderThickness="1" CornerRadius="3" />
-                                        <Border Margin="3" Background="#33302E" BorderBrush="#CF6A32" BorderThickness="1" CornerRadius="3" />
-                                        <Border Margin="3" Background="#33302E" BorderBrush="#6B6257" BorderThickness="1" CornerRadius="3" />
-                                        <Border Margin="3" Background="#33302E" BorderBrush="#8650AC" BorderThickness="1" CornerRadius="3" />
-                                        <Border Margin="3" Background="#33302E" BorderBrush="#6B6257" BorderThickness="1" CornerRadius="3" />
-                                        <Border Margin="3" Background="#33302E" BorderBrush="#6B6257" BorderThickness="1" CornerRadius="3" />
-                                        <Border Margin="3" Background="#33302E" BorderBrush="#FFD700" BorderThickness="1" CornerRadius="3" />
-                                        <Border Margin="3" Background="#33302E" BorderBrush="#6B6257" BorderThickness="1" CornerRadius="3" />
-                                        <Border Margin="3" Background="#33302E" BorderBrush="#6B6257" BorderThickness="1" CornerRadius="3" />
-                                        <Border Margin="3" Background="#33302E" BorderBrush="#6B6257" BorderThickness="1" CornerRadius="3" />
-                                        <Border Margin="3" Background="#33302E" BorderBrush="#6B6257" BorderThickness="1" CornerRadius="3" />
-                                        <Border Margin="3" Background="#33302E" BorderBrush="#6B6257" BorderThickness="1" CornerRadius="3" />
-                                        <Border Margin="3" Background="#33302E" BorderBrush="#6B6257" BorderThickness="1" CornerRadius="3" />
-                                        <Border Margin="3" Background="#33302E" BorderBrush="#6B6257" BorderThickness="1" CornerRadius="3" />
-                                        <Border Margin="3" Background="#33302E" BorderBrush="#6B6257" BorderThickness="1" CornerRadius="3" />
+                                        <Border Margin="3" Background="{Binding MockCardOverlayBrush}" BorderBrush="#6B6257" BorderThickness="1" CornerRadius="3" />
+                                        <Border Margin="3" Background="{Binding MockCardOverlayBrush}" BorderBrush="#CF6A32" BorderThickness="1" CornerRadius="3" />
+                                        <Border Margin="3" Background="{Binding MockCardOverlayBrush}" BorderBrush="#6B6257" BorderThickness="1" CornerRadius="3" />
+                                        <Border Margin="3" Background="{Binding MockCardOverlayBrush}" BorderBrush="#8650AC" BorderThickness="1" CornerRadius="3" />
+                                        <Border Margin="3" Background="{Binding MockCardOverlayBrush}" BorderBrush="#6B6257" BorderThickness="1" CornerRadius="3" />
+                                        <Border Margin="3" Background="{Binding MockCardOverlayBrush}" BorderBrush="#6B6257" BorderThickness="1" CornerRadius="3" />
+                                        <Border Margin="3" Background="{Binding MockCardOverlayBrush}" BorderBrush="#FFD700" BorderThickness="1" CornerRadius="3" />
+                                        <Border Margin="3" Background="{Binding MockCardOverlayBrush}" BorderBrush="#6B6257" BorderThickness="1" CornerRadius="3" />
+                                        <Border Margin="3" Background="{Binding MockCardOverlayBrush}" BorderBrush="#6B6257" BorderThickness="1" CornerRadius="3" />
+                                        <Border Margin="3" Background="{Binding MockCardOverlayBrush}" BorderBrush="#6B6257" BorderThickness="1" CornerRadius="3" />
+                                        <Border Margin="3" Background="{Binding MockCardOverlayBrush}" BorderBrush="#6B6257" BorderThickness="1" CornerRadius="3" />
+                                        <Border Margin="3" Background="{Binding MockCardOverlayBrush}" BorderBrush="#6B6257" BorderThickness="1" CornerRadius="3" />
+                                        <Border Margin="3" Background="{Binding MockCardOverlayBrush}" BorderBrush="#6B6257" BorderThickness="1" CornerRadius="3" />
+                                        <Border Margin="3" Background="{Binding MockCardOverlayBrush}" BorderBrush="#6B6257" BorderThickness="1" CornerRadius="3" />
+                                        <Border Margin="3" Background="{Binding MockCardOverlayBrush}" BorderBrush="#6B6257" BorderThickness="1" CornerRadius="3" />
                                     </UniformGrid>
                                 </Border>
 
@@ -243,19 +344,19 @@
                                         IsHitTestVisible="False"
                                         Visibility="{Binding IsStoreMock, Converter={StaticResource BoolToVisibilityConverter}}">
                                     <UniformGrid Rows="1" Columns="3">
-                                        <Border Margin="4" Background="#2B2725" BorderBrush="#5A5248" BorderThickness="1" CornerRadius="4" Padding="6">
+                                        <Border Margin="4" Background="{Binding MockCardOverlayBrush}" BorderBrush="#5A5248" BorderThickness="1" CornerRadius="4" Padding="6">
                                             <StackPanel VerticalAlignment="Bottom">
                                                 <TextBlock Text="Llave Mann Co." Foreground="{Binding PreviewItem.PreviewForegroundBrush}" FontFamily="{Binding PreviewItem.PreviewFontFamily}" FontSize="9" FontWeight="SemiBold" />
                                                 <TextBlock Text="$2.49" Foreground="#A3E635" FontSize="8.5" />
                                             </StackPanel>
                                         </Border>
-                                        <Border Margin="4" Background="#2B2725" BorderBrush="#5A5248" BorderThickness="1" CornerRadius="4" Padding="6">
+                                        <Border Margin="4" Background="{Binding MockCardOverlayBrush}" BorderBrush="#5A5248" BorderThickness="1" CornerRadius="4" Padding="6">
                                             <StackPanel VerticalAlignment="Bottom">
                                                 <TextBlock Text="Cosmético" Foreground="{Binding PreviewItem.PreviewForegroundBrush}" FontFamily="{Binding PreviewItem.PreviewFontFamily}" FontSize="9" FontWeight="SemiBold" />
                                                 <TextBlock Text="$4.99" Foreground="#A3E635" FontSize="8.5" />
                                             </StackPanel>
                                         </Border>
-                                        <Border Margin="4" Background="#2B2725" BorderBrush="#5A5248" BorderThickness="1" CornerRadius="4" Padding="6">
+                                        <Border Margin="4" Background="{Binding MockCardOverlayBrush}" BorderBrush="#5A5248" BorderThickness="1" CornerRadius="4" Padding="6">
                                             <StackPanel VerticalAlignment="Bottom">
                                                 <TextBlock Text="Burla" Foreground="{Binding PreviewItem.PreviewForegroundBrush}" FontFamily="{Binding PreviewItem.PreviewFontFamily}" FontSize="9" FontWeight="SemiBold" />
                                                 <TextBlock Text="$6.99" Foreground="#A3E635" FontSize="8.5" />
@@ -511,8 +612,8 @@
                                 <ColumnDefinition Width="8" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <ui:TextBox Grid.Column="0" Text="{Binding WidthValue, UpdateSourceTrigger=PropertyChanged}" />
-                            <ui:TextBox Grid.Column="2" Text="{Binding HeightValue, UpdateSourceTrigger=PropertyChanged}" />
+                            <ui:TextBox Grid.Column="0" Text="{Binding WidthValue, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanMoveOrResize}" />
+                            <ui:TextBox Grid.Column="2" Text="{Binding HeightValue, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanMoveOrResize}" />
                         </Grid>
 
                         <DockPanel Margin="0,0,0,4">
@@ -532,13 +633,39 @@
                                 <ColumnDefinition Width="8" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <ui:TextBox Grid.Column="0" Text="{Binding XValue, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="X" />
-                            <ui:TextBox Grid.Column="2" Text="{Binding YValue, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="Y" />
+                            <ui:TextBox Grid.Column="0" Text="{Binding XValue, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="X" IsEnabled="{Binding CanMoveOrResize}" />
+                            <ui:TextBox Grid.Column="2" Text="{Binding YValue, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="Y" IsEnabled="{Binding CanMoveOrResize}" />
                             <ui:TextBox Grid.Column="4" Text="{Binding ZPosValue, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="zpos" />
                         </Grid>
 
                         <TextBlock Text="Texto" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
                         <ui:TextBox Text="{Binding LabelText, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,10" />
+
+                        <TextBlock Text="Imagen del elemento (PNG → .vtf)" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="6" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="6" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ui:TextBox Grid.Column="0"
+                                        Text="{Binding ElementImagePath, UpdateSourceTrigger=PropertyChanged}"
+                                        PlaceholderText="Ej. ../hud/team_red o tf2studio/logo" />
+                            <ui:Button Grid.Column="2"
+                                       Style="{StaticResource SecondaryActionButtonStyle}"
+                                       Content="Elegir PNG..."
+                                       Command="{Binding PickElementImageCommand}"
+                                       ToolTip="Importar PNG convertido a .vtf/.vmt para la propiedad image de este control"
+                                       Padding="10,6" />
+                            <ui:Button Grid.Column="4"
+                                       Style="{StaticResource SecondaryActionButtonStyle}"
+                                       Content="Quitar"
+                                       Command="{Binding ClearElementImageCommand}"
+                                       ToolTip="Quitar imagen del elemento"
+                                       Padding="10,6" />
+                        </Grid>
 
                         <CheckBox Content="Visible en el HUD"
                                   IsChecked="{Binding Visible}"

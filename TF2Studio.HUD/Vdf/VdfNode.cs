@@ -151,6 +151,21 @@ public sealed class VdfBlockNode : VdfNode
             string.Equals(prop.Key, key, StringComparison.OrdinalIgnoreCase));
     }
 
+    public void DeduplicateUnconditionalProperty(string key)
+    {
+        var primary = FindProperty(key);
+        if (primary is null)
+        {
+            return;
+        }
+
+        Children.RemoveAll(c =>
+            c is VdfPropertyNode prop &&
+            !ReferenceEquals(prop, primary) &&
+            string.Equals(prop.Key, key, StringComparison.OrdinalIgnoreCase) &&
+            string.IsNullOrWhiteSpace(prop.Condition));
+    }
+
     public void AddBlock(VdfBlockNode block)
     {
         var indent = DetectChildIndentation();

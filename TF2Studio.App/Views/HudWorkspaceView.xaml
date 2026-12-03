@@ -347,10 +347,37 @@
                                            ToolTip="{Binding ActiveScreenRelativePath}" />
                             </Grid>
 
-                            <TextBlock Grid.Column="2"
-                                       Text="Clic derecho sobre un elemento para editarlo en detalle"
-                                       Style="{StaticResource MutedTextStyle}"
-                                       VerticalAlignment="Center" />
+                            <StackPanel Grid.Column="2"
+                                        Orientation="Horizontal"
+                                        VerticalAlignment="Center">
+                                <TextBlock Text="Clic derecho: detalle · Arrastrar clic der.: mover lienzo"
+                                           Style="{StaticResource MutedTextStyle}"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,10,0" />
+                                <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
+                                           Content="-"
+                                           Command="{Binding ZoomOutCommand}"
+                                           ToolTip="Alejar lienzo"
+                                           Width="26"
+                                           Height="24"
+                                           Padding="0"
+                                           Margin="0,0,4,0" />
+                                <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
+                                           Content="{Binding CanvasZoomText}"
+                                           Command="{Binding ResetViewportCommand}"
+                                           ToolTip="Restablecer zoom (100%) y posición del lienzo"
+                                           MinWidth="48"
+                                           Height="24"
+                                           Padding="6,0"
+                                           Margin="0,0,4,0" />
+                                <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
+                                           Content="+"
+                                           Command="{Binding ZoomInCommand}"
+                                           ToolTip="Acercar lienzo"
+                                           Width="26"
+                                           Height="24"
+                                           Padding="0" />
+                            </StackPanel>
                         </Grid>
 
                         <Border Grid.Row="2"
@@ -359,8 +386,18 @@
                                 BorderThickness="1"
                                 CornerRadius="8"
                                 ClipToBounds="True"
-                                Padding="8">
-                            <Viewbox Stretch="Uniform">
+                                Padding="8"
+                                behaviors:CanvasViewportBehavior.IsEnabled="True"
+                                behaviors:CanvasViewportBehavior.ZoomDeltaCommand="{Binding AdjustZoomByWheelCommand}"
+                                behaviors:CanvasViewportBehavior.PanDeltaCommand="{Binding PanViewportCommand}">
+                            <Grid RenderTransformOrigin="0.5,0.5">
+                                <Grid.RenderTransform>
+                                    <TransformGroup>
+                                        <ScaleTransform ScaleX="{Binding CanvasZoomScale}" ScaleY="{Binding CanvasZoomScale}" />
+                                        <TranslateTransform X="{Binding CanvasPanX}" Y="{Binding CanvasPanY}" />
+                                    </TransformGroup>
+                                </Grid.RenderTransform>
+                                <Viewbox Stretch="Uniform">
                                 <Border Width="854"
                                         Height="480"
                                         Background="#202530"
@@ -376,7 +413,7 @@
                                             <Style TargetType="ContentPresenter">
                                                 <Setter Property="Canvas.Left" Value="{Binding CanvasX}" />
                                                 <Setter Property="Canvas.Top" Value="{Binding CanvasY}" />
-                                                <Setter Property="Panel.ZIndex" Value="{Binding ZPos}" />
+                                                <Setter Property="Panel.ZIndex" Value="{Binding CanvasZPos}" />
                                                 <Setter Property="Visibility" Value="{Binding IsVisibleOnCanvas, Converter={StaticResource BoolToVisibilityConverter}}" />
                                             </Style>
                                         </ItemsControl.ItemContainerStyle>
@@ -392,6 +429,10 @@
                                                             <MenuItem Header="Editar elemento en detalle..."
                                                                       Command="{Binding PlacementTarget.Tag.OpenElementDetailCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                                                       CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                                            <MenuItem Header="Seleccionar panel contenedor completo"
+                                                                      Command="{Binding PlacementTarget.Tag.SelectParentContainerCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                                      CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                                      Visibility="{Binding PlacementTarget.DataContext.HasParentContainer, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibilityConverter}}" />
                                                             <MenuItem Header="Mostrar / Ocultar"
                                                                       Command="{Binding PlacementTarget.Tag.ToggleElementVisibilityCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                                                       CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
@@ -418,10 +459,18 @@
                                                                    Foreground="{Binding PreviewForegroundBrush}"
                                                                    FontFamily="{Binding PreviewFontFamily}"
                                                                    FontSize="{Binding PreviewFontSize}"
+                                                                   TextAlignment="{Binding PreviewTextAlignment}"
                                                                    TextTrimming="CharacterEllipsis"
                                                                    VerticalAlignment="Center"
-                                                                   HorizontalAlignment="Center" />
+                                                                   HorizontalAlignment="{Binding PreviewTextHorizontalAlignment}" />
                                                     </Border>
+
+                                                    <!-- Marco / borde scalable_image 9-slice detrás de la imagen del control (como en TF2 VGUI) -->
+                                                    <controls:AnimatedGifImage SourcePath="{Binding PreviewBorderImagePath}"
+                                                                               TextureSource="{Binding PreviewBorderImageSource}"
+                                                                               Stretch="Fill"
+                                                                               Visibility="{Binding HasResolvedBorderImage, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                                               IsHitTestVisible="False" />
 
                                                     <Grid Visibility="{Binding HasResolvedImage, Converter={StaticResource BoolToVisibilityConverter}}">
                                                         <controls:AnimatedGifImage SourcePath="{Binding AbsoluteImagePath}"
@@ -433,13 +482,15 @@
                                                             CornerRadius="{Binding PreviewCornerRadius}"
                                                             Padding="4,2"
                                                             Visibility="{Binding IsGenericControlKind, Converter={StaticResource BoolToVisibilityConverter}}">
-                                                        <TextBlock Text="{Binding FriendlyName}"
+                                                        <TextBlock Text="{Binding DisplayLabel}"
                                                                    Foreground="{Binding PreviewForegroundBrush}"
                                                                    FontFamily="{Binding PreviewFontFamily}"
                                                                    FontSize="11"
+                                                                   TextAlignment="{Binding PreviewTextAlignment}"
+                                                                   TextWrapping="Wrap"
                                                                    TextTrimming="CharacterEllipsis"
-                                                                   VerticalAlignment="Top"
-                                                                   HorizontalAlignment="Left"
+                                                                   VerticalAlignment="Center"
+                                                                   HorizontalAlignment="{Binding PreviewTextHorizontalAlignment}"
                                                                    Visibility="{Binding ShowGenericControlFallbackLabel, Converter={StaticResource BoolToVisibilityConverter}}" />
                                                     </Border>
 
@@ -479,9 +530,10 @@
                                                                                    Foreground="{Binding ForegroundBrush}"
                                                                                    FontFamily="{Binding FontFamily}"
                                                                                    FontSize="{Binding FontSize}"
+                                                                                   TextAlignment="{Binding TextAlignment}"
                                                                                    TextTrimming="CharacterEllipsis"
-                                                                                   VerticalAlignment="Center"
-                                                                                   HorizontalAlignment="Center"
+                                                                                   VerticalAlignment="{Binding TextVerticalAlignment}"
+                                                                                   HorizontalAlignment="{Binding TextHorizontalAlignment}"
                                                                                    Visibility="{Binding HasText, Converter={StaticResource BoolToVisibilityConverter}}" />
                                                                     </Grid>
                                                                 </Border>
@@ -489,16 +541,19 @@
                                                         </ItemsControl.ItemTemplate>
                                                     </ItemsControl>
 
-                                                    <controls:AnimatedGifImage SourcePath="{Binding PreviewBorderImagePath}"
-                                                                               TextureSource="{Binding PreviewBorderImageSource}"
-                                                                               Stretch="Fill"
-                                                                               Visibility="{Binding HasResolvedBorderImage, Converter={StaticResource BoolToVisibilityConverter}}"
-                                                                               IsHitTestVisible="False" />
-
                                                     <Border BorderBrush="{Binding PreviewBorderBrush}"
                                                             BorderThickness="{Binding PreviewBorderThickness}"
                                                             CornerRadius="{Binding PreviewCornerRadius}"
                                                             IsHitTestVisible="False" />
+
+                                                    <!-- Borde punteado visible para elementos ocultos (ámbar #F59E0B nativo / coral #F43F5E ocultado por usuario) -->
+                                                    <Rectangle Stroke="{Binding HiddenOutlineBrush}"
+                                                               StrokeThickness="2"
+                                                               StrokeDashArray="4,3"
+                                                               RadiusX="2"
+                                                               RadiusY="2"
+                                                               IsHitTestVisible="False"
+                                                               Visibility="{Binding ShowHiddenOutline, Converter={StaticResource BoolToVisibilityConverter}}" />
 
                                                     <!-- Hitbox visible -->
                                                     <Border IsHitTestVisible="False">
@@ -516,48 +571,78 @@
                                                         </Border.Style>
                                                     </Border>
 
-                                                    <!-- Thumb principal para seleccionar y mover -->
-                                                    <Thumb Cursor="SizeAll"
-                                                           Opacity="0"
+                                                    <!-- Etiqueta discreta para elementos ocultos en vista previa -->
+                                                    <Border Background="#CC0F172A"
+                                                            BorderBrush="{Binding HiddenOutlineBrush}"
+                                                            BorderThickness="1"
+                                                            CornerRadius="3"
+                                                            Padding="3,0.5"
+                                                            Margin="2"
+                                                            HorizontalAlignment="Right"
+                                                            VerticalAlignment="Top"
+                                                            IsHitTestVisible="False"
+                                                            Visibility="{Binding ShowHiddenPreviewBadge, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                        <TextBlock Text="{Binding HiddenPreviewBadgeText}"
+                                                                   FontSize="7.5"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="{Binding HiddenOutlineBrush}" />
+                                                    </Border>
+
+                                                    <!-- Thumb principal para seleccionar y mover (bloqueado en contenedores raíz) -->
+                                                    <Thumb Opacity="0"
                                                            behaviors:HitboxInteractionBehavior.DragMode="Move"
                                                            behaviors:HitboxInteractionBehavior.SelectCommand="{Binding DataContext.SelectCanvasItemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                           behaviors:HitboxInteractionBehavior.CommitTransformCommand="{Binding DataContext.CommitTransformCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                                           behaviors:HitboxInteractionBehavior.CommitTransformCommand="{Binding DataContext.CommitTransformCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                                                        <Thumb.Style>
+                                                            <Style TargetType="Thumb">
+                                                                <Setter Property="Cursor" Value="SizeAll" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding CanMoveOrResize}" Value="False">
+                                                                        <Setter Property="Cursor" Value="Arrow" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Thumb.Style>
+                                                    </Thumb>
 
-                                                    <!-- Manijas de redimensionado (esquinas) -->
-                                                    <Thumb Width="9" Height="9"
-                                                           HorizontalAlignment="Left" VerticalAlignment="Top"
-                                                           Margin="-4,-4,0,0" Cursor="SizeNWSE"
-                                                           Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibilityConverter}}"
-                                                           behaviors:HitboxInteractionBehavior.DragMode="ResizeTopLeft"
-                                                           behaviors:HitboxInteractionBehavior.SelectCommand="{Binding DataContext.SelectCanvasItemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                           behaviors:HitboxInteractionBehavior.CommitTransformCommand="{Binding DataContext.CommitTransformCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                                                    <Thumb Width="9" Height="9"
-                                                           HorizontalAlignment="Right" VerticalAlignment="Top"
-                                                           Margin="0,-4,-4,0" Cursor="SizeNESW"
-                                                           Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibilityConverter}}"
-                                                           behaviors:HitboxInteractionBehavior.DragMode="ResizeTopRight"
-                                                           behaviors:HitboxInteractionBehavior.SelectCommand="{Binding DataContext.SelectCanvasItemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                           behaviors:HitboxInteractionBehavior.CommitTransformCommand="{Binding DataContext.CommitTransformCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                                                    <Thumb Width="9" Height="9"
-                                                           HorizontalAlignment="Left" VerticalAlignment="Bottom"
-                                                           Margin="-4,0,0,-4" Cursor="SizeNESW"
-                                                           Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibilityConverter}}"
-                                                           behaviors:HitboxInteractionBehavior.DragMode="ResizeBottomLeft"
-                                                           behaviors:HitboxInteractionBehavior.SelectCommand="{Binding DataContext.SelectCanvasItemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                           behaviors:HitboxInteractionBehavior.CommitTransformCommand="{Binding DataContext.CommitTransformCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                                                    <Thumb Width="9" Height="9"
-                                                           HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                                                           Margin="0,0,-4,-4" Cursor="SizeNWSE"
-                                                           Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibilityConverter}}"
-                                                           behaviors:HitboxInteractionBehavior.DragMode="ResizeBottomRight"
-                                                           behaviors:HitboxInteractionBehavior.SelectCommand="{Binding DataContext.SelectCanvasItemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                           behaviors:HitboxInteractionBehavior.CommitTransformCommand="{Binding DataContext.CommitTransformCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                                    <!-- Manijas de redimensionado (esquinas, ocultas en contenedores raíz bloqueados) -->
+                                                    <Grid Visibility="{Binding CanMoveOrResize, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                        <Thumb Width="9" Height="9"
+                                                               HorizontalAlignment="Left" VerticalAlignment="Top"
+                                                               Margin="-4,-4,0,0" Cursor="SizeNWSE"
+                                                               Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                               behaviors:HitboxInteractionBehavior.DragMode="ResizeTopLeft"
+                                                               behaviors:HitboxInteractionBehavior.SelectCommand="{Binding DataContext.SelectCanvasItemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                               behaviors:HitboxInteractionBehavior.CommitTransformCommand="{Binding DataContext.CommitTransformCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                                        <Thumb Width="9" Height="9"
+                                                               HorizontalAlignment="Right" VerticalAlignment="Top"
+                                                               Margin="0,-4,-4,0" Cursor="SizeNESW"
+                                                               Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                               behaviors:HitboxInteractionBehavior.DragMode="ResizeTopRight"
+                                                               behaviors:HitboxInteractionBehavior.SelectCommand="{Binding DataContext.SelectCanvasItemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                               behaviors:HitboxInteractionBehavior.CommitTransformCommand="{Binding DataContext.CommitTransformCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                                        <Thumb Width="9" Height="9"
+                                                               HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                                                               Margin="-4,0,0,-4" Cursor="SizeNESW"
+                                                               Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                               behaviors:HitboxInteractionBehavior.DragMode="ResizeBottomLeft"
+                                                               behaviors:HitboxInteractionBehavior.SelectCommand="{Binding DataContext.SelectCanvasItemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                               behaviors:HitboxInteractionBehavior.CommitTransformCommand="{Binding DataContext.CommitTransformCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                                        <Thumb Width="9" Height="9"
+                                                               HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                                               Margin="0,0,-4,-4" Cursor="SizeNWSE"
+                                                               Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                               behaviors:HitboxInteractionBehavior.DragMode="ResizeBottomRight"
+                                                               behaviors:HitboxInteractionBehavior.SelectCommand="{Binding DataContext.SelectCanvasItemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                               behaviors:HitboxInteractionBehavior.CommitTransformCommand="{Binding DataContext.CommitTransformCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                                    </Grid>
                                                 </Grid>
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
                                 </Border>
                             </Viewbox>
+                            </Grid>
                         </Border>
                     </Grid>
                 </Border>
@@ -705,8 +790,8 @@
                                     <ColumnDefinition Width="8" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <ui:TextBox Grid.Column="0" Text="{Binding InspectorWidth, UpdateSourceTrigger=LostFocus}" />
-                                <ui:TextBox Grid.Column="2" Text="{Binding InspectorHeight, UpdateSourceTrigger=LostFocus}" />
+                                <ui:TextBox Grid.Column="0" Text="{Binding InspectorWidth, UpdateSourceTrigger=LostFocus}" IsEnabled="{Binding SelectedItem.CanMoveOrResize, FallbackValue=False}" />
+                                <ui:TextBox Grid.Column="2" Text="{Binding InspectorHeight, UpdateSourceTrigger=LostFocus}" IsEnabled="{Binding SelectedItem.CanMoveOrResize, FallbackValue=False}" />
                             </Grid>
 
                             <DockPanel Margin="0,0,0,4">
@@ -727,8 +812,8 @@
                                     <ColumnDefinition Width="8" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <ui:TextBox Grid.Column="0" Text="{Binding InspectorX, UpdateSourceTrigger=LostFocus}" />
-                                <ui:TextBox Grid.Column="2" Text="{Binding InspectorY, UpdateSourceTrigger=LostFocus}" />
+                                <ui:TextBox Grid.Column="0" Text="{Binding InspectorX, UpdateSourceTrigger=LostFocus}" IsEnabled="{Binding SelectedItem.CanMoveOrResize, FallbackValue=False}" />
+                                <ui:TextBox Grid.Column="2" Text="{Binding InspectorY, UpdateSourceTrigger=LostFocus}" IsEnabled="{Binding SelectedItem.CanMoveOrResize, FallbackValue=False}" />
                             </Grid>
 
                             <TextBlock Text="Texto" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />

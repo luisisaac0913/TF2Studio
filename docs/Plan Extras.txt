@@ -1,0 +1,91 @@
+Arquitectura general: Menú Proyecto (Extras fuera del HUD)
+En lugar de mezclar archivos .cfg y .wav dentro del editor visual de .res, Proyecto funcionará como un módulo dedicado que guarda la configuración en .tf2studio.json y genera los archivos reales dentro de las carpetas sound/, cfg/, materials/ y scripts/ del proyecto, para que al usar Instalar en TF2 o Exportar todo quede empaquetado en tf/custom/<tu_hud>/.
+
+1. Nuevos modelos y persistencia (TF2Studio.Models / TF2Studio.Core)
+ProjectExtrasConfig (propiedad opcional en el modelo del proyecto .tf2studio.json, compatible con proyectos ya creados):
+
+Audio (HitsoundSettings):
+
+HitsoundWavPath / KillsoundWavPath (rutas internas sound/ui/hitsound.wav y sound/ui/killsound.wav).
+
+HitsoundEnabled (tf_dingalingaling), HitsoundVolume (0.0–1.0), HitsoundPitchMin / HitsoundPitchMax (100 por defecto, o rango dinámico según daño).
+
+KillsoundEnabled (tf_dingalingaling_lasthit), KillsoundVolume, KillsoundPitchMin / KillsoundPitchMax.
+
+Visual y Viewmodels (ViewmodelExtrasSettings):
+
+TransparentViewmodelsEnabled (bool) y TransparentViewmodelOpacity (0.30–0.90).
+
+ViewmodelFov (54–110), UseMinimalViewmodels (tf_use_min_viewmodels), DrawViewmodel (r_drawviewmodel), DesiredFov (fov_desired, 75–90), HudMinmode (cl_hud_minmode).
+
+Sensibilidad y Controles por Clase (ClassConfigSettings):
+
+GlobalSensitivity (0.1–20.0), ZoomSensitivityRatio (zoom_sensitivity_ratio, útil para Sniper), RawInput (m_rawinput), MouseAcceleration (m_customaccel).
+
+Diccionario por las 9 clases (scout, soldier, pyro, demoman, heavyweapons, engineer, medic, sniper, spy), donde cada clase permite sobreescribir o heredar del global: Sensitivity, ViewmodelFov, DrawViewmodel (1/0), y opciones útiles de clase (por ejemplo tf_medigun_autoheal para Medic o cl_autoreload).
+
+Combate y HUD rápido (GameplayExtrasSettings):
+
+DamageNumbersEnabled (hud_combattext), DamageBatching (hud_combattext_batching), FastWeaponSwitch (hud_fastswitch), AutoReload (cl_autoreload).
+
+2. Servicios de generación y validación (TF2Studio.HUD / TF2Studio.Infrastructure)
+A. Gestor de Hitsound y Killsound (Tf2AudioAssetService)
+Validación real para Source Engine: TF2 exige que hitsound.wav y killsound.wav sean WAV PCM sin comprimir de 16 bits (44100 Hz o 22050 Hz, mono o estéreo). Si alguien selecciona un MP3 renombrado, un WAV de 24/32 bits o de 48 kHz+, el servicio leerá la cabecera RIFF/WAVE y mostrará un aviso claro (o lo convertirá automáticamente con Media Foundation de Windows a WAV PCM 16-bit 44100 Hz).
+
+Reproducción de prueba en el editor: Botón ▶ Escuchar en la ventana de Proyecto para probar el sonido con el volumen/tono configurado antes de entrar al juego.
+
+Ruta de salida: sound/ui/hitsound.wav y sound/ui/killsound.wav (funciona incluso en servidores oficiales sv_pure 1).
+
+B. Generador de Viewmodels Transparentes (TransparentViewmodelService)
+En TF2 no existe un comando simple de consola para hacer el arma transparente; se logra combinando un overlay de refracción en el HUD con variables de video:
+
+Texturas y .vmt: Generar materials/vgui/replay/thumbnails/tf2studio_refract.vmt (shader Refract, $refractamount "0", $refracttint "[1 1 1 0.65]" ajustable con la opacidad, $normalmap plano #8080FF) y su .vtf asociado, todo dentro de replay/thumbnails/ para compatibilidad con sv_pure 1.
+
+Inyección segura en scripts/hudlayout.res: Insertar o actualizar el bloque TF2StudioTransparentViewmodel (clase ImagePanel, xpos 0, ypos 0, wide f0, tall 480, zpos -100, scaleImage 1, image replay/thumbnails/tf2studio_refract) usando el parser VDF sin pérdidas; y eliminarlo limpio si el usuario desactiva la opción.
+
+Comandos necesarios en CFG: Activar mat_motion_blur_enabled 1 y mat_motion_blur_strength 0 (indispensables para que el shader Refract funcione en TF2) junto con mat_disable_bloom 1.
+
+C. Generador no destructivo de Configs (Tf2CfgGeneratorService)
+Manejo correcto de la sensibilidad por clase (evitar que se quede pegada):
+
+En TF2, si cambias sensitivity 3.0 en spy.cfg y no pones nada en scout.cfg, al cambiar a Scout te quedas con 3.0.
+
+Solución: Generar cfg/tf2studio_base.cfg con la sensibilidad global, viewmodel_fov, r_drawviewmodel y ajustes base. Luego, cada archivo de clase (cfg/scout.cfg, cfg/soldier.cfg, ..., cfg/spy.cfg) empieza con exec tf2studio_base y debajo escribe solo las excepciones de esa clase (ej. sensitivity 2.2, zoom_sensitivity_ratio 0.79, r_drawviewmodel 0).
+
+Protección de archivos del usuario (autoexec.cfg y <clase>.cfg):
+
+Si el proyecto o tf/cfg/ ya tiene contenido propio (como mastercomfig o binds del usuario), TF2 Studio no sobrescribe el archivo entero: genera cfg/tf2studio_autoexec.cfg y en cfg/autoexec.cfg solo inserta/actualiza una línea delimitada (// >>> TF2Studio Start ... exec tf2studio_autoexec ... // <<< TF2Studio End), haciendo lo mismo con bloques delimitados en <clase>.cfg cuando ya existan.
+
+Instalador y Validador: Actualizar InstallToCustomAsync y ExportHudAsync para copiar las carpetas cfg/ y sound/ junto con resource/, scripts/ y materials/.
+
+3. Interfaz de usuario (TF2Studio.App — MVVM estricto)
+Barra superior (HudWorkspaceView.xaml):
+
+Agregar el menú Proyecto inmediatamente después de Herramientas (Archivo | Ver | Herramientas | Proyecto), con accesos rápidos:
+
+Configuración de Proyecto (Sonidos, Viewmodels, Clases)...
+
+Activar/Desactivar Viewmodels transparentes
+
+Generar / Vista previa de autoexec.cfg
+
+Nueva ventana ProjectExtrasWindow.xaml + ProjectExtrasViewModel.cs (siguiendo el mismo estilo visual claro/oscuro de ElementDetailWindow y UTF-8 con BOM):
+
+Pestaña 1 — Sonidos (Hitsound / Killsound): selector de archivo .wav, botón ▶ Probar, indicador de formato válido (16-bit PCM), volumen y tono por daño.
+
+Pestaña 2 — Viewmodels y Visual: switch de Viewmodels transparentes + slider de opacidad, viewmodel_fov, Viewmodels minimalistas, fov_desired y cl_hud_minmode.
+
+Pestaña 3 — Sensibilidad y Clases: barra de Sensibilidad global y Ratio de zoom (Sniper), más una tabla/tarjetas con las 9 clases para activar overrides individuales (sensibilidad, FOV del arma y mostrar/ocultar arma) con botón "Restablecer al global".
+
+Pestaña 4 — Resumen CFG: vista previa de solo lectura de los comandos que se escribirán en tf2studio_autoexec.cfg y <clase>.cfg, con botón Aplicar y Guardar.
+
+4. Pruebas y verificación (TF2Studio.Tests)
+Pruebas unitarias dedicadas (Phase17ProjectExtrasTests.cs):
+
+Validación de cabecera WAV PCM 16-bit vs rechazo de formatos inválidos.
+
+Inyección y limpieza reversible de TF2StudioTransparentViewmodel en scripts/hudlayout.res sin dañar otros bloques.
+
+Generación correcta de tf2studio_base.cfg + los 9 <clase>.cfg garantizando que el exec tf2studio_base evite que la sensibilidad de una clase se filtre a las demás, y preservación de binds previos del usuario.
+
+Copia completa de cfg/ y sound/

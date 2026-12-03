@@ -20,6 +20,7 @@ public interface IHudHitboxTarget
     double CanvasY { get; }
     double CanvasWidth { get; }
     double CanvasHeight { get; }
+    bool CanMoveOrResize { get; }
     void PreviewBounds(double x, double y, double width, double height);
 }
 
@@ -29,6 +30,8 @@ public interface IHudHitboxTarget
 public static class HitboxInteractionBehavior
 {
     private const double MinHitboxSize = 10.0;
+    private const double CanvasWidth = 854.0;
+    private const double CanvasHeight = 480.0;
 
     public static readonly DependencyProperty DragModeProperty =
         DependencyProperty.RegisterAttached(
@@ -108,6 +111,12 @@ public static class HitboxInteractionBehavior
             selectCmd.Execute(target);
         }
 
+        if (!target.CanMoveOrResize)
+        {
+            thumb.SetValue(StartSnapshotProperty, null);
+            return;
+        }
+
         thumb.SetValue(
             StartSnapshotProperty,
             new HitboxSnapshot(target.CanvasX, target.CanvasY, target.CanvasWidth, target.CanvasHeight));
@@ -115,7 +124,7 @@ public static class HitboxInteractionBehavior
 
     private static void OnDragDelta(object sender, DragDeltaEventArgs e)
     {
-        if (sender is not Thumb thumb || thumb.DataContext is not IHudHitboxTarget target)
+        if (sender is not Thumb thumb || thumb.DataContext is not IHudHitboxTarget target || !target.CanMoveOrResize)
         {
             return;
         }
@@ -129,34 +138,48 @@ public static class HitboxInteractionBehavior
         switch (mode)
         {
             case HitboxDragMode.Move:
-                target.PreviewBounds(x + e.HorizontalChange, y + e.VerticalChange, w, h);
+            {
+                var nextX = Math.Clamp(x + e.HorizontalChange, 0.0, Math.Max(0.0, CanvasWidth - w));
+                var nextY = Math.Clamp(y + e.VerticalChange, 0.0, Math.Max(0.0, CanvasHeight - h));
+                target.PreviewBounds(nextX, nextY, w, h);
                 break;
+            }
 
             case HitboxDragMode.ResizeBottomRight:
-                target.PreviewBounds(x, y, Math.Max(MinHitboxSize, w + e.HorizontalChange), Math.Max(MinHitboxSize, h + e.VerticalChange));
+            {
+                var nextW = Math.Clamp(w + e.HorizontalChange, MinHitboxSize, Math.Max(MinHitboxSize, CanvasWidth - x));
+                var nextH = Math.Clamp(h + e.VerticalChange, MinHitboxSize, Math.Max(MinHitboxSize, CanvasHeight - y));
+                target.PreviewBounds(x, y, nextW, nextH);
                 break;
+            }
 
             case HitboxDragMode.ResizeBottomLeft:
             {
-                var nextW = Math.Max(MinHitboxSize, w - e.HorizontalChange);
-                var nextX = x + (w - nextW);
-                target.PreviewBounds(nextX, y, nextW, Math.Max(MinHitboxSize, h + e.VerticalChange));
+                var right = x + w;
+                var nextX = Math.Clamp(x + e.HorizontalChange, 0.0, right - MinHitboxSize);
+                var nextW = Math.Max(MinHitboxSize, right - nextX);
+                var nextH = Math.Clamp(h + e.VerticalChange, MinHitboxSize, Math.Max(MinHitboxSize, CanvasHeight - y));
+                target.PreviewBounds(nextX, y, nextW, nextH);
                 break;
             }
 
             case HitboxDragMode.ResizeTopRight:
             {
-                var nextH = Math.Max(MinHitboxSize, h - e.VerticalChange);
-                var nextY = y + (h - nextH);
-                target.PreviewBounds(x, nextY, Math.Max(MinHitboxSize, w + e.HorizontalChange), nextH);
+                var bottom = y + h;
+                var nextY = Math.Clamp(y + e.VerticalChange, 0.0, bottom - MinHitboxSize);
+                var nextH = Math.Max(MinHitboxSize, bottom - nextY);
+                var nextW = Math.Clamp(w + e.HorizontalChange, MinHitboxSize, Math.Max(MinHitboxSize, CanvasWidth - x));
+                target.PreviewBounds(x, nextY, nextW, nextH);
                 break;
             }
 
             case HitboxDragMode.ResizeTopLeft:
             {
-                var nextW = Math.Max(MinHitboxSize, w - e.HorizontalChange);
-                var nextH = Math.Max(MinHitboxSize, h - e.VerticalChange);
-                target.PreviewBounds(x + (w - nextW), y + (h - nextH), nextW, nextH);
+                var right = x + w;
+                var bottom = y + h;
+                var nextX = Math.Clamp(x + e.HorizontalChange, 0.0, right - MinHitboxSize);
+                var nextY = Math.Clamp(y + e.VerticalChange, 0.0, bottom - MinHitboxSize);
+                target.PreviewBounds(nextX, nextY, Math.Max(MinHitboxSize, right - nextX), Math.Max(MinHitboxSize, bottom - nextY));
                 break;
             }
         }
@@ -164,7 +187,7 @@ public static class HitboxInteractionBehavior
 
     private static void OnDragCompleted(object sender, DragCompletedEventArgs e)
     {
-        if (sender is not Thumb thumb || thumb.DataContext is not IHudHitboxTarget target)
+        if (sender is not Thumb thumb || thumb.DataContext is not IHudHitboxTarget target || !target.CanMoveOrResize)
         {
             return;
         }

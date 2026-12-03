@@ -231,6 +231,161 @@ Registro limpio de avance desde la especificación v2.0 ([docs/tf2studio (1).md]
 - `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **Correcta** — **0 advertencias, 0 errores**.
 - `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **83/83 pruebas superadas** (`0` fallidas, `0` omitidas), incluyendo decodificación `.vmt`→`.vtf` real desde `tf2_misc_dir.vpk` / `tf2_textures_dir.vpk`.
 
+---
+
+## Rama `feat/editar-en-detalle` (Parte 3) — Traductor UTF-16 LE de tokens TF2 y superposición sobre texturas reales (Completada)
+
+- [x] **Traductor automático de tokens de TF2 (`Tf2LocalizationService` en `TF2Studio.HUD`):**
+  - Lector KeyValues streaming optimizado para archivos **UTF-16 LE** (`Encoding.Unicode`), cargando `tf/resource/tf_spanish.txt` con respaldo en `tf_english.txt` (en disco o desde `tf2_misc_dir.vpk`) y caché en memoria.
+  - Limpieza de aceleradores `&` simples (`&Aceptar` → `Aceptar`) y conversión de `\n` en saltos de línea para `DisplayLabel`, manteniendo sin cambios el diccionario y el `#token` original en el archivo `.res` salvo edición manual del usuario.
+- [x] **Combinación de texturas reales `.vmt`/`.vtf` con contenido simulado (`ElementDetailWindow`, `ElementDetailViewModel`):**
+  - Contenedores dinámicos de C++ (`FriendsContainer`, `EventPromo`, `backpack_panel`, `store_panel`, etc.) conservan visible su textura/borde `.vtf` real de fondo y superponen suavemente las tarjetas simuladas semitransparentes encima cuando no hay múltiples subcontroles reales en el `.res`.
+
+### Archivos agregados/actualizados
+
+- **HUD:** `TF2Studio.HUD/Localization/Tf2LocalizationService.cs`
+- **App:** `TF2Studio.App/App.xaml.cs`; `TF2Studio.App/ViewModels/MainViewModel.cs`, `HudWorkspaceViewModel.cs`, `HudCanvasItemViewModel.cs`, `ElementDetailViewModel.cs`; `TF2Studio.App/Views/ElementDetailWindow.xaml`
+- **Tests & Docs:** `TF2Studio.Tests/Phase12LocalizationAndOverlayTests.cs`; `docs/PROGRESS.md`
+
+### Verificación
+
+- `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **Correcta** — **0 advertencias, 0 errores**.
+- `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **86/86 pruebas superadas** (`0` fallidas, `0` omitidas), incluyendo validación contra archivos reales de localización TF2.
+
+---
+
+## Rama `feat/editar-en-detalle` (Pulido final) — Variables `%...%`, offset padre→hijo y limpieza de Marcador/Clase (Completada)
+
+- [x] **Sustitución de variables dinámicas `%...%` solo en vista previa (`Tf2LocalizationService`):**
+  - Reemplazo automático en `DisplayLabel` (`%HEALTH%` / `%MAXHEALTH%` → `125`, `%AMMO%` → `6`, `%AMMOINRESERVE%` → `32`, `%METAL%` → `200`, `%CHARGE%` → `100%`, `%LOADOUTCLASS%` → `SCOUT`, `%blueteamplayercount%` / `%redteamplayercount%` → `12`, `%playername%` → `Jugador`, `%server%` → `Servidor TF2`, `%numScout%`..`%numSpy%` → `1`, `%waitingtoplay%` / `%spectators%` → `0`) preservando el `%...%` original en `Model.LabelText` y `.res`.
+- [x] **Posicionamiento relativo a contenedores padre (`HudScreenParser`, `HudCanvasItemViewModel`, `HudWorkspaceViewModel`, `ElementDetailViewModel`):**
+  - Detección de contenedores hermanos (`HudPlayerHealth`, `scores`) y contenedores de `scripts/hudlayout.res` (`HudWeaponAmmo`, `HudMedicCharge`) mediante `ParentOffsetX` / `ParentOffsetY` para ubicar cruz/salud, munición, carga y marcador dentro de su panel.
+  - Sincronización bidireccional (`SyncChildrenOffsetFromContainer` y `CommitBoundsToModel`) al arrastrar, editar en inspector, usar `Editar en detalle` o Deshacer/Rehacer, manteniendo coherentes las coordenadas relativas al guardar el `.res`.
+- [x] **Limpieza de `Marcador` y `Clase` (`HudWorkspaceView.xaml`, `HudCanvasItemViewModel`, `HudControlDisplayNames`):**
+  - Fondo sutil oscuro sin etiqueta suelta para controles `SectionedListPanel` / `ListPanel` (`BluePlayerList`, `RedPlayerList`).
+  - Respeto de `textAlignment` (`west` / `east` / `center`) y uso de `DisplayLabel` traducido dentro de botones (`CancelButton`, `EditLoadoutButton`) en `classselection.res`.
+
+### Archivos agregados/actualizados
+
+- **HUD:** `TF2Studio.HUD/Localization/Tf2LocalizationService.cs`; `TF2Studio.HUD/Models/HudVisualElement.cs`; `TF2Studio.HUD/Screens/HudScreenParser.cs`, `HudControlDisplayNames.cs`
+- **App:** `TF2Studio.App/ViewModels/HudCanvasItemViewModel.cs`, `HudWorkspaceViewModel.cs`, `ElementDetailViewModel.cs`; `TF2Studio.App/Views/HudWorkspaceView.xaml`
+- **Tests & Docs:** `TF2Studio.Tests/Phase13LayoutAndVariablesTests.cs`; `docs/PROGRESS.md`
+
+### Verificación
+
+- `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **Correcta** — **0 advertencias, 0 errores**.
+- `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **112/112 pruebas superadas** (`0` fallidas, `0` omitidas).
+
+---
+
+## Rama `feat/editar-en-detalle` (Navegación de lienzo y elementos `"visible" "0"`) (Completada)
+
+- [x] **Zoom y Pan del lienzo (`HudCanvasViewportState`, `CanvasViewportBehavior`, `HudWorkspaceViewModel`, `HudWorkspaceView.xaml`):**
+  - Zoom de `50%` a `300%` con rueda del ratón y botones `-`, `100%` (restablece zoom/pan) y `+` en la cabecera del lienzo.
+  - Pan libre arrastrando con botón derecho (`> 4 px`) o botón central dentro del contenedor `ClipToBounds="True"` con `RenderTransformOrigin="0.5,0.5"` (`ScaleTransform` + `TranslateTransform`) y cursor `SizeAll`, conservando intacto el menú contextual al hacer clic derecho sin arrastre (`<= 4 px`).
+- [x] **Vista previa atenuada para controles `"visible" "0"` (`HudPreviewVisibilityPolicy`, `HudCanvasItemViewModel`):**
+  - Pantallas sin elementos visibles por defecto o con controles clave ocultos (`AmmoInClip`, `AmmoInReserve`, `WaitingForPlayersLabel`, `OvertimeLabel`, etc.) se muestran automáticamente al `60%` de opacidad con insignia discreta `"visible 0"`, sin alterar `"visible" "0"` en `.res` ni marcar el proyecto como modificado.
+
+### Archivos agregados/actualizados
+
+- **HUD:** `TF2Studio.HUD/Layout/HudCanvasViewportState.cs`; `TF2Studio.HUD/Screens/HudPreviewVisibilityPolicy.cs`
+- **App:** `TF2Studio.App/Behaviors/CanvasViewportBehavior.cs`; `TF2Studio.App/ViewModels/HudCanvasItemViewModel.cs`, `HudWorkspaceViewModel.cs`; `TF2Studio.App/Views/HudWorkspaceView.xaml`
+- **Tests & Docs:** `TF2Studio.Tests/Phase14ViewportAndHiddenPreviewTests.cs`; `docs/PROGRESS.md`
+
+### Verificación
+
+- `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **Correcta** — **0 advertencias, 0 errores**.
+- `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **120/120 pruebas superadas** (`0` fallidas, `0` omitidas).
+
+---
+
+## Rama `feat/editar-en-detalle` (Correcciones de `scoreboard.res`, imágenes VGUI, bordes 9-slice y contenedores) (Completada)
+
+- [x] **Reemplazo real de `"image"` en controles (`RedTeamImage`) y nombres VGUI seguros (`HudScreenService`, `HudScreenParser`, `ElementDetailViewModel`, `ElementDetailWindow.xaml`):**
+  - Sanitización estricta de nombres importados (`SanitizeFileName`) a ASCII minúsculas sin espacios ni acentos para `.vmt`/`.vtf`.
+  - Nuevo control **"Imagen del elemento (PNG → .vtf)"** en `Editar en detalle...` (`PickElementImageCommand`, `ClearElementImageCommand`) que escribe `"image"` relativo a `materials/vgui/` (sin prefijo `materials/vgui/` ni extensión `.vtf`), actualiza `teambg_2`/`teambg_3` si existen y activa `"scaleImage" "1"` para que TF2 escale la textura al tamaño del panel.
+  - Orden de dibujo corregido en `HudWorkspaceView.xaml` y `ElementDetailWindow.xaml`: el borde se renderiza **detrás** de `"image"`, coincidiendo con VGUI de Source.
+- [x] **Desoverlap y alineación de estadísticas inferiores en `scoreboard.res` (`ClientSchemeService`, `HudScreenParser`, `HudPreviewVisibilityPolicy`, `HudCanvasItemViewModel`):**
+  - Prioridad de bloques de fuente `"1" ?? "2" ?? "3"` en `ClientSchemeService.ResolveFontMetadata` (`ScoreboardVerySmall` usa `tall "8"` acorde al lienzo proporcional `854x480`).
+  - Lectura y aplicación de `textAlignment` en subelementos (`PreviewSubElements`), ocultamiento de la etiqueta de respaldo `"scoreinfo"` sobre el contenedor padre `scores` y supresión de vista previa superpuesta de `LocalPlayerDuelStatsPanel` cuando `LocalPlayerStatsPanel` está visible (conservándolo accesible con el toggle de elementos ocultos).
+- [x] **Bordes 9-slice con `scalable_image` (`ClientSchemeService`, `Tf2TextureCacheService`, `HudCanvasItemViewModel`, `ElementDetailViewModel`):**
+  - `BorderPreviewInfo` incorpora `IsScalableImage`, `SrcCornerWidth/Height` y `DrawCornerWidth/Height` (`"backgroundtype" "2"` en bordes PNG custom).
+  - `Tf2TextureCacheService.ResolveNineSliceBorder` y `RenderNineSliceBorder` ensamblan los 9 cuadrantes sin estirar las esquinas, acotando `srcCornerW/H` y `targetW/H` para evitar excepciones en texturas o controles pequeños.
+- [x] **Vista previa compuesta de contenedores padre en `Editar en detalle` (`ElementDetailViewModel`, `ElementDetailWindow.xaml`):**
+  - Los contenedores padre (`scores`, `HudPlayerHealth`) muestran sus controles hijos reales (`ContainerChildItems`) en lugar de una etiqueta/simulación vacía al abrir `Editar en detalle...`.
+
+### Archivos agregados/actualizados
+
+- **HUD:** `TF2Studio.HUD/Services/HudScreenService.cs`; `TF2Studio.HUD/Models/HudVisualElement.cs`; `TF2Studio.HUD/Screens/HudScreenParser.cs`, `HudPreviewVisibilityPolicy.cs`; `TF2Studio.HUD/Scheme/ClientSchemeService.cs`
+- **App:** `TF2Studio.App/Services/Tf2TextureCacheService.cs`; `TF2Studio.App/ViewModels/HudCanvasItemViewModel.cs`, `HudWorkspaceViewModel.cs`, `ElementDetailViewModel.cs`; `TF2Studio.App/Views/HudWorkspaceView.xaml`, `ElementDetailWindow.xaml`
+- **Tests & Docs:** `TF2Studio.Tests/Phase15ScoreboardAndImageFixesTests.cs`; `docs/PROGRESS.md`
+
+### Verificación
+
+- `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **Correcta** — **0 advertencias, 0 errores**.
+- `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **124/124 pruebas superadas** (`0` fallidas, `0` omitidas).
+
+---
+
+## Rama `feat/editar-en-detalle` (Contenedores de `scripts/hudlayout.res` y compatibilidad `sv_pure 1`) (Completada)
+
+- [x] **Sincronización de contenedores `scripts/hudlayout.res` (`HudWeaponAmmo`, `HudMedicCharge`) y `HudPlayerHealth` (`HudScreenParser`, `HudScreenService`, `HudWorkspaceViewModel`, `HudCanvasItemViewModel`):**
+  - Al cargar `hudammoweapons.res` o `hudmediccharge.res`, `HudScreenParser` vincula su contenedor en `scripts/hudlayout.res` (`HudScreenDocument.HudLayoutContainer` / `HudLayoutDocument`) y lo expone en el lienzo para poder arrastrarlo en bloque.
+  - `SyncElementToVdf` y `SyncHudLayoutContainer` sincronizan las coordenadas de controles movidos actualizando también sus claves existentes `xpos_minmode` / `ypos_minmode` con el mismo `deltaX` / `deltaY` (sin crear claves `*_minmode` nuevas donde no existían).
+  - `ComputeEnclosingContainerRect` y `SyncExistingContainerMinmodeSize` contemplan las coordenadas y tamaños `*_minmode` de los hijos y `wide_minmode` / `tall_minmode` del contenedor si ya existen, garantizando que ningún control (`HudWeaponAmmoBG`, `AmmoInClip`, `AmmoInReserve`, `AmmoNoClip`) quede recortado fuera de `[0..wide, 0..tall]` ni en modo normal ni en `cl_hud_minmode 1`.
+  - Guardado automático de `scripts/hudlayout.res` en `HudScreenService.SaveScreenAsync` y acción contextual **"Seleccionar panel contenedor completo"** (`SelectParentContainerCommand`) para mover grupos como `HudPlayerHealth` (`125` + cruz) sin desfasar hijos.
+- [x] **Restricción a límites `854×480` solo en edición (`VguiLayoutResolver.ClampBoundsToCanvas`, `HudCanvasItemViewModel.CommitBoundsToModel`, `ElementDetailViewModel`, `HitboxInteractionBehavior`):**
+  - Los elementos arrastrados o confirmados desde el editor se acotan a `854×480` sin alterar jamás cargas de `.res` de solo lectura.
+- [x] **Actualización/reescalado en vivo de `PreviewSubElements` al redimensionar (`HudScreenParser`, `HudCanvasItemViewModel`):**
+  - `HudScreenParser.PopulateSubElements` se expone para recalcular subcontroles proporcionales (`p0.5`, `f6`, `cs-0.5`, `rs1-2`, etc. en paneles como `TopBar` de `matchmakingdashboard.res`) al instante con el tamaño actual del padre.
+  - `HudSubElementRenderItem` pasa a ser `ObservableObject` (`X`, `Y`, `Width`, `Height`, `BorderImageSource` observables) y `HudCanvasItemViewModel` actualiza los subelementos en tiempo real en `OnCanvasWidthChanged` / `OnCanvasHeightChanged`, `SyncFromModel` y `CommitBoundsToModel`.
+- [x] **Compatibilidad con servidores Valve (`sv_pure 1`) en `materials/vgui/replay/thumbnails/` (`HudScreenService`, `VdfNode`):**
+  - `ImportMediaAssetAsync` exporta los `.vmt`/`.vtf` a `materials/vgui/replay/thumbnails/` con `$basetexture` `vgui/replay/thumbnails/...`.
+  - `ExportHudAsync` e `InstallToCustomAsync` migran automáticamente texturas y referencias heredadas de `tf2studio/` a `replay/thumbnails/`, y `SyncElementToVdf` limpia propiedades `"fieldName"` duplicadas (como `"BlueTeamImage"` dentro de `RedTeamImage`).
+
+### Archivos agregados/actualizados
+
+- **HUD:** `TF2Studio.HUD/Vdf/VdfNode.cs`; `TF2Studio.HUD/Models/HudVisualElement.cs`, `HudScreenDocument.cs`; `TF2Studio.HUD/Layout/VguiLayoutResolver.cs`; `TF2Studio.HUD/Screens/HudControlDisplayNames.cs`, `HudPreviewVisibilityPolicy.cs`, `HudScreenParser.cs`; `TF2Studio.HUD/Services/HudScreenService.cs`
+- **App:** `TF2Studio.App/Behaviors/HitboxInteractionBehavior.cs`; `TF2Studio.App/ViewModels/HudCanvasItemViewModel.cs`, `HudWorkspaceViewModel.cs`, `ElementDetailViewModel.cs`; `TF2Studio.App/Views/HudWorkspaceView.xaml`
+- **Tests & Docs:** `TF2Studio.Tests/Phase16HudLayoutAndSvPureTests.cs`, `Phase15ScoreboardAndImageFixesTests.cs`, `Phase65EditorPolishTests.cs`, `VtfMaterialTests.cs`; `docs/PROGRESS.md`
+
+### Verificación
+
+- `TF2Studio.App\Views\HudWorkspaceView.xaml`: UTF-8 con BOM verificado (`BOM=True`).
+- `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **Correcta** — **0 advertencias, 0 errores**.
+- `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **131/131 pruebas superadas** (`0` fallidas, `0` omitidas).
+
+---
+
+## Rama `feat/editar-en-detalle` (Ajustes finales: contenedores raíz bloqueados, ocultamiento real en TF2 e hijos de `TopBar`) (Completada)
+
+- [x] **Bloqueo y ocultamiento en el editor de contenedores raíz de pantalla (`HudVisualElement.IsRootScreenLocked`, `HudScreenParser`, `HitboxInteractionBehavior`, `HudCanvasItemViewModel`, `HudPreviewVisibilityPolicy.ShouldIncludeInEditorCanvas`, `HudWorkspaceViewModel`, `HudWorkspaceView.xaml`, `ElementDetailWindow.xaml`):**
+  - Los paneles raíz de pantalla completa (`MainMenuOverride`, `class`, `store_panel`, `backpack_panel`, `class_loadout_panel`, `MMDashboard`, `ClientScoreBoard`, `HudPlayerStatus`) permanecen en `HudScreenDocument.Elements` para conservar su bloque VDF intacto al guardar, pero `HudPreviewVisibilityPolicy.ShouldIncludeInEditorCanvas` los filtra al poblar `CanvasItems` (y las capas) en `HudWorkspaceViewModel.LoadScreenAsync`, impidiendo seleccionarlos, ocultarlos, borrarlos o desmarcar su visibilidad desde el lienzo; como respaldo mantienen `IsRootScreenLocked = true` y `CanvasZPos = -1000`.
+  - Los subcontenedores movibles (`HudWeaponAmmo`, `HudMedicCharge`, `HudPlayerHealth`, `scores`, `TopBar`) siguen cargándose y editándose con normalidad en el lienzo.
+- [x] **Diagnóstico del recorte en `RankPanel` / `RankBorder` (`mainmenuoverride.res` + `pvprankpanel.res`):**
+  - Documentada la causa del recorte horizontal inferior del nombre (`ISSAC`): en `Prueba2`, `RankPanel` (`CPvPRankPanel`) fue redimensionado a `258×55` (original: `320×100`), haciendo que su hijo interno `BGPanel` (`ypos "20"`, `tall "f40"`) en `pvprankpanel.res` quede con `tall = 55 - 40 = 15`, recortando el `NameLabel` (`ypos "5"`, `tall "20"`, `HudFontSmallishBold`).
+- [x] **Ocultamiento real en TF2 para controles nativos, indicador punteado y aislamiento en contenedores (`HudVisualElement.IsHiddenByUser`, `HudScreenParser`, `HudPreviewVisibilityPolicy`, `HudUndoActions`, `HudWorkspaceViewModel`, `HudCanvasItemViewModel`, `HudWorkspaceView.xaml`):**
+  - Al ocultar/eliminar un control nativo (`Eliminar elemento`, `Mostrar / Ocultar`, checkbox `Visible en el HUD` o detalle), se escriben en VDF `"visible" "0"`, `"enabled" "0"`, `"alpha" "0"`, `"wide" "0"`, `"tall" "0"` y `"xpos" "9999"` (con respaldo `"tf2studio_hidden"` / `"tf2studio_restore_bounds"`), conservando sus dimensiones/posición reales en memoria y en Undo (`Ctrl+Z`) y haciéndolo desaparecer de inmediato del lienzo cuando `Ver → Elementos ocultos` está apagado.
+  - En `HudScreenParser` (`ComputeEnclosingContainerRect`, `SyncHudLayoutContainer`, `SyncExistingContainerMinmodeSize`, `RebaseChildrenToContainer`), los hijos con `IsHiddenByUser`, `tf2studio_hidden "1"`, `xpos >= 9000` o `0×0` oculto son ignorados por completo para no expandir/mover `HudPlayerHealth`, `HudWeaponAmmo`, `HudMedicCharge`, `scores` ni `TopBar` ni recibir rebase de coordenadas; además, `BuildElement` y `ParseFile` sanean contenedores que quedaran previamente corruptos (`wide > 2000` o `xpos < -2000`) cuando existe `tf2studio_hidden "1"` para no seguir propagando cotas corruptas.
+  - Cuando un elemento oculto (`!Model.Visible`, `Model.IsHiddenByUser`, o `Alpha == 0`) se muestra en el lienzo (por vista previa atenuada o `Ver → Elementos ocultos`), se garantiza un hitbox clickeable mínimo de `20×20` y se dibuja un borde punteado colorido con insignia acorde (`#F59E0B` ámbar para nativos `visible "0"`, `#F43F5E` magenta/coral para ocultados por el usuario).
+- [x] **Hijos editables dentro de `TopBar` en `matchmakingdashboard.res` (`HudScreenParser`, `VguiLayoutResolver`, `HudControlDisplayNames`):**
+  - `TopBar` actúa como `IsParentContainer = true` (`!IsRootScreenLocked`), promoviendo sus hijos (`Gradient`, `BGPanel`, `OuterShadow`, `ToggleChatButton`, `PartySlot0..5`, `QueueContainer`, `JoinPartyLobbyContainer`, `QuitButton`, `DisconnectButton`, `ResumeButton`, `FindAGameButton`) a elementos `HudVisualElement` independientes editables en el lienzo, y soportando `cs`/`rs` con offset (`rs1-31`, `rs1-6`) y tamaños ortogonales (`o1`) en `VguiLayoutResolver`.
+
+### Archivos agregados/actualizados
+
+- **HUD:** `TF2Studio.HUD/Models/HudVisualElement.cs`; `TF2Studio.HUD/Layout/VguiLayoutResolver.cs`; `TF2Studio.HUD/Screens/HudScreenParser.cs`, `HudPreviewVisibilityPolicy.cs`, `HudControlDisplayNames.cs`
+- **App:** `TF2Studio.App/Behaviors/HitboxInteractionBehavior.cs`; `TF2Studio.App/ViewModels/HudCanvasItemViewModel.cs`, `HudUndoActions.cs`, `HudWorkspaceViewModel.cs`, `ElementDetailViewModel.cs`; `TF2Studio.App/Views/HudWorkspaceView.xaml`, `ElementDetailWindow.xaml`
+- **Tests & Docs:** `TF2Studio.Tests/Phase17LockHideAndTopBarTests.cs`, `Phase16HudLayoutAndSvPureTests.cs`; `docs/PROGRESS.md`
+
+### Verificación
+
+- `TF2Studio.App\Views\HudWorkspaceView.xaml` y `ElementDetailWindow.xaml`: UTF-8 con BOM verificado (`BOM=True`).
+- `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **Correcta** — **0 advertencias, 0 errores**.
+- `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **151/151 pruebas superadas** (`0` fallidas, `0` omitidas).
+
+
+
+
 
 
 

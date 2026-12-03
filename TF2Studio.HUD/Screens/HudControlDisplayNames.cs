@@ -8,6 +8,7 @@ public static class HudControlDisplayNames
     private static readonly Dictionary<string, string> KnownNames = new(StringComparer.OrdinalIgnoreCase)
     {
         ["MainMenuOverride"] = "Menú principal",
+        ["EventPromo"] = "Destacado",
         ["Background"] = "Fondo principal",
         ["BackgroundHeader"] = "Cabecera de fondo",
         ["BackgroundFooter"] = "Pie de página",
@@ -39,6 +40,8 @@ public static class HudControlDisplayNames
         ["backpack_panel"] = "Panel de mochila",
         ["class_loadout_panel"] = "Panel de equipamiento",
         ["HudPlayerHealth"] = "Panel de salud",
+        ["HudWeaponAmmo"] = "Contenedor de munición",
+        ["HudMedicCharge"] = "Contenedor de carga Medic",
         ["PlayerStatusHealthImage"] = "Cruz de salud",
         ["PlayerStatusHealthImageBG"] = "Fondo de salud",
         ["PlayerStatusHealthValue"] = "Número de salud",
@@ -53,9 +56,23 @@ public static class HudControlDisplayNames
         ["SuddenDeathLabel"] = "Muerte súbita",
         ["ServerTimeLimitLabel"] = "Límite de tiempo",
         ["scores"] = "Tabla de puntuaciones",
+        ["BluePlayerList"] = "Lista equipo BLU",
+        ["RedPlayerList"] = "Lista equipo RED",
         ["ChargeMeter"] = "Barra de ÜberCarga",
         ["ChargeLabel"] = "Porcentaje ÜberCarga",
-        ["SubImage"] = "Ícono"
+        ["CancelButton"] = "Cancelar",
+        ["EditLoadoutButton"] = "Modificar equipamiento",
+        ["ResetButton"] = "Reiniciar clase",
+        ["ClassMenuSelect"] = "Título de selección",
+        ["SubImage"] = "Ícono",
+        ["TopBar"] = "Barra superior",
+        ["MMDashboard"] = "Cabecera del tablero",
+        ["ToggleChatButton"] = "Chat de grupo",
+        ["QueueContainer"] = "Cola de partida",
+        ["JoinPartyLobbyContainer"] = "Unirse a grupo",
+        ["FindAGameButton"] = "Buscar partida",
+        ["ResumeButton"] = "Reanudar partida",
+        ["DisconnectButton"] = "Desconectar"
     };
 
     public static string GetFriendlyName(string? id, string? fieldName = null)
