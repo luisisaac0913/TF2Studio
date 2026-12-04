@@ -40,6 +40,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddTransient<LoadProjectUseCase>();
         services.AddTransient<RenameProjectUseCase>();
         services.AddTransient<DeleteProjectUseCase>();
+        services.AddTransient<DuplicateProjectUseCase>();
         services.AddTransient<GetRecentProjectsUseCase>();
 
         return services;

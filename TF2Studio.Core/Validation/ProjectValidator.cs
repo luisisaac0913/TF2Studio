@@ -16,6 +16,54 @@ public static class ProjectValidator
         "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
     };
 
+    public static string GetDefaultProjectsDirectory()
+    {
+        var docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        if (string.IsNullOrWhiteSpace(docs))
+        {
+            docs = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        }
+
+        return Path.Combine(docs, "TF2Studio");
+    }
+
+    public static bool IsTemporaryDirectory(string? candidatePath)
+    {
+        if (string.IsNullOrWhiteSpace(candidatePath))
+        {
+            return false;
+        }
+
+        try
+        {
+            var fullCandidate = Path.GetFullPath(candidatePath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var fullTemp = Path.GetFullPath(Path.GetTempPath()).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            return string.Equals(fullCandidate, fullTemp, StringComparison.OrdinalIgnoreCase) ||
+                   fullCandidate.StartsWith(fullTemp + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static string ResolveSafeProjectsDirectory(string? candidatePath)
+    {
+        if (string.IsNullOrWhiteSpace(candidatePath) || IsTemporaryDirectory(candidatePath))
+        {
+            return GetDefaultProjectsDirectory();
+        }
+
+        try
+        {
+            return Path.GetFullPath(candidatePath.Trim());
+        }
+        catch
+        {
+            return GetDefaultProjectsDirectory();
+        }
+    }
+
     public static Result<string> ValidateProjectName(string? name)
     {
         if (string.IsNullOrWhiteSpace(name))

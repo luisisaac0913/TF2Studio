@@ -40,6 +40,8 @@ public interface IHudScreenService
 
     bool SyncContainerLayout(HudScreenDocument screenDocument);
 
+    void ResolveLayoutForMode(HudScreenDocument screenDocument, bool useMinmode);
+
     Task<Result<VdfDocument>> LoadClientSchemeAsync(
         StudioProject project,
         CancellationToken cancellationToken = default);
@@ -145,6 +147,9 @@ public sealed class HudScreenService : IHudScreenService
     public bool SyncContainerLayout(HudScreenDocument screenDocument) =>
         _screenParser.SyncHudLayoutContainer(screenDocument);
 
+    public void ResolveLayoutForMode(HudScreenDocument screenDocument, bool useMinmode) =>
+        _screenParser.ResolveLayoutForMode(screenDocument, useMinmode);
+
     public async Task<Result> SaveScreenAsync(
         HudScreenDocument screenDocument,
         CancellationToken cancellationToken = default)
@@ -163,7 +168,9 @@ public sealed class HudScreenService : IHudScreenService
 
             if (screenDocument.HudLayoutDocument is not null &&
                 !string.IsNullOrWhiteSpace(screenDocument.HudLayoutFilePath) &&
-                (hudLayoutUpdated || screenDocument.HudLayoutContainer?.BoundsModifiedByUser == true))
+                (hudLayoutUpdated ||
+                 screenDocument.HudLayoutContainer?.BoundsModifiedByUser == true ||
+                 screenDocument.HudLayoutContainer?.MinmodeBoundsModifiedByUser == true))
             {
                 var layoutSerialized = _vdfSerializer.Serialize(screenDocument.HudLayoutDocument);
                 await WriteTextAtomicallyAsync(screenDocument.HudLayoutFilePath, layoutSerialized, createBackup: true, cancellationToken);

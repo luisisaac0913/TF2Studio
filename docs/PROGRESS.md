@@ -412,6 +412,42 @@ Registro limpio de avance desde la especificación v2.0 ([docs/tf2studio (1).md]
 - `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **Correcta** — **0 advertencias, 0 errores**.
 - `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **155/155 pruebas superadas** (`0` fallidas, `0` omitidas).
 
+---
+
+## Fase 19 — UX, Capas, Guías Magnéticas y Vista Previa Minmode (`feat/ux-capas-y-guias`)
+
+Implementación completa de la Rama 1 de `docs/PLAN_SIGUIENTE_NIVEL.md` (5 bloques + ajustes solicitados):
+
+- [x] **Arranque, rutas seguras, recientes e instalación directa (`ProjectValidator`, `DuplicateProjectUseCase`, `CreateProjectViewModel`, `HomeViewModel`, `HomeView`, `HudWorkspaceViewModel`, `HudWorkspaceView`):**
+  - La carpeta predeterminada para nuevos proyectos ahora es `Documentos\TF2Studio\` (`ProjectValidator.GetDefaultProjectsDirectory` + `ResolveSafeProjectsDirectory`), rechazando rutas temporales (`%TEMP%`) tanto al iniciar como al restaurar preferencias guardadas.
+  - Menú `...` en tarjetas de proyectos recientes (`HomeView`) ampliado con **Abrir carpeta**, **Duplicar proyecto** (`DuplicateProjectUseCase`, clonando carpeta sin `.bak`/`.tmp`/`Backups` y registrando copia con nuevo `Id` y sufijo `_Copia`) y **Quitar de la lista** (`IRecentProjectsStore.RemoveAsync` sin borrar archivos en disco).
+  - Botón directo **Instalar en TF2** (`InstallToTf2DirectCommand`) en la barra superior de `HudWorkspaceView` junto a **Guardar**: si `HasUnsavedChanges == true`, guarda automáticamente primero mediante `SaveCoreAsync` antes de copiar a `tf/custom/`.
+- [x] **Panel de Capas (`LayerItems`, `HudWorkspaceView`):**
+  - Panel izquierdo superior convertido en `TabControl` con pestañas **Elementos** y **Capas**, lista filtrable (`LayerSearchText`) ordenada por `CanvasZPos` descendente, sincronización bidireccional con `SelectedElement`, badge de tipo (`Contenedor` / `Control`) y botón rápido de visibilidad por fila.
+- [x] **Limpieza visual y tokens (`HudPreviewVisibilityPolicy`, `Tf2LocalizationService`, `HudControlDisplayNames`):**
+  - Separación entre `Ver → Overlays y tooltips contextuales` (apagado por defecto; oculta `Explanation*`, `MVMUpgrade*`, `MvMScoreboard`, `mouseOverItemPanel`, `ClassHighlightPanel`, `NotificationsPresentPanel`, `armory_panel`, `TooltipPanel`, `RankTooltipPanel`, mostrándose si se activa la opción o se selecciona desde **Capas**) y `Ver → Elementos ocultos`.
+  - Tokens de vista previa completados (`%EXPLANATIONNUMBER%` → `"1"`, `%attriblist%` → `"+15% vel. movimiento"`, `%taunt%` → `"G"`) y nombres amigables en español para controles y overlays (`Rareza`, `Ordenar por`, `Buscar artículo...`, etc.).
+- [x] **Fidelidad `pin_to_sibling` y `Ver → Modo compacto (cl_hud_minmode)` (`VguiLayoutResolver`, `HudScreenParser`, `HudScreenService`, `HudVisualElement`, `HudCanvasItemViewModel`):**
+  - Índices de esquinas Valve Source corregidos (`4=CENTER_TOP`, `5=CENTER_RIGHT`, `6=CENTER_BOTTOM`, `7=CENTER_LEFT`) y resolución topológica DFS de cadenas `pin_to_sibling` con protección ante ciclos.
+  - Vista previa en vivo `IsMinmodePreview`: al mover o redimensionar con `IsMinmodePreview == true`, se editan únicamente las claves `*_minmode` (`xpos_minmode`, `ypos_minmode`, `wide_minmode`, `tall_minmode`) sin alterar las coordenadas normales `xpos`/`ypos`, y al desactivar el modo compacto se recalculan las posiciones normales.
+- [x] **Guías magnéticas (`SnapGuideCalculator`, `HitboxInteractionBehavior`, `HudWorkspaceViewModel`, `HudWorkspaceView`):**
+  - Calculador puro `net10.0` (`DefaultSnapThreshold = 4.0`) contra centro del lienzo (`427, 240`), bordes (`0..854`, `0..480`) y elementos visibles (`!IsVisibleOnCanvas` excluidos; el contenedor padre propio se excluye al arrastrar un hijo).
+  - Desactivable temporalmente manteniendo `Alt` o desde `Ver → Ajustar a guías`, con líneas guía cian discontinuas (`ActiveSnapLines`) renderizadas sobre el lienzo.
+
+### Archivos agregados/actualizados
+
+- **Core & Application:** `TF2Studio.Core/Validation/ProjectValidator.cs`; `TF2Studio.Application/UseCases/DuplicateProjectUseCase.cs`; `TF2Studio.Infrastructure/DependencyInjection/InfrastructureServiceCollectionExtensions.cs`
+- **HUD:** `TF2Studio.HUD/Layout/SnapGuideCalculator.cs`, `VguiLayoutResolver.cs`; `TF2Studio.HUD/Localization/Tf2LocalizationService.cs`; `TF2Studio.HUD/Models/HudScreenDocument.cs`, `HudVisualElement.cs`; `TF2Studio.HUD/Screens/HudControlDisplayNames.cs`, `HudPreviewVisibilityPolicy.cs`, `HudScreenParser.cs`; `TF2Studio.HUD/Services/HudScreenService.cs`
+- **App:** `TF2Studio.App/Behaviors/HitboxInteractionBehavior.cs`; `TF2Studio.App/ViewModels/CreateProjectViewModel.cs`, `HomeViewModel.cs`, `HudCanvasItemViewModel.cs`, `HudWorkspaceViewModel.cs`; `TF2Studio.App/Views/HomeView.xaml`, `HudWorkspaceView.xaml`
+- **Tests & Docs:** `TF2Studio.Tests/Phase19UxLayersAndGuidesTests.cs`; `docs/PROGRESS.md`
+
+### Verificación
+
+- `TF2Studio.App\Views\HomeView.xaml` y `HudWorkspaceView.xaml`: UTF-8 con BOM verificado (`BOM=True`).
+- `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **Correcta** — **0 advertencias, 0 errores**.
+- `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **167/167 pruebas superadas** (`0` fallidas, `0` omitidas).
+
+
 
 
 

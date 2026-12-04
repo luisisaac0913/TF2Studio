@@ -122,6 +122,13 @@ public sealed class HudVisualElement
     public string WideRaw { get; set; } = "100";
     public string TallRaw { get; set; } = "40";
 
+    public string? XPosMinmodeRaw { get; set; }
+    public string? YPosMinmodeRaw { get; set; }
+    public string? WideMinmodeRaw { get; set; }
+    public string? TallMinmodeRaw { get; set; }
+    public string? FontMinmode { get; set; }
+    public bool MinmodeBoundsModifiedByUser { get; set; }
+
     public double CanvasX { get; set; }
     public double CanvasY { get; set; }
     public double CanvasWidth { get; set; } = 100;

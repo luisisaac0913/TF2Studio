@@ -72,7 +72,17 @@ public static class HudControlDisplayNames
         ["JoinPartyLobbyContainer"] = "Unirse a grupo",
         ["FindAGameButton"] = "Buscar partida",
         ["ResumeButton"] = "Reanudar partida",
-        ["DisconnectButton"] = "Desconectar"
+        ["DisconnectButton"] = "Desconectar",
+        ["ShowRarityComboBox"] = "Rareza",
+        ["SortByComboBox"] = "Ordenar por",
+        ["NameFilterTextEntry"] = "Buscar artículo...",
+        ["MvMScoreboard"] = "Marcador MvM",
+        ["mouseOverItemPanel"] = "Tooltip de artículo",
+        ["ClassHighlightPanel"] = "Resaltado de clase",
+        ["NotificationsPresentPanel"] = "Panel de notificaciones",
+        ["armory_panel"] = "Armería",
+        ["TooltipPanel"] = "Panel de ayuda",
+        ["RankTooltipPanel"] = "Ayuda de rango"
     };
 
     public static string GetFriendlyName(string? id, string? fieldName = null)
@@ -88,6 +98,16 @@ public static class HudControlDisplayNames
         }
 
         var raw = !string.IsNullOrWhiteSpace(fieldName) ? fieldName.Trim() : (id ?? "Elemento").Trim();
+        if (raw.StartsWith("Explanation", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"Explicación ({FormatTechnicalName(raw["Explanation".Length..])})".Trim();
+        }
+
+        if (raw.StartsWith("MVMUpgrade", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"Mejora MvM ({FormatTechnicalName(raw["MVMUpgrade".Length..])})".Trim();
+        }
+
         return FormatTechnicalName(raw);
     }
 

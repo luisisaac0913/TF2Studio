@@ -44,6 +44,30 @@
                                ToolTip="Rehacer (Ctrl+Y)"
                                Padding="10,6"
                                Margin="0,0,8,0" />
+                    <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
+                               Command="{Binding InstallToTf2DirectCommand}"
+                               ToolTip="{Binding Tf2InstallButtonTooltip}"
+                               Padding="12,6"
+                               Margin="0,0,8,0">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse Width="7"
+                                     Height="7"
+                                     Margin="0,0,7,0"
+                                     VerticalAlignment="Center">
+                                <Ellipse.Style>
+                                    <Style TargetType="Ellipse">
+                                        <Setter Property="Fill" Value="{DynamicResource WarningBrush}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsTf2Configured}" Value="True">
+                                                <Setter Property="Fill" Value="{DynamicResource SuccessBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Ellipse.Style>
+                            </Ellipse>
+                            <TextBlock Text="Instalar en TF2" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </ui:Button>
                     <ui:Button Style="{StaticResource PrimaryActionButtonStyle}"
                                Icon="{ui:SymbolIcon Save24}"
                                Content="Guardar"
@@ -96,6 +120,19 @@
                     <MenuItem Header="Elementos ocultos"
                               IsCheckable="True"
                               IsChecked="{Binding ShowHiddenElements, Mode=TwoWay}" />
+                    <MenuItem Header="Overlays y tooltips contextuales"
+                              IsCheckable="True"
+                              IsChecked="{Binding ShowContextualOverlays, Mode=TwoWay}" />
+                    <Separator />
+                    <MenuItem IsCheckable="True"
+                              IsChecked="{Binding IsMinmodePreview, Mode=TwoWay}">
+                        <MenuItem.Header>
+                            <TextBlock Text="Modo compacto (cl_hud_minmode)" />
+                        </MenuItem.Header>
+                    </MenuItem>
+                    <MenuItem Header="Ajustar a guías"
+                              IsCheckable="True"
+                              IsChecked="{Binding SnapToGuidesEnabled, Mode=TwoWay}" />
                 </MenuItem>
                 <MenuItem Header="Herramientas">
                     <MenuItem Header="Chat IA (Próximamente)" Command="{Binding OpenAiChatCommand}" />
@@ -131,31 +168,20 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <!-- Bloque superior: Elementos -->
+                <!-- Bloque superior: Pestañas Elementos / Capas -->
                 <Border Grid.Row="0"
                         Background="{DynamicResource SurfaceBrush}"
                         BorderBrush="{DynamicResource BorderBrush}"
                         BorderThickness="1"
                         CornerRadius="10"
-                        Padding="12">
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="8" />
-                            <RowDefinition Height="*" />
-                        </Grid.RowDefinitions>
-
-                        <TextBlock Grid.Row="0"
-                                   Text="Elementos"
-                                   FontSize="14"
-                                   FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextPrimaryBrush}" />
-
-                        <TreeView Grid.Row="2"
-                                  ItemsSource="{Binding ProjectTreeRoots}"
-                                  Background="Transparent"
-                                  BorderThickness="0"
-                                  behaviors:TreeViewSelectionBehavior.SelectedItemCommand="{Binding SelectTreeNodeCommand}">
+                        Padding="10">
+                    <TabControl Background="Transparent" BorderThickness="0">
+                        <TabItem Header="Elementos">
+                            <TreeView ItemsSource="{Binding ProjectTreeRoots}"
+                                      Margin="0,6,0,0"
+                                      Background="Transparent"
+                                      BorderThickness="0"
+                                      behaviors:TreeViewSelectionBehavior.SelectedItemCommand="{Binding SelectTreeNodeCommand}">
                             <TreeView.ItemContainerStyle>
                                 <Style TargetType="TreeViewItem">
                                     <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
@@ -254,7 +280,83 @@
                                 </HierarchicalDataTemplate>
                             </TreeView.ItemTemplate>
                         </TreeView>
-                    </Grid>
+                        </TabItem>
+
+                        <TabItem Header="Capas">
+                            <Grid Margin="0,8,0,0">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="8" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+
+                                <ui:TextBox Grid.Row="0"
+                                            PlaceholderText="Filtrar capas..."
+                                            Text="{Binding LayerSearchText, UpdateSourceTrigger=PropertyChanged}"
+                                            ClearButtonEnabled="True" />
+
+                                <ListBox Grid.Row="2"
+                                         ItemsSource="{Binding LayerItems}"
+                                         SelectedItem="{Binding SelectedItem, Mode=TwoWay}"
+                                         Background="Transparent"
+                                         BorderThickness="0"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                         VirtualizingPanel.ScrollUnit="Pixel">
+                                    <ListBox.ItemContainerStyle>
+                                        <Style TargetType="ListBoxItem">
+                                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                            <Setter Property="Padding" Value="2,2" />
+                                            <Setter Property="Background" Value="Transparent" />
+                                        </Style>
+                                    </ListBox.ItemContainerStyle>
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Background="{DynamicResource SurfaceElevatedBrush}"
+                                                    BorderBrush="{DynamicResource BorderBrush}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="6"
+                                                    Padding="8,5">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+
+                                                    <StackPanel Grid.Column="0" Margin="0,0,6,0" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding FriendlyName}"
+                                                                   FontSize="12.5"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="{DynamicResource TextPrimaryBrush}"
+                                                                   TextTrimming="CharacterEllipsis" />
+                                                        <StackPanel Orientation="Horizontal" Margin="0,1,0,0">
+                                                            <TextBlock Text="{Binding LayerKindLabel}"
+                                                                       Style="{StaticResource MutedTextStyle}" />
+                                                            <TextBlock Text="{Binding CanvasZPos, StringFormat=' · Z {0}'}"
+                                                                       Style="{StaticResource MutedTextStyle}" />
+                                                            <TextBlock Text=" · oculto"
+                                                                       FontSize="11"
+                                                                       Foreground="{DynamicResource WarningBrush}"
+                                                                       Visibility="{Binding Visible, Converter={StaticResource InverseBoolToVisibilityConverter}}" />
+                                                        </StackPanel>
+                                                    </StackPanel>
+
+                                                    <ui:Button Grid.Column="1"
+                                                               Style="{StaticResource SecondaryActionButtonStyle}"
+                                                               Content="{Binding LayerVisibilityIcon}"
+                                                               Command="{Binding DataContext.ToggleElementVisibilityCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                               CommandParameter="{Binding}"
+                                                               Visibility="{Binding CanToggleLayerVisibility, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                               FontSize="11"
+                                                               Padding="7,3"
+                                                               VerticalAlignment="Center" />
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </Grid>
+                        </TabItem>
+                    </TabControl>
                 </Border>
 
                 <!-- Bloque inferior: Agregar elementos -->
@@ -413,6 +515,7 @@
                                         Background="#202530"
                                         BorderBrush="#334155"
                                         BorderThickness="1">
+                                    <Grid Width="854" Height="480" ClipToBounds="True">
                                     <ItemsControl ItemsSource="{Binding CanvasItems}">
                                         <ItemsControl.ItemsPanel>
                                             <ItemsPanelTemplate>
@@ -602,6 +705,8 @@
                                                     <Thumb Opacity="0"
                                                            behaviors:HitboxInteractionBehavior.DragMode="Move"
                                                            behaviors:HitboxInteractionBehavior.SelectCommand="{Binding DataContext.SelectCanvasItemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                           behaviors:HitboxInteractionBehavior.SnapCommand="{Binding DataContext.ApplyDragSnapCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                           behaviors:HitboxInteractionBehavior.ClearSnapCommand="{Binding DataContext.ClearDragSnapCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                            behaviors:HitboxInteractionBehavior.CommitTransformCommand="{Binding DataContext.CommitTransformCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
                                                         <Thumb.Style>
                                                             <Style TargetType="Thumb">
@@ -650,6 +755,29 @@
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
+
+                                    <!-- Guías magnéticas al arrastrar (cian punteado, sin interceptar clics) -->
+                                    <ItemsControl ItemsSource="{Binding ActiveSnapLines}"
+                                                  IsHitTestVisible="False"
+                                                  Panel.ZIndex="9999">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <Canvas Width="854" Height="480" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Line X1="{Binding X1}"
+                                                      Y1="{Binding Y1}"
+                                                      X2="{Binding X2}"
+                                                      Y2="{Binding Y2}"
+                                                      Stroke="#22D3EE"
+                                                      StrokeThickness="1.2"
+                                                      StrokeDashArray="4,3" />
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    </Grid>
                                 </Border>
                             </Viewbox>
                             </Grid>

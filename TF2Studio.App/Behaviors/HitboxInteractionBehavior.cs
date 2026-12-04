@@ -54,6 +54,20 @@ public static class HitboxInteractionBehavior
             typeof(HitboxInteractionBehavior),
             new PropertyMetadata(null));
 
+    public static readonly DependencyProperty SnapCommandProperty =
+        DependencyProperty.RegisterAttached(
+            "SnapCommand",
+            typeof(ICommand),
+            typeof(HitboxInteractionBehavior),
+            new PropertyMetadata(null));
+
+    public static readonly DependencyProperty ClearSnapCommandProperty =
+        DependencyProperty.RegisterAttached(
+            "ClearSnapCommand",
+            typeof(ICommand),
+            typeof(HitboxInteractionBehavior),
+            new PropertyMetadata(null));
+
     private static readonly DependencyProperty StartSnapshotProperty =
         DependencyProperty.RegisterAttached(
             "StartSnapshot",
@@ -78,6 +92,18 @@ public static class HitboxInteractionBehavior
 
     public static void SetCommitTransformCommand(DependencyObject obj, ICommand? value) =>
         obj.SetValue(CommitTransformCommandProperty, value);
+
+    public static ICommand? GetSnapCommand(DependencyObject obj) =>
+        (ICommand?)obj.GetValue(SnapCommandProperty);
+
+    public static void SetSnapCommand(DependencyObject obj, ICommand? value) =>
+        obj.SetValue(SnapCommandProperty, value);
+
+    public static ICommand? GetClearSnapCommand(DependencyObject obj) =>
+        (ICommand?)obj.GetValue(ClearSnapCommandProperty);
+
+    public static void SetClearSnapCommand(DependencyObject obj, ICommand? value) =>
+        obj.SetValue(ClearSnapCommandProperty, value);
 
     private static void OnDragModeChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
@@ -119,7 +145,11 @@ public static class HitboxInteractionBehavior
 
         thumb.SetValue(
             StartSnapshotProperty,
-            new HitboxSnapshot(target.CanvasX, target.CanvasY, target.CanvasWidth, target.CanvasHeight));
+            new HitboxSnapshot(target.CanvasX, target.CanvasY, target.CanvasWidth, target.CanvasHeight)
+            {
+                VirtualX = target.CanvasX,
+                VirtualY = target.CanvasY
+            });
     }
 
     private static void OnDragDelta(object sender, DragDeltaEventArgs e)
@@ -139,8 +169,36 @@ public static class HitboxInteractionBehavior
         {
             case HitboxDragMode.Move:
             {
-                var nextX = Math.Clamp(x + e.HorizontalChange, 0.0, Math.Max(0.0, CanvasWidth - w));
-                var nextY = Math.Clamp(y + e.VerticalChange, 0.0, Math.Max(0.0, CanvasHeight - h));
+                var snapshot = (HitboxSnapshot?)thumb.GetValue(StartSnapshotProperty);
+                var baseX = snapshot?.VirtualX ?? x;
+                var baseY = snapshot?.VirtualY ?? y;
+                var nextX = Math.Clamp(baseX + e.HorizontalChange, 0.0, Math.Max(0.0, CanvasWidth - w));
+                var nextY = Math.Clamp(baseY + e.VerticalChange, 0.0, Math.Max(0.0, CanvasHeight - h));
+                if (snapshot is not null)
+                {
+                    snapshot.VirtualX = nextX;
+                    snapshot.VirtualY = nextY;
+                }
+
+                var snapCmd = GetSnapCommand(thumb);
+                if (snapCmd is not null)
+                {
+                    var disableSnap = Keyboard.Modifiers.HasFlag(ModifierKeys.Alt);
+                    var request = new HitboxSnapRequest(
+                        target,
+                        nextX,
+                        nextY,
+                        w,
+                        h,
+                        disableSnap,
+                        (adjustedX, adjustedY) => target.PreviewBounds(adjustedX, adjustedY, w, h));
+                    if (snapCmd.CanExecute(request))
+                    {
+                        snapCmd.Execute(request);
+                        break;
+                    }
+                }
+
                 target.PreviewBounds(nextX, nextY, w, h);
                 break;
             }
@@ -195,6 +253,12 @@ public static class HitboxInteractionBehavior
         var snapshot = (HitboxSnapshot?)thumb.GetValue(StartSnapshotProperty);
         thumb.SetValue(StartSnapshotProperty, null);
 
+        var clearSnapCmd = GetClearSnapCommand(thumb);
+        if (clearSnapCmd?.CanExecute(null) == true)
+        {
+            clearSnapCmd.Execute(null);
+        }
+
         if (snapshot is null)
         {
             return;
@@ -218,8 +282,21 @@ public static class HitboxInteractionBehavior
         }
     }
 
-    private sealed record HitboxSnapshot(double X, double Y, double Width, double Height);
+    private sealed record HitboxSnapshot(double X, double Y, double Width, double Height)
+    {
+        public double VirtualX { get; set; }
+        public double VirtualY { get; set; }
+    }
 }
+
+public sealed record HitboxSnapRequest(
+    IHudHitboxTarget Target,
+    double CandidateX,
+    double CandidateY,
+    double Width,
+    double Height,
+    bool DisableSnap,
+    Action<double, double> ApplyAdjustedPosition);
 
 public sealed record HitboxTransformCommit(
     IHudHitboxTarget Target,

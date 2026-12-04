@@ -45,7 +45,12 @@ public sealed record HudElementSnapshot(
     bool ImageModifiedByUser = false,
     bool ScaleImage = false,
     bool BoundsModifiedByUser = false,
-    bool IsHiddenByUser = false);
+    bool IsHiddenByUser = false,
+    string? XPosMinmodeRaw = null,
+    string? YPosMinmodeRaw = null,
+    string? WideMinmodeRaw = null,
+    string? TallMinmodeRaw = null,
+    bool MinmodeBoundsModifiedByUser = false);
 
 public sealed partial class HudSubElementRenderItem : ObservableObject
 {
@@ -238,6 +243,19 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
     public bool ShowHiddenOutline => IsVisibleOnCanvas && (!Model.Visible || Model.IsHiddenByUser || Model.Alpha == 0);
     public Brush HiddenOutlineBrush => Model.IsHiddenByUser ? UserHiddenOutlineBrush : StockHiddenOutlineBrush;
     public string HiddenPreviewBadgeText => Model.IsHiddenByUser ? "oculto" : (!Model.Visible ? "visible 0" : "alpha 0");
+    public string LayerKindLabel => Model.IsParentContainer
+        ? "Contenedor"
+        : Kind switch
+        {
+            HudElementKind.Text => "Texto",
+            HudElementKind.Rectangle => "Panel",
+            HudElementKind.Circle => "Círculo",
+            HudElementKind.Image => "Imagen",
+            HudElementKind.Gif => "GIF",
+            _ => "Control"
+        };
+    public bool CanToggleLayerVisibility => !Model.IsRootScreenLocked && !Model.IsHudLayoutContainer;
+    public string LayerVisibilityIcon => Visible ? "Ocultar" : "Mostrar";
     public bool ShowGenericControlFallbackLabel =>
         IsGenericControlKind &&
         !Model.IsParentContainer &&
@@ -279,7 +297,7 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
     };
 
     public string DisplayLabel => string.IsNullOrWhiteSpace(LabelText)
-        ? DisplayName
+        ? FriendlyName
         : ResolveDisplayText(LabelText);
 
     public void UpdateScheme(VdfDocument? schemeDocument)
@@ -293,16 +311,19 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
     public void UpdateCanvasVisibility(
         bool showHiddenElements,
         bool isAutoPreviewVisible = false,
-        bool isSuppressedByOverlap = false)
+        bool isSuppressedByOverlap = false,
+        bool isContextualVisible = true)
     {
         _isAutoPreviewVisible = isAutoPreviewVisible;
-        IsVisibleOnCanvas = (Visible && !isSuppressedByOverlap) || showHiddenElements || _isAutoPreviewVisible;
+        IsVisibleOnCanvas = isContextualVisible &&
+                            ((Visible && !isSuppressedByOverlap) || showHiddenElements || _isAutoPreviewVisible);
         ShowHiddenPreviewBadge = ShowHiddenOutline;
         RefreshHiddenHitboxMinimumSize();
         RefreshPreviewOpacity();
         OnPropertyChanged(nameof(ShowHiddenOutline));
         OnPropertyChanged(nameof(HiddenOutlineBrush));
         OnPropertyChanged(nameof(HiddenPreviewBadgeText));
+        OnPropertyChanged(nameof(LayerVisibilityIcon));
     }
 
     private void RefreshHiddenHitboxMinimumSize()
@@ -354,7 +375,9 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
         CanvasHeight = Math.Round(Math.Max(10.0, height), 1);
     }
 
-    public void SyncFromModel()
+    public void SyncFromModel() => SyncFromModel(useMinmode: false);
+
+    public void SyncFromModel(bool useMinmode)
     {
         _isSyncingFromModel = true;
         try
@@ -372,7 +395,9 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
             ShowHiddenPreviewBadge = ShowHiddenOutline;
             BgColorText = Model.BgColorRaw ?? Model.FillColorRaw ?? string.Empty;
             FgColorText = Model.FgColorRaw ?? string.Empty;
-            Font = Model.Font ?? string.Empty;
+            Font = (useMinmode && !string.IsNullOrWhiteSpace(Model.FontMinmode)
+                ? Model.FontMinmode
+                : Model.Font) ?? string.Empty;
             LabelText = Model.LabelText ?? string.Empty;
             Image = Model.Image ?? string.Empty;
 
@@ -398,6 +423,7 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
             OnPropertyChanged(nameof(ShowHiddenOutline));
             OnPropertyChanged(nameof(HiddenOutlineBrush));
             OnPropertyChanged(nameof(HiddenPreviewBadgeText));
+            OnPropertyChanged(nameof(LayerVisibilityIcon));
         }
         finally
         {
@@ -441,7 +467,9 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
         Model.CanvasY = CanvasY;
     }
 
-    public void CommitBoundsToModel()
+    public void CommitBoundsToModel() => CommitBoundsToModel(isMinmode: false);
+
+    public void CommitBoundsToModel(bool isMinmode)
     {
         if (Model.IsRootScreenLocked)
         {
@@ -466,26 +494,51 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
             Model.CanvasY = CanvasY;
             Model.CanvasWidth = CanvasWidth;
             Model.CanvasHeight = CanvasHeight;
-            Model.BoundsModifiedByUser = true;
 
-            Model.XPosRaw = _layoutResolver.ToVguiCoordinate(
-                localX,
-                containerW,
-                CanvasWidth,
-                Model.XPosRaw);
-            Model.YPosRaw = _layoutResolver.ToVguiCoordinate(
-                localY,
-                containerH,
-                CanvasHeight,
-                Model.YPosRaw);
-            Model.WideRaw = _layoutResolver.ToVguiSize(
-                CanvasWidth,
-                containerW,
-                Model.WideRaw);
-            Model.TallRaw = _layoutResolver.ToVguiSize(
-                CanvasHeight,
-                containerH,
-                Model.TallRaw);
+            if (isMinmode)
+            {
+                Model.MinmodeBoundsModifiedByUser = true;
+                Model.XPosMinmodeRaw = _layoutResolver.ToVguiCoordinate(
+                    localX,
+                    containerW,
+                    CanvasWidth,
+                    Model.XPosMinmodeRaw ?? Model.XPosRaw);
+                Model.YPosMinmodeRaw = _layoutResolver.ToVguiCoordinate(
+                    localY,
+                    containerH,
+                    CanvasHeight,
+                    Model.YPosMinmodeRaw ?? Model.YPosRaw);
+                Model.WideMinmodeRaw = _layoutResolver.ToVguiSize(
+                    CanvasWidth,
+                    containerW,
+                    Model.WideMinmodeRaw ?? Model.WideRaw);
+                Model.TallMinmodeRaw = _layoutResolver.ToVguiSize(
+                    CanvasHeight,
+                    containerH,
+                    Model.TallMinmodeRaw ?? Model.TallRaw);
+            }
+            else
+            {
+                Model.BoundsModifiedByUser = true;
+                Model.XPosRaw = _layoutResolver.ToVguiCoordinate(
+                    localX,
+                    containerW,
+                    CanvasWidth,
+                    Model.XPosRaw);
+                Model.YPosRaw = _layoutResolver.ToVguiCoordinate(
+                    localY,
+                    containerH,
+                    CanvasHeight,
+                    Model.YPosRaw);
+                Model.WideRaw = _layoutResolver.ToVguiSize(
+                    CanvasWidth,
+                    containerW,
+                    Model.WideRaw);
+                Model.TallRaw = _layoutResolver.ToVguiSize(
+                    CanvasHeight,
+                    containerH,
+                    Model.TallRaw);
+            }
 
             RefreshBorderPreview();
             RefreshSubElementsForCurrentSize(fullRefresh: true);
@@ -527,7 +580,12 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
         Model.ImageModifiedByUser,
         Model.ScaleImage,
         Model.BoundsModifiedByUser,
-        Model.IsHiddenByUser);
+        Model.IsHiddenByUser,
+        Model.XPosMinmodeRaw,
+        Model.YPosMinmodeRaw,
+        Model.WideMinmodeRaw,
+        Model.TallMinmodeRaw,
+        Model.MinmodeBoundsModifiedByUser);
 
     public void ApplySnapshot(HudElementSnapshot snapshot)
     {
@@ -539,6 +597,11 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
         Model.YPosRaw = snapshot.YPosRaw;
         Model.WideRaw = snapshot.WideRaw;
         Model.TallRaw = snapshot.TallRaw;
+        Model.XPosMinmodeRaw = snapshot.XPosMinmodeRaw;
+        Model.YPosMinmodeRaw = snapshot.YPosMinmodeRaw;
+        Model.WideMinmodeRaw = snapshot.WideMinmodeRaw;
+        Model.TallMinmodeRaw = snapshot.TallMinmodeRaw;
+        Model.MinmodeBoundsModifiedByUser = snapshot.MinmodeBoundsModifiedByUser;
         Model.Visible = snapshot.Visible;
         Model.Alpha = snapshot.Alpha;
         Model.BgColorRaw = snapshot.BgColorRaw;

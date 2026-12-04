@@ -333,57 +333,8 @@ public sealed class HudScreenParser
             }
         }
 
-        // Segunda pasada: resolver cadenas pin_to_sibling (C -> B -> A)
-        var maxPasses = Math.Clamp(screenDoc.Elements.Count, 1, 10);
-        for (var pass = 0; pass < maxPasses; pass++)
-        {
-            var changed = false;
-            foreach (var element in screenDoc.Elements)
-            {
-                if (string.IsNullOrWhiteSpace(element.PinToSibling))
-                {
-                    continue;
-                }
-
-                if (elementsByKey.TryGetValue(element.PinToSibling.Trim(), out var sibling) &&
-                    !ReferenceEquals(sibling, element))
-                {
-                    var siblingRect = new ResolvedRect(
-                        sibling.CanvasX,
-                        sibling.CanvasY,
-                        sibling.CanvasWidth,
-                        sibling.CanvasHeight);
-
-                    var pinned = _layoutResolver.ResolvePinnedElement(
-                        element.XPosRaw,
-                        element.YPosRaw,
-                        element.WideRaw,
-                        element.TallRaw,
-                        siblingRect,
-                        element.PinToSiblingCorner,
-                        element.PinCornerToSibling,
-                        element.ParentContainerWidth,
-                        element.ParentContainerHeight);
-
-                    if (Math.Abs(element.CanvasX - pinned.X) > 0.01 ||
-                        Math.Abs(element.CanvasY - pinned.Y) > 0.01 ||
-                        Math.Abs(element.CanvasWidth - pinned.Width) > 0.01 ||
-                        Math.Abs(element.CanvasHeight - pinned.Height) > 0.01)
-                    {
-                        element.CanvasX = pinned.X;
-                        element.CanvasY = pinned.Y;
-                        element.CanvasWidth = pinned.Width;
-                        element.CanvasHeight = pinned.Height;
-                        changed = true;
-                    }
-                }
-            }
-
-            if (!changed)
-            {
-                break;
-            }
-        }
+        // Segunda pasada: resolver cadenas pin_to_sibling en orden topológico (C -> B -> A)
+        ResolvePinnedChainsTopologically(screenDoc.Elements, elementsByKey, useMinmode: false);
 
         // Resolver subelementos respecto al tamaño final del elemento padre
         foreach (var element in screenDoc.Elements)
@@ -395,6 +346,229 @@ public sealed class HudScreenParser
         }
 
         return screenDoc;
+    }
+
+    public void ResolveLayoutForMode(HudScreenDocument screenDoc, bool useMinmode)
+    {
+        ArgumentNullException.ThrowIfNull(screenDoc);
+        screenDoc.IsMinmodeLayoutActive = useMinmode;
+
+        var elementsByKey = new Dictionary<string, HudVisualElement>(StringComparer.OrdinalIgnoreCase);
+        foreach (var el in screenDoc.Elements)
+        {
+            elementsByKey[el.Id] = el;
+            if (!string.IsNullOrWhiteSpace(el.FieldName))
+            {
+                elementsByKey[el.FieldName] = el;
+            }
+        }
+
+        // 1. Resolver contenedor padre principal si existe
+        HudVisualElement? primaryContainer = screenDoc.HudLayoutContainer
+            ?? screenDoc.Elements.FirstOrDefault(e => e.IsParentContainer && !PromotedParentContainerNames.Contains(e.Id));
+
+        if (primaryContainer is not null)
+        {
+            var cRect = _layoutResolver.ResolveElement(
+                primaryContainer.XPosRaw,
+                primaryContainer.YPosRaw,
+                primaryContainer.WideRaw,
+                primaryContainer.TallRaw,
+                primaryContainer.XPosMinmodeRaw,
+                primaryContainer.YPosMinmodeRaw,
+                primaryContainer.WideMinmodeRaw,
+                primaryContainer.TallMinmodeRaw,
+                useMinmode);
+
+            primaryContainer.CanvasX = cRect.X;
+            primaryContainer.CanvasY = cRect.Y;
+            primaryContainer.CanvasWidth = cRect.Width;
+            primaryContainer.CanvasHeight = cRect.Height;
+
+            if (screenDoc.HudLayoutContainer is null || ReferenceEquals(primaryContainer, screenDoc.HudLayoutContainer))
+            {
+                var matchingSibling = screenDoc.Elements.FirstOrDefault(e =>
+                    e.IsParentContainer && string.Equals(e.Id, primaryContainer.Id, StringComparison.OrdinalIgnoreCase));
+                if (matchingSibling is not null && !ReferenceEquals(matchingSibling, primaryContainer))
+                {
+                    matchingSibling.CanvasX = cRect.X;
+                    matchingSibling.CanvasY = cRect.Y;
+                    matchingSibling.CanvasWidth = cRect.Width;
+                    matchingSibling.CanvasHeight = cRect.Height;
+                }
+            }
+        }
+
+        // 2. Resolver contenedores promovidos (p. ej. TopBar)
+        foreach (var el in screenDoc.Elements.Where(e => e.IsParentContainer && PromotedParentContainerNames.Contains(e.Id)))
+        {
+            var rect = _layoutResolver.ResolveElement(
+                el.XPosRaw,
+                el.YPosRaw,
+                el.WideRaw,
+                el.TallRaw,
+                el.XPosMinmodeRaw,
+                el.YPosMinmodeRaw,
+                el.WideMinmodeRaw,
+                el.TallMinmodeRaw,
+                useMinmode);
+            el.CanvasX = rect.X;
+            el.CanvasY = rect.Y;
+            el.CanvasWidth = rect.Width;
+            el.CanvasHeight = rect.Height;
+        }
+
+        // 3. Resolver hijos y elementos independientes usando modo normal o *_minmode
+        foreach (var el in screenDoc.Elements)
+        {
+            if (el.IsParentContainer)
+            {
+                continue;
+            }
+
+            if (!string.IsNullOrWhiteSpace(el.ParentContainerId) &&
+                (elementsByKey.TryGetValue(el.ParentContainerId, out var parentEl) ||
+                 (screenDoc.HudLayoutContainer is { } hlc && string.Equals(hlc.Id, el.ParentContainerId, StringComparison.OrdinalIgnoreCase) && (parentEl = hlc) is not null)))
+            {
+                var localRect = _layoutResolver.ResolveElement(
+                    el.XPosRaw,
+                    el.YPosRaw,
+                    el.WideRaw,
+                    el.TallRaw,
+                    el.XPosMinmodeRaw,
+                    el.YPosMinmodeRaw,
+                    el.WideMinmodeRaw,
+                    el.TallMinmodeRaw,
+                    useMinmode,
+                    parentEl.CanvasWidth,
+                    parentEl.CanvasHeight);
+
+                el.ParentOffsetX = parentEl.CanvasX;
+                el.ParentOffsetY = parentEl.CanvasY;
+                el.ParentContainerWidth = parentEl.CanvasWidth;
+                el.ParentContainerHeight = parentEl.CanvasHeight;
+                el.CanvasX = parentEl.CanvasX + localRect.X;
+                el.CanvasY = parentEl.CanvasY + localRect.Y;
+                el.CanvasWidth = localRect.Width;
+                el.CanvasHeight = localRect.Height;
+            }
+            else
+            {
+                var rect = _layoutResolver.ResolveElement(
+                    el.XPosRaw,
+                    el.YPosRaw,
+                    el.WideRaw,
+                    el.TallRaw,
+                    el.XPosMinmodeRaw,
+                    el.YPosMinmodeRaw,
+                    el.WideMinmodeRaw,
+                    el.TallMinmodeRaw,
+                    useMinmode);
+
+                el.CanvasX = rect.X;
+                el.CanvasY = rect.Y;
+                el.CanvasWidth = rect.Width;
+                el.CanvasHeight = rect.Height;
+            }
+        }
+
+        // 4. Resolver dependencias pin_to_sibling en orden topológico
+        ResolvePinnedChainsTopologically(screenDoc.Elements, elementsByKey, useMinmode);
+
+        // 5. Actualizar subelementos con el tamaño actual
+        foreach (var el in screenDoc.Elements)
+        {
+            if (el.SourceBlock is not null && !PromotedParentContainerNames.Contains(el.Id))
+            {
+                PopulateSubElements(_layoutResolver, el, el.SourceBlock);
+            }
+        }
+    }
+
+    private void ResolvePinnedChainsTopologically(
+        IReadOnlyList<HudVisualElement> elements,
+        IReadOnlyDictionary<string, HudVisualElement> elementsByKey,
+        bool useMinmode)
+    {
+        var visited = new HashSet<HudVisualElement>();
+        var visiting = new HashSet<HudVisualElement>();
+
+        foreach (var element in elements)
+        {
+            ResolveElementPinRecursive(element);
+        }
+
+        void ResolveElementPinRecursive(HudVisualElement element)
+        {
+            if (visited.Contains(element))
+            {
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(element.PinToSibling))
+            {
+                visited.Add(element);
+                return;
+            }
+
+            if (!elementsByKey.TryGetValue(element.PinToSibling.Trim(), out var sibling) ||
+                ReferenceEquals(sibling, element))
+            {
+                visited.Add(element);
+                return;
+            }
+
+            if (!visiting.Add(element))
+            {
+                // Ciclo detectado: detener recursión de forma segura
+                return;
+            }
+
+            try
+            {
+                ResolveElementPinRecursive(sibling);
+
+                var siblingRect = new ResolvedRect(
+                    sibling.CanvasX,
+                    sibling.CanvasY,
+                    sibling.CanvasWidth,
+                    sibling.CanvasHeight);
+
+                var effX = useMinmode && !string.IsNullOrWhiteSpace(element.XPosMinmodeRaw)
+                    ? element.XPosMinmodeRaw
+                    : element.XPosRaw;
+                var effY = useMinmode && !string.IsNullOrWhiteSpace(element.YPosMinmodeRaw)
+                    ? element.YPosMinmodeRaw
+                    : element.YPosRaw;
+                var effW = useMinmode && !string.IsNullOrWhiteSpace(element.WideMinmodeRaw)
+                    ? element.WideMinmodeRaw
+                    : element.WideRaw;
+                var effH = useMinmode && !string.IsNullOrWhiteSpace(element.TallMinmodeRaw)
+                    ? element.TallMinmodeRaw
+                    : element.TallRaw;
+
+                var pinned = _layoutResolver.ResolvePinnedElement(
+                    effX,
+                    effY,
+                    effW,
+                    effH,
+                    siblingRect,
+                    element.PinToSiblingCorner,
+                    element.PinCornerToSibling,
+                    element.ParentContainerWidth,
+                    element.ParentContainerHeight);
+
+                element.CanvasX = pinned.X;
+                element.CanvasY = pinned.Y;
+                element.CanvasWidth = pinned.Width;
+                element.CanvasHeight = pinned.Height;
+                visited.Add(element);
+            }
+            finally
+            {
+                visiting.Remove(element);
+            }
+        }
     }
 
     public void SyncElementToVdf(HudScreenDocument screenDocument, HudVisualElement element)
@@ -495,6 +669,29 @@ public sealed class HudScreenParser
         targetBlock.SetProperty("ypos", element.YPosRaw);
         targetBlock.SetProperty("wide", element.WideRaw);
         targetBlock.SetProperty("tall", element.TallRaw);
+        if (element.MinmodeBoundsModifiedByUser)
+        {
+            if (!string.IsNullOrWhiteSpace(element.XPosMinmodeRaw))
+            {
+                targetBlock.SetProperty("xpos_minmode", element.XPosMinmodeRaw);
+            }
+
+            if (!string.IsNullOrWhiteSpace(element.YPosMinmodeRaw))
+            {
+                targetBlock.SetProperty("ypos_minmode", element.YPosMinmodeRaw);
+            }
+
+            if (!string.IsNullOrWhiteSpace(element.WideMinmodeRaw))
+            {
+                targetBlock.SetProperty("wide_minmode", element.WideMinmodeRaw);
+            }
+
+            if (!string.IsNullOrWhiteSpace(element.TallMinmodeRaw))
+            {
+                targetBlock.SetProperty("tall_minmode", element.TallMinmodeRaw);
+            }
+        }
+
         targetBlock.SetProperty("visible", element.Visible ? "1" : "0");
 
         if (element.IsAddedByEditor || targetBlock.FindProperty("enabled") is not null || !element.Enabled)
@@ -753,6 +950,55 @@ public sealed class HudScreenParser
             .Where(e => !ReferenceEquals(e, container) &&
                         string.Equals(e.ParentContainerId, container.Id, StringComparison.OrdinalIgnoreCase))
             .ToList();
+
+        if (screenDocument.IsMinmodeLayoutActive)
+        {
+            var anyMinmodeChange = container.MinmodeBoundsModifiedByUser ||
+                                   children.Any(c => c.MinmodeBoundsModifiedByUser);
+            if (!anyMinmodeChange)
+            {
+                return false;
+            }
+
+            foreach (var child in children)
+            {
+                if (child.MinmodeBoundsModifiedByUser)
+                {
+                    SyncElementToVdf(screenDocument, child);
+                }
+            }
+
+            if (container.MinmodeBoundsModifiedByUser)
+            {
+                if (!string.IsNullOrWhiteSpace(container.XPosMinmodeRaw))
+                {
+                    containerBlock.SetProperty("xpos_minmode", container.XPosMinmodeRaw);
+                }
+
+                if (!string.IsNullOrWhiteSpace(container.YPosMinmodeRaw))
+                {
+                    containerBlock.SetProperty("ypos_minmode", container.YPosMinmodeRaw);
+                }
+
+                if (!string.IsNullOrWhiteSpace(container.WideMinmodeRaw))
+                {
+                    containerBlock.SetProperty("wide_minmode", container.WideMinmodeRaw);
+                }
+
+                if (!string.IsNullOrWhiteSpace(container.TallMinmodeRaw))
+                {
+                    containerBlock.SetProperty("tall_minmode", container.TallMinmodeRaw);
+                }
+            }
+
+            SyncExistingContainerMinmodeSize(containerBlock, container, children);
+            if (!container.IsHudLayoutContainer)
+            {
+                SyncElementToVdf(screenDocument, container);
+            }
+
+            return container.IsHudLayoutContainer;
+        }
 
         var anyChildNeedsSync = children.Any(c =>
             c.BoundsModifiedByUser ||
@@ -1339,6 +1585,11 @@ public sealed class HudScreenParser
             YPosRaw = yposRaw,
             WideRaw = wideRaw,
             TallRaw = tallRaw,
+            XPosMinmodeRaw = block.GetPropertyValue("xpos_minmode"),
+            YPosMinmodeRaw = block.GetPropertyValue("ypos_minmode"),
+            WideMinmodeRaw = block.GetPropertyValue("wide_minmode"),
+            TallMinmodeRaw = block.GetPropertyValue("tall_minmode"),
+            FontMinmode = block.GetPropertyValue("font_minmode"),
             Visible = visible,
             Enabled = enabled,
             ZPos = zpos,
