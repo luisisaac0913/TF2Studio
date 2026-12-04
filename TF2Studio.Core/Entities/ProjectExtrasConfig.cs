@@ -12,13 +12,15 @@ public sealed class ProjectExtrasConfig
     public ViewmodelExtrasSettings Visual { get; set; } = new();
     public ClassConfigSettings Controls { get; set; } = new();
     public GameplayExtrasSettings Gameplay { get; set; } = new();
+    public CrosshairSettings Crosshair { get; set; } = new();
 
     public ProjectExtrasConfig Clone() => new()
     {
         Audio = Audio.Clone(),
         Visual = Visual.Clone(),
         Controls = Controls.Clone(),
-        Gameplay = Gameplay.Clone()
+        Gameplay = Gameplay.Clone(),
+        Crosshair = Crosshair.Clone()
     };
 }
 
@@ -167,6 +169,34 @@ public sealed class ClassOverrideSettings
         DrawViewmodel = DrawViewmodel,
         AutoHeal = AutoHeal,
         AutoReload = AutoReload
+    };
+}
+
+public sealed class CrosshairSettings
+{
+    public bool UseHudCrosshair { get; set; }
+    public bool HideGameCrosshairWhenHudActive { get; set; } = true;
+    public string CrosshairGlyph { get; set; } = "+";
+    public string FontName { get; set; } = "HudFontMediumBold";
+    public int Size { get; set; } = 28;
+    public string ColorRgba { get; set; } = "0 255 128 255";
+    public int OpacityPercent { get; set; } = 100;
+    public double GameCrosshairScale { get; set; } = 32.0;
+    public string GameCrosshairFile { get; set; } = "";
+    public string GameCrosshairColor { get; set; } = "0 255 0 255";
+
+    public CrosshairSettings Clone() => new()
+    {
+        UseHudCrosshair = UseHudCrosshair,
+        HideGameCrosshairWhenHudActive = HideGameCrosshairWhenHudActive,
+        CrosshairGlyph = CrosshairGlyph,
+        FontName = FontName,
+        Size = Size,
+        ColorRgba = ColorRgba,
+        OpacityPercent = OpacityPercent,
+        GameCrosshairScale = GameCrosshairScale,
+        GameCrosshairFile = GameCrosshairFile,
+        GameCrosshairColor = GameCrosshairColor
     };
 }
 

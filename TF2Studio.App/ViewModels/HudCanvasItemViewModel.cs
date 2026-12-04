@@ -249,7 +249,7 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
         {
             HudElementKind.Text => "Texto",
             HudElementKind.Rectangle => "Panel",
-            HudElementKind.Circle => "Círculo",
+            HudElementKind.Circle => "CÃ­rculo",
             HudElementKind.Image => "Imagen",
             HudElementKind.Gif => "GIF",
             _ => "Control"
@@ -479,7 +479,13 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
         _isCommittingBounds = true;
         try
         {
-            var clamped = VguiLayoutResolver.ClampBoundsToCanvas(CanvasX, CanvasY, CanvasWidth, CanvasHeight);
+            var clamped = VguiLayoutResolver.ClampBoundsToCanvas(
+                CanvasX,
+                CanvasY,
+                CanvasWidth,
+                CanvasHeight,
+                _layoutResolver.CanvasWidth,
+                _layoutResolver.CanvasHeight);
             CanvasWidth = clamped.Width;
             CanvasHeight = clamped.Height;
             CanvasX = clamped.X;
@@ -487,8 +493,8 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
 
             var localX = CanvasX - Model.ParentOffsetX;
             var localY = CanvasY - Model.ParentOffsetY;
-            var containerW = Model.ParentContainerWidth ?? VguiLayoutResolver.DefaultCanvasWidth;
-            var containerH = Model.ParentContainerHeight ?? VguiLayoutResolver.DefaultCanvasHeight;
+            var containerW = Model.ParentContainerWidth ?? _layoutResolver.CanvasWidth;
+            var containerH = Model.ParentContainerHeight ?? _layoutResolver.CanvasHeight;
 
             Model.CanvasX = CanvasX;
             Model.CanvasY = CanvasY;

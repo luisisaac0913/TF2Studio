@@ -490,12 +490,25 @@ Implementación completa de la Rama 2 de `docs/PLAN_SIGUIENTE_NIVEL.md`:
   - Al pulsar **Quitar** (`ClearHitsound` / `ClearKillsound`) o guardar sin ruta personalizada, `Tf2AudioAssetService.DeleteProjectAudio` elimina `sound/ui/hitsound.wav` / `killsound.wav` (y carpetas vacías) del proyecto y `HudScreenService.InstallToCustomAsync` ejecuta `CleanOrphanedAudioFiles` para limpiar restos en `tf/custom/<hud>/sound/ui/`.
   - Pruebas actualizadas en `TF2Studio.Tests/Phase18ProjectExtrasTests.cs` (`0` advertencias, `0` errores, `176/176` superadas).
 
+---
 
+## Fase 21 — Multiselección, Relación de Aspecto y Módulo de Miras (`feat/pro-multiseleccion-y-miras`, Rama 3)
 
+### Cambios realizados
 
+- [x] **Selección múltiple, marquesina y alineación en bloque (`CanvasAlignmentCalculator`, `HudUndoActions`, `CanvasMarqueeBehavior`, `HitboxInteractionBehavior`, `HudWorkspaceViewModel`, `HudWorkspaceView.xaml`):**
+  - Añadida selección múltiple con `Shift + Clic` y recuadro de arrastre (`CanvasMarqueeBehavior`) sobre el fondo del lienzo respetando los controles bloqueados o no visibles.
+  - Movimiento conjunto de todos los elementos seleccionados (`BatchDragDeltaCommand` / `ApplyBatchDragDeltaCommand`) con deshacer/rehacer atómico mediante `BatchMoveElementsAction` y `BatchElementSnapshotChange`.
+  - Barra contextual de alineación rápida en bloque (`AlignLeft`, `AlignCenterH`, `AlignRight`, `AlignTop`, `AlignCenterV`, `AlignBottom`) calculada con `CanvasAlignmentCalculator.ComputeAlignedPositions`.
+- [x] **Selector de relación de aspecto (`VguiLayoutResolver`, `HudScreenParser`, `HudCanvasItemViewModel`, `HudWorkspaceViewModel`, `HudWorkspaceView.xaml`):**
+  - Parametrización de `CanvasWidth` (`854` en `16:9`, `768` en `16:10`, `640` en `4:3`, manteniendo `CanvasHeight = 480`) mediante `HudAspectRatio` y `SetAspectRatio` en `VguiLayoutResolver`.
+  - Selector `16:9` / `16:10` / `4:3` en la cabecera del lienzo que recalcula en vivo los elementos del lienzo (`ActiveCanvasWidth` / `ActiveCanvasHeight`), el recorte (`ClampBoundsToCanvas`) y las guías de encaje (`SnapGuideCalculator`).
+- [x] **Módulo de Miras (Crosshair) dentro de Proyecto (`ProjectExtrasConfig`, `HudCrosshairService`, `Tf2CfgGeneratorService`, `ProjectExtrasViewModel`, `ProjectExtrasWindow.xaml`):**
+  - Agregada la configuración `CrosshairSettings` en `ProjectExtrasConfig.cs` con opciones para **Mira del juego** (`crosshair`, `cl_crosshair_scale`, `cl_crosshair_file`, `cl_crosshair_red`/`green`/`blue`, `cl_crosshairalpha` en `Tf2CfgGeneratorService.BuildBaseCfg`) y **Mira centrada del HUD** (`TF2StudioCrosshair` con `CExLabel`, `xpos "cs-0.5"`, `ypos "cs-0.5"` y `proportionaltoparent "1"` gestionada en `scripts/hudlayout.res` mediante `HudCrosshairService` sin alterar `TF2StudioTransparentViewmodel` ni otros bloques).
+  - Nueva pestaña **Miras** en `ProjectExtrasWindow.xaml` (y `ProjectExtrasViewModel`) redactada en lenguaje natural, con selector de símbolo, tamaño, fuente, color RGBA con muestras y selector nativo, además de vista previa/resumen actualizada en **Resumen CFG**.
 
+### Verificación
 
-
-
-
-
+- `TF2Studio.App/Views/HudWorkspaceView.xaml` y `ProjectExtrasWindow.xaml`: UTF-8 con BOM verificado (`BOM=True`) y recursos `{StaticResource ...}` validados contra `App.xaml` y `Controls.xaml`.
+- `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **Correcta** — **0 advertencias, 0 errores**.
+- `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **180/180 pruebas superadas** (`0` fallidas, `0` omitidas), incluyendo los 4 tests nuevos de `TF2Studio.Tests/Phase21MultiSelectAspectAndCrosshairTests.cs`.

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using TF2Studio.Core.Entities;
 using TF2Studio.Core.Results;
+using TF2Studio.HUD.Models;
 
 namespace TF2Studio.HUD.Services;
 
@@ -65,6 +66,27 @@ public sealed class Tf2CfgGeneratorService
         sb.AppendLine($"hud_combattext_batching \"{(config.Gameplay.DamageBatching ? "1" : "0")}\"");
         sb.AppendLine($"hud_fastswitch \"{(config.Gameplay.FastWeaponSwitch ? "1" : "0")}\"");
         sb.AppendLine($"cl_autoreload \"{(config.Gameplay.AutoReload ? "1" : "0")}\"");
+        sb.AppendLine();
+
+        sb.AppendLine("// Mira");
+        var crosshair = config.Crosshair ?? new CrosshairSettings();
+        if (crosshair.UseHudCrosshair && crosshair.HideGameCrosshairWhenHudActive)
+        {
+            sb.AppendLine("crosshair \"0\"");
+        }
+        else
+        {
+            sb.AppendLine("crosshair \"1\"");
+            sb.AppendLine($"cl_crosshair_scale \"{Math.Clamp(crosshair.GameCrosshairScale, 8.0, 96.0).ToString("0.#", CultureInfo.InvariantCulture)}\"");
+            sb.AppendLine($"cl_crosshair_file \"{crosshair.GameCrosshairFile?.Trim() ?? string.Empty}\"");
+            var gameColor = HudColor.TryParseRgba(crosshair.GameCrosshairColor, out var parsedCrosshairColor)
+                ? parsedCrosshairColor
+                : new HudColor(0, 255, 0, 255);
+            sb.AppendLine($"cl_crosshair_red \"{gameColor.R.ToString(CultureInfo.InvariantCulture)}\"");
+            sb.AppendLine($"cl_crosshair_green \"{gameColor.G.ToString(CultureInfo.InvariantCulture)}\"");
+            sb.AppendLine($"cl_crosshair_blue \"{gameColor.B.ToString(CultureInfo.InvariantCulture)}\"");
+            sb.AppendLine($"cl_crosshairalpha \"{gameColor.A.ToString(CultureInfo.InvariantCulture)}\"");
+        }
 
         return sb.ToString();
     }
