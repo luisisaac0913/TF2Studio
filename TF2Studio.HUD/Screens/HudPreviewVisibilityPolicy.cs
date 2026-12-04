@@ -79,6 +79,68 @@ public static class HudPreviewVisibilityPolicy
             string.Equals(e.Id, "LocalPlayerStatsPanel", StringComparison.OrdinalIgnoreCase));
     }
 
+    private static readonly HashSet<string> ContextualOverlayExactIds = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "MvMScoreboard",
+        "mouseOverItemPanel",
+        "ClassHighlightPanel",
+        "NotificationsPresentPanel",
+        "armory_panel",
+        "TooltipPanel",
+        "RankTooltipPanel"
+    };
+
+    private static readonly string[] ContextualOverlayPrefixes =
+    [
+        "Explanation",
+        "MVMUpgrade"
+    ];
+
+    public static bool IsContextualOverlay(HudVisualElement element)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+
+        if (MatchesContextualOverlayKey(element.Id) || MatchesContextualOverlayKey(element.FieldName))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    public static bool ShouldShowContextualOverlay(
+        HudVisualElement element,
+        bool showContextualOverlays,
+        bool isSelected)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+        return !IsContextualOverlay(element) || showContextualOverlays || isSelected;
+    }
+
+    private static bool MatchesContextualOverlayKey(string? key)
+    {
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            return false;
+        }
+
+        var trimmed = key.Trim();
+        if (ContextualOverlayExactIds.Contains(trimmed))
+        {
+            return true;
+        }
+
+        foreach (var prefix in ContextualOverlayPrefixes)
+        {
+            if (trimmed.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public static bool IsBackgroundUtilityOverlay(HudVisualElement element)
     {
         ArgumentNullException.ThrowIfNull(element);

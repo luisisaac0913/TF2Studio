@@ -1,4 +1,6 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
@@ -14,6 +16,8 @@ public sealed partial class HomeViewModel : ObservableObject
     private readonly LoadProjectUseCase _loadProjectUseCase;
     private readonly RenameProjectUseCase _renameProjectUseCase;
     private readonly DeleteProjectUseCase _deleteProjectUseCase;
+    private readonly DuplicateProjectUseCase _duplicateProjectUseCase;
+    private readonly IRecentProjectsStore _recentProjectsStore;
     private readonly IDialogService _dialogService;
     private readonly IFilePickerService _filePickerService;
     private readonly INavigationService _navigationService;
@@ -42,6 +46,8 @@ public sealed partial class HomeViewModel : ObservableObject
         LoadProjectUseCase loadProjectUseCase,
         RenameProjectUseCase renameProjectUseCase,
         DeleteProjectUseCase deleteProjectUseCase,
+        DuplicateProjectUseCase duplicateProjectUseCase,
+        IRecentProjectsStore recentProjectsStore,
         IDialogService dialogService,
         IFilePickerService filePickerService,
         INavigationService navigationService,
@@ -53,6 +59,8 @@ public sealed partial class HomeViewModel : ObservableObject
         _loadProjectUseCase = loadProjectUseCase;
         _renameProjectUseCase = renameProjectUseCase;
         _deleteProjectUseCase = deleteProjectUseCase;
+        _duplicateProjectUseCase = duplicateProjectUseCase;
+        _recentProjectsStore = recentProjectsStore;
         _dialogService = dialogService;
         _filePickerService = filePickerService;
         _navigationService = navigationService;
@@ -174,6 +182,76 @@ public sealed partial class HomeViewModel : ObservableObject
         if (result.IsFailure)
         {
             await _dialogService.ShowMessageAsync("No se pudo borrar", result.ErrorMessage!, isError: true);
+            return;
+        }
+
+        await RefreshProjectsAsync();
+    }
+
+    [RelayCommand]
+    private async Task OpenProjectFolderAsync(RecentProjectItemViewModel? item)
+    {
+        if (item is null)
+        {
+            return;
+        }
+
+        item.IsMenuOpen = false;
+        if (string.IsNullOrWhiteSpace(item.RootDirectory) || !Directory.Exists(item.RootDirectory))
+        {
+            await _dialogService.ShowMessageAsync(
+                "Carpeta no encontrada",
+                $"La carpeta del proyecto ya no existe en disco:\n{item.RootDirectory}",
+                isError: true);
+            return;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = Path.GetFullPath(item.RootDirectory),
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            await _dialogService.ShowMessageAsync("No se pudo abrir la carpeta", ex.Message, isError: true);
+        }
+    }
+
+    [RelayCommand]
+    private async Task DuplicateProjectAsync(RecentProjectItemViewModel? item)
+    {
+        if (item is null)
+        {
+            return;
+        }
+
+        item.IsMenuOpen = false;
+        var result = await _duplicateProjectUseCase.ExecuteAsync(item.ProjectFilePath);
+        if (result.IsFailure)
+        {
+            await _dialogService.ShowMessageAsync("No se pudo duplicar", result.ErrorMessage!, isError: true);
+            return;
+        }
+
+        await RefreshProjectsAsync();
+    }
+
+    [RelayCommand]
+    private async Task RemoveFromRecentAsync(RecentProjectItemViewModel? item)
+    {
+        if (item is null)
+        {
+            return;
+        }
+
+        item.IsMenuOpen = false;
+        var result = await _recentProjectsStore.RemoveAsync(item.ProjectFilePath);
+        if (result.IsFailure)
+        {
+            await _dialogService.ShowMessageAsync("No se pudo quitar de recientes", result.ErrorMessage!, isError: true);
             return;
         }
 

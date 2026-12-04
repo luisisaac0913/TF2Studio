@@ -9,6 +9,7 @@ using TF2Studio.Application.Interfaces;
 using TF2Studio.Application.UseCases;
 using TF2Studio.App.Behaviors;
 using TF2Studio.App.Services;
+using TF2Studio.Core.DTOs;
 using TF2Studio.Core.Entities;
 using TF2Studio.HUD.Layout;
 using TF2Studio.HUD.Localization;
@@ -72,6 +73,24 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _showHiddenElements;
+
+    [ObservableProperty]
+    private bool _showContextualOverlays;
+
+    [ObservableProperty]
+    private bool _isMinmodePreview;
+
+    [ObservableProperty]
+    private bool _snapToGuidesEnabled = true;
+
+    [ObservableProperty]
+    private string _layerSearchText = string.Empty;
+
+    [ObservableProperty]
+    private bool _isTf2Configured;
+
+    [ObservableProperty]
+    private string _tf2InstallButtonTooltip = "Instalar HUD directamente en tf/custom/";
 
     [ObservableProperty]
     private bool _transparentViewmodelsEnabled;
@@ -187,6 +206,8 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
     public StudioProject Project { get; }
     public ObservableCollection<HudTreeNodeViewModel> ProjectTreeRoots { get; } = [];
     public ObservableCollection<HudCanvasItemViewModel> CanvasItems { get; } = [];
+    public ObservableCollection<HudCanvasItemViewModel> LayerItems { get; } = [];
+    public ObservableCollection<SnapGuideLine> ActiveSnapLines { get; } = [];
     public ObservableCollection<string> AvailableFonts { get; } = [];
     public ObservableCollection<string> AvailableGlobalFontFamilies { get; } = [];
 
@@ -201,6 +222,46 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
     partial void OnShowHiddenElementsChanged(bool value)
     {
         RefreshAllCanvasVisibilities();
+    }
+
+    partial void OnShowContextualOverlaysChanged(bool value)
+    {
+        RefreshAllCanvasVisibilities();
+    }
+
+    partial void OnLayerSearchTextChanged(string value)
+    {
+        RefreshLayerItems();
+    }
+
+    partial void OnIsMinmodePreviewChanged(bool value)
+    {
+        CommitInspectorUndoIfChanged();
+        ActiveSnapLines.Clear();
+        if (_activeScreenDocument is null)
+        {
+            return;
+        }
+
+        _hudScreenService.ResolveLayoutForMode(_activeScreenDocument, value);
+        foreach (var item in CanvasItems)
+        {
+            item.SyncFromModel(value);
+        }
+
+        RefreshAllCanvasVisibilities();
+        SyncInspectorFromSelection();
+        StatusMessage = value
+            ? "Vista previa: Modo compacto (cl_hud_minmode 1)."
+            : "Vista previa: Modo normal.";
+    }
+
+    partial void OnSnapToGuidesEnabledChanged(bool value)
+    {
+        if (!value)
+        {
+            ActiveSnapLines.Clear();
+        }
     }
 
     partial void OnTransparentViewmodelsEnabledChanged(bool value)
@@ -226,6 +287,12 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
         }
 
         SyncInspectorFromSelection();
+        if ((oldValue is not null && HudPreviewVisibilityPolicy.IsContextualOverlay(oldValue.Model)) ||
+            (newValue is not null && HudPreviewVisibilityPolicy.IsContextualOverlay(newValue.Model)))
+        {
+            RefreshAllCanvasVisibilities();
+        }
+
         OnPropertyChanged(nameof(HasSelectedItem));
         DeleteSelectedElementCommand.NotifyCanExecuteChanged();
     }
@@ -289,7 +356,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
         }
 
         SelectedItem.CanvasWidth = Math.Max(10.0, value);
-        SelectedItem.CommitBoundsToModel();
+        SelectedItem.CommitBoundsToModel(IsMinmodePreview);
         SyncContainerLayoutAndRefresh(SelectedItem);
         MarkDirty();
     }
@@ -302,7 +369,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
         }
 
         SelectedItem.CanvasHeight = Math.Max(10.0, value);
-        SelectedItem.CommitBoundsToModel();
+        SelectedItem.CommitBoundsToModel(IsMinmodePreview);
         SyncContainerLayoutAndRefresh(SelectedItem);
         MarkDirty();
     }
@@ -330,7 +397,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
         }
 
         SelectedItem.CanvasX = value;
-        SelectedItem.CommitBoundsToModel();
+        SelectedItem.CommitBoundsToModel(IsMinmodePreview);
         SyncContainerLayoutAndRefresh(SelectedItem);
         MarkDirty();
     }
@@ -343,7 +410,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
         }
 
         SelectedItem.CanvasY = value;
-        SelectedItem.CommitBoundsToModel();
+        SelectedItem.CommitBoundsToModel(IsMinmodePreview);
         SyncContainerLayoutAndRefresh(SelectedItem);
         MarkDirty();
     }
@@ -416,7 +483,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
             CanvasHeight = commit.OldHeight
         };
 
-        item.CommitBoundsToModel();
+        item.CommitBoundsToModel(IsMinmodePreview);
         SyncContainerLayoutAndRefresh(item);
         var after = item.CaptureSnapshot();
 
@@ -669,23 +736,181 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task SaveAsync()
+    private void ApplyDragSnap(HitboxSnapRequest? request)
+    {
+        if (request is null)
+        {
+            return;
+        }
+
+        if (!SnapToGuidesEnabled || request.DisableSnap)
+        {
+            ActiveSnapLines.Clear();
+            var clamped = VguiLayoutResolver.ClampBoundsToCanvas(
+                request.CandidateX,
+                request.CandidateY,
+                request.Width,
+                request.Height);
+            request.ApplyAdjustedPosition(clamped.X, clamped.Y);
+            return;
+        }
+
+        var draggedItem = request.Target as HudCanvasItemViewModel;
+        var draggedParentId = draggedItem?.Model.ParentContainerId;
+        var otherTargets = new List<SnapBoundsRect>(CanvasItems.Count);
+        foreach (var candidate in CanvasItems)
+        {
+            if (ReferenceEquals(candidate, draggedItem) || !candidate.IsVisibleOnCanvas)
+            {
+                continue;
+            }
+
+            var isOwnParent = !string.IsNullOrWhiteSpace(draggedParentId) &&
+                              candidate.Model.IsParentContainer &&
+                              string.Equals(candidate.Model.Id, draggedParentId, StringComparison.OrdinalIgnoreCase);
+            if (isOwnParent)
+            {
+                continue;
+            }
+
+            otherTargets.Add(new SnapBoundsRect(
+                candidate.CanvasX,
+                candidate.CanvasY,
+                candidate.CanvasWidth,
+                candidate.CanvasHeight,
+                IsVisible: candidate.IsVisibleOnCanvas,
+                IsExcludedParent: isOwnParent));
+        }
+
+        var snap = SnapGuideCalculator.ComputeSnap(
+            new SnapBoundsRect(request.CandidateX, request.CandidateY, request.Width, request.Height),
+            otherTargets);
+
+        ActiveSnapLines.Clear();
+        foreach (var guide in snap.Guides)
+        {
+            ActiveSnapLines.Add(guide);
+        }
+
+        request.ApplyAdjustedPosition(snap.X, snap.Y);
+    }
+
+    [RelayCommand]
+    private void ClearDragSnap() => ActiveSnapLines.Clear();
+
+    [RelayCommand]
+    private Task SaveAsync() => SaveCoreAsync();
+
+    private async Task<bool> SaveCoreAsync()
     {
         CommitInspectorUndoIfChanged();
         if (_activeScreenDocument is null)
         {
-            return;
+            return false;
         }
 
         var result = await _hudScreenService.SaveScreenAsync(_activeScreenDocument);
         if (result.IsFailure)
         {
             await _dialogService.ShowMessageAsync("Error al guardar", result.ErrorMessage!, isError: true);
-            return;
+            return false;
         }
 
         HasUnsavedChanges = false;
         StatusMessage = $"Guardado en {_activeScreenDocument.RelativePath}.";
+        return true;
+    }
+
+    [RelayCommand]
+    private async Task InstallToTf2DirectAsync()
+    {
+        if (HasUnsavedChanges && _activeScreenDocument is not null)
+        {
+            var saved = await SaveCoreAsync();
+            if (!saved)
+            {
+                return;
+            }
+        }
+
+        var detection = await _tf2InstallationService.DetectAsync();
+        await RefreshTf2ConfigurationStatusAsync(detection);
+
+        if (!detection.IsValid || string.IsNullOrWhiteSpace(detection.CustomDirectory))
+        {
+            var pickNow = await _dialogService.ConfirmActionAsync(
+                "Carpeta de TF2 no configurada",
+                "Aún no se ha detectado la carpeta 'tf/custom/' de Team Fortress 2.\n\n¿Deseas seleccionarla ahora?");
+            if (!pickNow)
+            {
+                return;
+            }
+
+            await ConfigureTf2FolderAsync();
+            detection = await _tf2InstallationService.DetectAsync();
+            await RefreshTf2ConfigurationStatusAsync(detection);
+            if (!detection.IsValid || string.IsNullOrWhiteSpace(detection.CustomDirectory))
+            {
+                return;
+            }
+        }
+
+        var customDir = detection.CustomDirectory;
+        var conflicts = _hudScreenService.DetectConflictingCustomHuds(customDir, Project.Name);
+        if (conflicts.Count > 0)
+        {
+            var proceed = await _dialogService.ConfirmActionAsync(
+                "Otro HUD detectado en tf/custom/",
+                $"Se encontró otro HUD instalado en tf/custom: {string.Join(", ", conflicts)}.\n\n¿Deseas instalar '{Project.Name}' de todas formas?");
+            if (!proceed)
+            {
+                return;
+            }
+        }
+
+        var targetDir = Path.Combine(customDir, Project.Name);
+        if (Directory.Exists(targetDir))
+        {
+            var overwrite = await _dialogService.ConfirmActionAsync(
+                "Sobrescribir HUD en tf/custom/",
+                $"Ya existe '{Project.Name}' en:\n{targetDir}\n\nSe creará automáticamente una copia de seguridad en Backups/ antes de actualizarlo. ¿Continuar?");
+            if (!overwrite)
+            {
+                return;
+            }
+        }
+
+        var installResult = await _hudScreenService.InstallToCustomAsync(Project, customDir);
+        if (installResult.IsFailure)
+        {
+            await _dialogService.ShowMessageAsync("Error al instalar en TF2", installResult.ErrorMessage!, isError: true);
+            return;
+        }
+
+        var info = installResult.Value!;
+        if (File.Exists(Path.Combine(info.InstalledDirectory, "cfg", "tf2studio_autoexec.cfg")))
+        {
+            var conflictReport = _hudScreenService.InspectAutoexecConflicts(customDir, Project.Name);
+            if (conflictReport.TfCfgAutoexecExists && !conflictReport.TfCfgAutoexecAlreadyExecsTf2Studio)
+            {
+                var addExec = await _dialogService.ConfirmActionAsync(
+                    "autoexec.cfg existente en tf/cfg/",
+                    $"Se encontró '{conflictReport.TfCfgAutoexecPath}'. ¿Deseas añadir 'exec tf2studio_autoexec' protegido con marcadores (con respaldo .bak)?");
+                if (addExec)
+                {
+                    await _hudScreenService.EnsureTfAutoexecExecAsync(conflictReport.TfCfgAutoexecPath);
+                }
+            }
+        }
+
+        StatusMessage = $"HUD instalado en {info.InstalledDirectory} ({info.FilesCopied} archivos).";
+        var summary = $"HUD instalado correctamente en:\n{info.InstalledDirectory}\n\nArchivos copiados: {info.FilesCopied}";
+        if (info.Warnings.Count > 0)
+        {
+            summary += "\n\nNotas y advertencias:\n" + string.Join("\n", info.Warnings);
+        }
+
+        await _dialogService.ShowMessageAsync("Instalación completada", summary);
     }
 
     [RelayCommand]
@@ -804,6 +1029,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
         await _fontRegistry.EnsureFontsLoadedAsync(Project.RootDirectory, _clientSchemeDocument);
         await _textureCache.EnsureInitializedAsync();
         await EnsureLocalizationLoadedAsync();
+        await RefreshTf2ConfigurationStatusAsync();
         foreach (var item in CanvasItems)
         {
             item.SyncFromModel();
@@ -935,6 +1161,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
         await _fontRegistry.EnsureFontsLoadedAsync(Project.RootDirectory, _clientSchemeDocument);
         await _textureCache.EnsureInitializedAsync();
         await EnsureLocalizationLoadedAsync();
+        await RefreshTf2ConfigurationStatusAsync();
 
         var firstAvailable = ProjectTreeRoots
             .SelectMany(r => r.Children)
@@ -1001,11 +1228,17 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
             treeNode.ExistsInProject = true;
         }
 
-        _activeScreenDocument = result.Value!;
-        if (_activeScreenDocument.HudLayoutContainer is { } hudLayoutContainer &&
+        var loadedDocument = result.Value!;
+        _activeScreenDocument = loadedDocument;
+        if (IsMinmodePreview)
+        {
+            _hudScreenService.ResolveLayoutForMode(loadedDocument, true);
+        }
+
+        if (loadedDocument.HudLayoutContainer is { } hudLayoutContainer &&
             HudPreviewVisibilityPolicy.ShouldIncludeInEditorCanvas(hudLayoutContainer))
         {
-            CanvasItems.Add(new HudCanvasItemViewModel(
+            var containerVm = new HudCanvasItemViewModel(
                 hudLayoutContainer,
                 Project.RootDirectory,
                 _layoutResolver,
@@ -1013,7 +1246,13 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
                 _clientSchemeDocument,
                 _fontRegistry,
                 _textureCache,
-                _localizationService));
+                _localizationService);
+            if (IsMinmodePreview)
+            {
+                containerVm.SyncFromModel(true);
+            }
+
+            CanvasItems.Add(containerVm);
         }
 
         foreach (var element in _activeScreenDocument.Elements)
@@ -1032,6 +1271,10 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
                 _fontRegistry,
                 _textureCache,
                 _localizationService);
+            if (IsMinmodePreview)
+            {
+                itemVm.SyncFromModel(true);
+            }
 
             CanvasItems.Add(itemVm);
         }
@@ -1367,7 +1610,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
         }
 
         var containerVm = CanvasItems.FirstOrDefault(c => ReferenceEquals(c.Model, container));
-        containerVm?.SyncFromModel();
+        containerVm?.SyncFromModel(IsMinmodePreview);
     }
 
     private void SyncChildrenOffsetFromContainer(HudCanvasItemViewModel container)
@@ -1446,8 +1689,43 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
         {
             var autoPreview = HudPreviewVisibilityPolicy.ShouldAutoPreview(allModels, item.Model);
             var suppressedOverlap = HudPreviewVisibilityPolicy.ShouldSuppressOverlapPreview(allModels, item.Model);
-            item.UpdateCanvasVisibility(ShowHiddenElements, autoPreview, suppressedOverlap);
+            var contextualVisible = HudPreviewVisibilityPolicy.ShouldShowContextualOverlay(
+                item.Model,
+                ShowContextualOverlays,
+                ReferenceEquals(item, SelectedItem));
+            item.UpdateCanvasVisibility(ShowHiddenElements, autoPreview, suppressedOverlap, contextualVisible);
         }
+
+        RefreshLayerItems();
+    }
+
+    private void RefreshLayerItems()
+    {
+        var query = LayerSearchText?.Trim();
+        var filtered = CanvasItems
+            .Where(item => string.IsNullOrEmpty(query) ||
+                           item.FriendlyName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                           item.TechnicalId.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                           item.DisplayLabel.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                           item.LayerKindLabel.Contains(query, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(item => item.CanvasZPos)
+            .ThenBy(item => item.FriendlyName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        LayerItems.Clear();
+        foreach (var item in filtered)
+        {
+            LayerItems.Add(item);
+        }
+    }
+
+    private async Task RefreshTf2ConfigurationStatusAsync(Tf2InstallationInfo? precomputed = null)
+    {
+        var info = precomputed ?? await _tf2InstallationService.DetectAsync();
+        IsTf2Configured = info.IsValid && !string.IsNullOrWhiteSpace(info.CustomDirectory);
+        Tf2InstallButtonTooltip = IsTf2Configured
+            ? $"Instalar directamente en {Path.Combine(info.CustomDirectory, Project.Name)}"
+            : "Carpeta de TF2 sin configurar (clic para detectar o elegir tf/custom/)";
     }
 
     private async Task EnsureLocalizationLoadedAsync()

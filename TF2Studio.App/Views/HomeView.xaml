@@ -143,9 +143,21 @@
                                                                 Style="{StaticResource PopupMenuItemButtonStyle}"
                                                                 Command="{Binding DataContext.OpenProjectItemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                                 CommandParameter="{Binding}" />
+                                                        <Button Content="Abrir carpeta"
+                                                                Style="{StaticResource PopupMenuItemButtonStyle}"
+                                                                Command="{Binding DataContext.OpenProjectFolderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                CommandParameter="{Binding}" />
+                                                        <Button Content="Duplicar proyecto"
+                                                                Style="{StaticResource PopupMenuItemButtonStyle}"
+                                                                Command="{Binding DataContext.DuplicateProjectCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                CommandParameter="{Binding}" />
                                                         <Button Content="Cambiar nombre"
                                                                 Style="{StaticResource PopupMenuItemButtonStyle}"
                                                                 Command="{Binding DataContext.RenameProjectItemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                CommandParameter="{Binding}" />
+                                                        <Button Content="Quitar de la lista"
+                                                                Style="{StaticResource PopupMenuItemButtonStyle}"
+                                                                Command="{Binding DataContext.RemoveFromRecentCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                                 CommandParameter="{Binding}" />
                                                         <Separator Margin="6,4" Background="{DynamicResource BorderBrush}" />
                                                         <Button Content="Borrar"

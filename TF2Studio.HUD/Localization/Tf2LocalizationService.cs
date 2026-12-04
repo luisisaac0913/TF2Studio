@@ -38,7 +38,10 @@ public sealed partial class Tf2LocalizationService
         ["numSniper"] = "1",
         ["numSpy"] = "1",
         ["waitingtoplay"] = "0",
-        ["spectators"] = "0"
+        ["spectators"] = "0",
+        ["EXPLANATIONNUMBER"] = "1",
+        ["attriblist"] = "+15% vel. movimiento",
+        ["taunt"] = "G"
     };
 
     [GeneratedRegex(@"%([A-Za-z0-9_]+)%")]

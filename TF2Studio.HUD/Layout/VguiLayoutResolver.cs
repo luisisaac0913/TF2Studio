@@ -122,6 +122,26 @@ public sealed class VguiLayoutResolver
         return new ResolvedRect(x, y, width, height);
     }
 
+    public ResolvedRect ResolveElement(
+        string? xposRaw,
+        string? yposRaw,
+        string? wideRaw,
+        string? tallRaw,
+        string? xposMinmodeRaw,
+        string? yposMinmodeRaw,
+        string? wideMinmodeRaw,
+        string? tallMinmodeRaw,
+        bool useMinmode,
+        double? parentWidth = null,
+        double? parentHeight = null)
+    {
+        var effX = useMinmode && !string.IsNullOrWhiteSpace(xposMinmodeRaw) ? xposMinmodeRaw : xposRaw;
+        var effY = useMinmode && !string.IsNullOrWhiteSpace(yposMinmodeRaw) ? yposMinmodeRaw : yposRaw;
+        var effW = useMinmode && !string.IsNullOrWhiteSpace(wideMinmodeRaw) ? wideMinmodeRaw : wideRaw;
+        var effH = useMinmode && !string.IsNullOrWhiteSpace(tallMinmodeRaw) ? tallMinmodeRaw : tallRaw;
+        return ResolveElement(effX, effY, effW, effH, parentWidth, parentHeight);
+    }
+
     public ResolvedRect ResolvePinnedElement(
         string? xposRaw,
         string? yposRaw,
@@ -237,9 +257,9 @@ public sealed class VguiLayoutResolver
             2 => (0, height),
             3 => (width, height),
             4 => (width / 2.0, 0),
-            5 => (width / 2.0, height),
-            6 => (0, height / 2.0),
-            7 => (width, height / 2.0),
+            5 => (width, height / 2.0),
+            6 => (width / 2.0, height),
+            7 => (0, height / 2.0),
             8 => (width / 2.0, height / 2.0),
             _ => (0, 0)
         };
@@ -260,14 +280,14 @@ public sealed class VguiLayoutResolver
 
         return trimmed.ToUpperInvariant() switch
         {
-            "PIN_TOPLEFT" or "TOP_LEFT" => 0,
-            "PIN_TOPRIGHT" or "TOP_RIGHT" => 1,
-            "PIN_BOTTOMLEFT" or "BOTTOM_LEFT" => 2,
-            "PIN_BOTTOMRIGHT" or "BOTTOM_RIGHT" => 3,
-            "PIN_CENTER_TOP" or "CENTER_TOP" => 4,
-            "PIN_CENTER_BOTTOM" or "CENTER_BOTTOM" => 5,
-            "PIN_CENTER_LEFT" or "CENTER_LEFT" => 6,
-            "PIN_CENTER_RIGHT" or "CENTER_RIGHT" => 7,
+            "PIN_TOPLEFT" or "TOP_LEFT" or "TOPLEFT" => 0,
+            "PIN_TOPRIGHT" or "TOP_RIGHT" or "TOPRIGHT" => 1,
+            "PIN_BOTTOMLEFT" or "BOTTOM_LEFT" or "BOTTOMLEFT" => 2,
+            "PIN_BOTTOMRIGHT" or "BOTTOM_RIGHT" or "BOTTOMRIGHT" => 3,
+            "PIN_CENTER_TOP" or "CENTER_TOP" or "CENTERTOP" => 4,
+            "PIN_CENTER_RIGHT" or "CENTER_RIGHT" or "CENTERRIGHT" => 5,
+            "PIN_CENTER_BOTTOM" or "CENTER_BOTTOM" or "CENTERBOTTOM" => 6,
+            "PIN_CENTER_LEFT" or "CENTER_LEFT" or "CENTERLEFT" => 7,
             "PIN_CENTER" or "CENTER" => 8,
             _ => 0
         };

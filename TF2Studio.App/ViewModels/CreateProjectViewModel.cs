@@ -45,10 +45,7 @@ public sealed partial class CreateProjectViewModel : ObservableObject
         _folderPickerService = folderPickerService;
         _preferencesStore = preferencesStore;
 
-        ProjectLocation = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-            "TF2Studio",
-            "Projects");
+        ProjectLocation = ProjectValidator.GetDefaultProjectsDirectory();
 
         _ = LoadDefaultDirectoryAsync();
     }
@@ -139,16 +136,23 @@ public sealed partial class CreateProjectViewModel : ObservableObject
     private async Task LoadDefaultDirectoryAsync()
     {
         var prefsResult = await _preferencesStore.LoadAsync();
-        if (prefsResult.IsSuccess &&
-            prefsResult.Value is not null &&
-            !string.IsNullOrWhiteSpace(prefsResult.Value.DefaultProjectsDirectory))
+        if (prefsResult.IsSuccess && prefsResult.Value is not null)
         {
-            ProjectLocation = prefsResult.Value.DefaultProjectsDirectory;
+            ProjectLocation = ProjectValidator.ResolveSafeProjectsDirectory(prefsResult.Value.DefaultProjectsDirectory);
+        }
+        else
+        {
+            ProjectLocation = ProjectValidator.GetDefaultProjectsDirectory();
         }
     }
 
     private async Task SaveDefaultDirectoryAsync(string directory)
     {
+        if (ProjectValidator.IsTemporaryDirectory(directory))
+        {
+            return;
+        }
+
         var prefsResult = await _preferencesStore.LoadAsync();
         var prefs = prefsResult.IsSuccess && prefsResult.Value is not null
             ? prefsResult.Value
