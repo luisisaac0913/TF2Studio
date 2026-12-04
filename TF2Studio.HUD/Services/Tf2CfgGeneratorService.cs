@@ -43,6 +43,9 @@ public sealed class Tf2CfgGeneratorService
             sb.AppendLine("mat_motion_blur_enabled \"1\"");
             sb.AppendLine("mat_motion_blur_strength \"0\"");
             sb.AppendLine("mat_disable_bloom \"1\"");
+            sb.AppendLine("mat_hdr_level \"0\"");
+            sb.AppendLine("mat_colcorrection_disableentities \"1\"");
+            sb.AppendLine("mat_colorcorrection \"0\"");
         }
 
         sb.AppendLine();

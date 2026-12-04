@@ -4,7 +4,8 @@ public sealed record HudScreenDefinition(
     string Id,
     string Category,
     string DisplayName,
-    string RelativePath);
+    string RelativePath,
+    string? TargetBlockName = null);
 
 /// <summary>
 /// Catálogo amigable en español de las pantallas editables del HUD mapeadas a archivos .res reales de TF2.
@@ -29,7 +30,13 @@ public static class HudScreenCatalog
         new("ammo", InGameCategory, "Munición", "resource/ui/hudammoweapons.res"),
         new("scoreboard", InGameCategory, "Marcador", "resource/ui/scoreboard.res"),
         new("match_timer", InGameCategory, "Tiempo de partida", "resource/ui/hudobjectivetimepanel.res"),
-        new("medic_charge", InGameCategory, "Carga Medic", "resource/ui/hudmediccharge.res")
+        new("medic_charge", InGameCategory, "Carga Medic", "resource/ui/hudmediccharge.res"),
+        new("damage_numbers", InGameCategory, "Números de daño", "resource/ui/huddamageaccount.res"),
+        new("item_effect_meter", InGameCategory, "Medidor de ítem / clase", "resource/ui/huditemeffectmeter.res"),
+        new("target_id", InGameCategory, "Target ID (Al apuntar)", "resource/ui/targetid.res"),
+        new("killfeed", InGameCategory, "Killfeed (Registro de bajas)", "scripts/hudlayout.res", TargetBlockName: "HudDeathNotice"),
+        new("freeze_panel", InGameCategory, "Panel de muerte", "resource/ui/freezepanel_basic.res"),
+        new("spectator_health", InGameCategory, "Salud de espectador", "resource/ui/spectatorguihealth.res")
     ];
 
     public static HudScreenDefinition? FindById(string id) =>

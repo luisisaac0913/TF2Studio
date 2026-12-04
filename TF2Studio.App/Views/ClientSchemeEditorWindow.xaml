@@ -1,0 +1,438 @@
+﻿<ui:FluentWindow x:Class="TF2Studio.App.Views.ClientSchemeEditorWindow"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+                 xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+                 xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 mc:Ignorable="d"
+                 Title="{Binding WindowTitle}"
+                 Width="980"
+                 Height="700"
+                 MinWidth="840"
+                 MinHeight="560"
+                 ResizeMode="CanResize"
+                 ShowInTaskbar="False"
+                 WindowStartupLocation="CenterOwner"
+                 ExtendsContentIntoTitleBar="True"
+                 WindowBackdropType="None"
+                 Background="{DynamicResource BackgroundBrush}"
+                 Foreground="{DynamicResource TextPrimaryBrush}"
+                 FontFamily="{StaticResource PrimaryFontFamily}">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0"
+                Background="{DynamicResource SurfaceBrush}"
+                BorderBrush="{DynamicResource BorderBrush}"
+                BorderThickness="0,0,0,1">
+            <ui:TitleBar Title="{Binding WindowTitle}"
+                         Height="38"
+                         ShowMaximize="True"
+                         ShowMinimize="False" />
+        </Border>
+
+        <!-- Cabecera explicativa clara + filtro discreto -->
+        <Border Grid.Row="1"
+                Background="{DynamicResource SurfaceElevatedBrush}"
+                BorderBrush="{DynamicResource BorderBrush}"
+                BorderThickness="0,0,0,1"
+                Padding="18,10">
+            <DockPanel>
+                <CheckBox DockPanel.Dock="Right"
+                          IsChecked="{Binding ShowAllStyles, Mode=TwoWay}"
+                          Foreground="{DynamicResource TextSecondaryBrush}"
+                          VerticalAlignment="Center"
+                          Margin="16,0,0,0">
+                    <TextBlock Text="Mostrar todos los estilos"
+                               FontSize="12"
+                               Foreground="{DynamicResource TextSecondaryBrush}" />
+                </CheckBox>
+                <TextBlock Text="{Binding HeaderDescription}"
+                           Style="{StaticResource SecondaryTextStyle}"
+                           TextWrapping="Wrap"
+                           VerticalAlignment="Center" />
+            </DockPanel>
+        </Border>
+
+        <TabControl Grid.Row="2"
+                    SelectedIndex="{Binding SelectedTabIndex, Mode=TwoWay}"
+                    Margin="18,12,18,10"
+                    Background="Transparent"
+                    BorderThickness="0">
+            <!-- PESTAÑA 1: COLORES -->
+            <TabItem Header="Colores">
+                <Grid Margin="0,12,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="380" />
+                        <ColumnDefinition Width="14" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Lista agrupada por categoría -->
+                    <Border Grid.Column="0"
+                            Background="{DynamicResource SurfaceBrush}"
+                            BorderBrush="{DynamicResource BorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="10">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="6" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="6" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+
+                            <ui:TextBox Grid.Row="0"
+                                        Text="{Binding ColorSearchText, UpdateSourceTrigger=PropertyChanged}"
+                                        PlaceholderText="Buscar color por nombre o uso (ej. salud, texto, BLU)..." />
+
+                            <TextBlock Grid.Row="2"
+                                       Text="{Binding ColorFilterSummary}"
+                                       Style="{StaticResource MutedTextStyle}"
+                                       Margin="4,0,0,0" />
+
+                            <ListBox Grid.Row="4"
+                                     ItemsSource="{Binding FilteredColorsView}"
+                                     SelectedItem="{Binding SelectedColor, Mode=TwoWay}"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                     Background="Transparent"
+                                     BorderThickness="0">
+                                <ListBox.GroupStyle>
+                                    <GroupStyle>
+                                        <GroupStyle.HeaderTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding Name}"
+                                                           FontSize="11.5"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource AccentBrush}"
+                                                           Margin="4,10,4,4" />
+                                            </DataTemplate>
+                                        </GroupStyle.HeaderTemplate>
+                                    </GroupStyle>
+                                </ListBox.GroupStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel Margin="4,5">
+                                            <Border DockPanel.Dock="Left"
+                                                    Width="24"
+                                                    Height="24"
+                                                    CornerRadius="5"
+                                                    BorderBrush="{DynamicResource BorderStrongBrush}"
+                                                    BorderThickness="1"
+                                                    Background="{Binding SwatchBrush}"
+                                                    VerticalAlignment="Center"
+                                                    Margin="0,0,10,0" />
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding DisplayName}"
+                                                           FontSize="13"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource TextPrimaryBrush}"
+                                                           TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{Binding Description}"
+                                                           Style="{StaticResource MutedTextStyle}"
+                                                           TextTrimming="CharacterEllipsis" />
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </Grid>
+                    </Border>
+
+                    <!-- Editor del color seleccionado -->
+                    <Border Grid.Column="2"
+                            Background="{DynamicResource SurfaceBrush}"
+                            BorderBrush="{DynamicResource BorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="18">
+                        <StackPanel>
+                            <TextBlock Text="Color seleccionado"
+                                       Style="{StaticResource SecondaryTextStyle}"
+                                       Margin="0,0,0,4" />
+                            <TextBlock Text="{Binding SelectedColor.DisplayName, FallbackValue=Selecciona un color}"
+                                       FontSize="18"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource AccentBrush}"
+                                       Margin="0,0,0,4" />
+                            <TextBlock Text="{Binding SelectedColor.Description}"
+                                       Style="{StaticResource SecondaryTextStyle}"
+                                       TextWrapping="Wrap"
+                                       Margin="0,0,0,16" />
+
+                            <TextBlock Text="Color (Rojo Verde Azul Opacidad)"
+                                       Style="{StaticResource SecondaryTextStyle}"
+                                       Margin="0,0,0,6" />
+                            <Grid Margin="0,0,0,16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="10" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="8" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ui:TextBox Grid.Column="0"
+                                            Text="{Binding SelectedColor.RgbaText, UpdateSourceTrigger=PropertyChanged}"
+                                            PlaceholderText="235 226 202 255" />
+                                <Button Grid.Column="2"
+                                        Style="{StaticResource ColorSwatchButtonStyle}"
+                                        Background="{Binding SelectedColor.SwatchBrush}"
+                                        Command="{Binding PickSelectedColorCommand}"
+                                        CommandParameter="{Binding SelectedColor}"
+                                        ToolTip="Abrir selector visual de color" />
+                                <ui:Button Grid.Column="4"
+                                           Style="{StaticResource SecondaryActionButtonStyle}"
+                                           Content="Elegir color..."
+                                           Command="{Binding PickSelectedColorCommand}"
+                                           CommandParameter="{Binding SelectedColor}"
+                                           Padding="12,7" />
+                            </Grid>
+
+                            <Border Background="{DynamicResource SurfaceElevatedBrush}"
+                                    BorderBrush="{DynamicResource BorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Padding="16"
+                                    Margin="0,4,0,0">
+                                <DockPanel>
+                                    <Border DockPanel.Dock="Left"
+                                            Width="56"
+                                            Height="56"
+                                            CornerRadius="8"
+                                            BorderBrush="{DynamicResource BorderStrongBrush}"
+                                            BorderThickness="1"
+                                            Background="{Binding SelectedColor.SwatchBrush}"
+                                            Margin="0,0,14,0" />
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="Vista previa del color en pantalla"
+                                                   FontSize="16"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{Binding SelectedColor.SwatchBrush}" />
+                                        <TextBlock Text="Al aplicar este cambio, todos los elementos que usan este color en el HUD se actualizarán al instante."
+                                                   Style="{StaticResource MutedTextStyle}"
+                                                   TextWrapping="Wrap"
+                                                   Margin="0,4,0,0" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </TabItem>
+
+            <!-- PESTAÑA 2: FUENTES -->
+            <TabItem Header="Fuentes">
+                <Grid Margin="0,12,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="380" />
+                        <ColumnDefinition Width="14" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Lista agrupada por categoría -->
+                    <Border Grid.Column="0"
+                            Background="{DynamicResource SurfaceBrush}"
+                            BorderBrush="{DynamicResource BorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="10">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="6" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="6" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+
+                            <ui:TextBox Grid.Row="0"
+                                        Text="{Binding FontSearchText, UpdateSourceTrigger=PropertyChanged}"
+                                        PlaceholderText="Buscar estilo por nombre o dónde se usa (ej. salud, menú)..." />
+
+                            <TextBlock Grid.Row="2"
+                                       Text="{Binding FontFilterSummary}"
+                                       Style="{StaticResource MutedTextStyle}"
+                                       Margin="4,0,0,0" />
+
+                            <ListBox Grid.Row="4"
+                                     ItemsSource="{Binding FilteredFontsView}"
+                                     SelectedItem="{Binding SelectedFont, Mode=TwoWay}"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                     Background="Transparent"
+                                     BorderThickness="0">
+                                <ListBox.GroupStyle>
+                                    <GroupStyle>
+                                        <GroupStyle.HeaderTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding Name}"
+                                                           FontSize="11.5"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource AccentBrush}"
+                                                           Margin="4,10,4,4" />
+                                            </DataTemplate>
+                                        </GroupStyle.HeaderTemplate>
+                                    </GroupStyle>
+                                </ListBox.GroupStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel Margin="4,5">
+                                            <TextBlock DockPanel.Dock="Right"
+                                                       Style="{StaticResource MutedTextStyle}"
+                                                       VerticalAlignment="Center"
+                                                       Margin="8,0,0,0">
+                                                <Run Text="{Binding Tall, Mode=OneWay}" />
+                                                <Run Text=" px" />
+                                            </TextBlock>
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding DisplayName}"
+                                                           FontSize="13"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource TextPrimaryBrush}"
+                                                           TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{Binding Description}"
+                                                           Style="{StaticResource MutedTextStyle}"
+                                                           TextTrimming="CharacterEllipsis" />
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </Grid>
+                    </Border>
+
+                    <!-- Editor de estilo seleccionado -->
+                    <Border Grid.Column="2"
+                            Background="{DynamicResource SurfaceBrush}"
+                            BorderBrush="{DynamicResource BorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="18">
+                        <StackPanel>
+                            <TextBlock Text="Estilo seleccionado"
+                                       Style="{StaticResource SecondaryTextStyle}"
+                                       Margin="0,0,0,4" />
+                            <TextBlock Text="{Binding SelectedFont.DisplayName, FallbackValue=Selecciona un estilo}"
+                                       FontSize="18"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource AccentBrush}"
+                                       Margin="0,0,0,4" />
+                            <TextBlock Text="{Binding SelectedFont.Description}"
+                                       Style="{StaticResource SecondaryTextStyle}"
+                                       TextWrapping="Wrap"
+                                       Margin="0,0,0,16" />
+
+                            <TextBlock Text="Tipo de letra" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
+                            <ComboBox ItemsSource="{Binding AvailableFamilies}"
+                                      Text="{Binding SelectedFont.FamilyName, UpdateSourceTrigger=PropertyChanged}"
+                                      IsEditable="True"
+                                      Margin="0,0,0,14" />
+
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="12" />
+                                    <ColumnDefinition Width="90" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <DockPanel Margin="0,0,0,4">
+                                        <TextBlock DockPanel.Dock="Right"
+                                                   Text="{Binding SelectedFont.Tall, StringFormat={}{0} px}"
+                                                   Style="{StaticResource SecondaryTextStyle}" />
+                                        <TextBlock Text="Tamaño" Style="{StaticResource SecondaryTextStyle}" />
+                                    </DockPanel>
+                                    <Slider Minimum="8"
+                                            Maximum="96"
+                                            TickFrequency="1"
+                                            IsSnapToTickEnabled="True"
+                                            Value="{Binding SelectedFont.Tall, Mode=TwoWay}" />
+                                </StackPanel>
+                                <ui:TextBox Grid.Column="2"
+                                            Text="{Binding SelectedFont.Tall, UpdateSourceTrigger=PropertyChanged}"
+                                            VerticalAlignment="Bottom" />
+                            </Grid>
+
+                            <Grid Margin="0,0,0,16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="12" />
+                                    <ColumnDefinition Width="90" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <DockPanel Margin="0,0,0,4">
+                                        <TextBlock DockPanel.Dock="Right"
+                                                   Text="{Binding SelectedFont.WeightLabel}"
+                                                   Style="{StaticResource SecondaryTextStyle}" />
+                                        <TextBlock Text="Grosor" Style="{StaticResource SecondaryTextStyle}" />
+                                    </DockPanel>
+                                    <Slider Minimum="100"
+                                            Maximum="900"
+                                            TickFrequency="100"
+                                            IsSnapToTickEnabled="True"
+                                            Value="{Binding SelectedFont.Weight, Mode=TwoWay}" />
+                                </StackPanel>
+                                <ui:TextBox Grid.Column="2"
+                                            Text="{Binding SelectedFont.Weight, UpdateSourceTrigger=PropertyChanged}"
+                                            VerticalAlignment="Bottom" />
+                            </Grid>
+
+                            <Border Background="{DynamicResource SurfaceElevatedBrush}"
+                                    BorderBrush="{DynamicResource BorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Padding="16">
+                                <StackPanel>
+                                    <TextBlock Text="Vista previa aproximada"
+                                               Style="{StaticResource MutedTextStyle}"
+                                               Margin="0,0,0,8" />
+                                    <TextBlock Text="125   Jugador Ejemplo   +25"
+                                               FontFamily="{Binding SelectedFont.PreviewFontFamily}"
+                                               FontSize="{Binding SelectedFont.PreviewFontSize}"
+                                               FontWeight="{Binding SelectedFont.PreviewFontWeight}"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                               TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </TabItem>
+        </TabControl>
+
+        <!-- Barra inferior -->
+        <Border Grid.Row="3"
+                Background="{DynamicResource SurfaceBrush}"
+                BorderBrush="{DynamicResource BorderBrush}"
+                BorderThickness="0,1,0,0"
+                Padding="18,12">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
+                               Content="Cerrar"
+                               Command="{Binding CloseWindowCommand}"
+                               Padding="16,8"
+                               Margin="0,0,8,0" />
+                    <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
+                               Content="Aplicar"
+                               Command="{Binding ApplyChangesCommand}"
+                               Padding="16,8"
+                               Margin="0,0,8,0" />
+                    <ui:Button Style="{StaticResource PrimaryActionButtonStyle}"
+                               Content="Guardar y cerrar"
+                               Command="{Binding SaveAndCloseCommand}"
+                               Padding="18,8" />
+                </StackPanel>
+                <TextBlock Text="{Binding StatusMessage}"
+                           Style="{StaticResource MutedTextStyle}"
+                           VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis" />
+            </DockPanel>
+        </Border>
+    </Grid>
+</ui:FluentWindow>

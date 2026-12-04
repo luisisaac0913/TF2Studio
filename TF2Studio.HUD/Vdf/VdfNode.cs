@@ -107,8 +107,24 @@ public sealed class VdfBlockNode : VdfNode
             ?? matches[0];
     }
 
-    public VdfBlockNode? FindBlock(string key) =>
-        Blocks.FirstOrDefault(b => string.Equals(b.Key, key, StringComparison.OrdinalIgnoreCase));
+    public VdfBlockNode? FindBlock(string key)
+    {
+        var matches = Blocks
+            .Where(b => string.Equals(b.Key, key, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        if (matches.Count == 0)
+        {
+            return null;
+        }
+
+        // Priorizar bloques sin condición o [$WIN32] sobre [$X360]
+        return matches.FirstOrDefault(b => string.IsNullOrEmpty(b.Condition))
+            ?? matches.FirstOrDefault(b => b.Condition!.Contains("$WIN32", StringComparison.OrdinalIgnoreCase) &&
+                                           !b.Condition.Contains("!$", StringComparison.OrdinalIgnoreCase))
+            ?? matches.FirstOrDefault(b => !b.Condition!.Contains("$X360", StringComparison.OrdinalIgnoreCase))
+            ?? matches[0];
+    }
 
     public void SetProperty(string key, string value)
     {

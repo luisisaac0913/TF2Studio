@@ -640,7 +640,15 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
         PreviewForegroundBrush = CreateFrozenBrush(fg);
 
         var bg = _schemeService.ResolveColor(_schemeDocument, BgColorText);
-        if (bg is not null)
+        if (Model.IsKillfeedPanel)
+        {
+            PreviewBackgroundBrush = CreateFrozenBrush(new HudColor(16, 20, 28, 35));
+        }
+        else if (Model.IsDamageAccountPanel)
+        {
+            PreviewBackgroundBrush = Brushes.Transparent;
+        }
+        else if (bg is not null)
         {
             PreviewBackgroundBrush = CreateFrozenBrush(bg.Value);
         }
@@ -806,7 +814,7 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
         }
     }
 
-    private void RefreshPreviewSubElements()
+    public void RefreshPreviewSubElements()
     {
         PreviewSubElements.Clear();
         _lastSubElementsWidth = CanvasWidth;

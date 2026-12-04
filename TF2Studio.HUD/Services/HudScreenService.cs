@@ -156,6 +156,36 @@ public sealed class HudScreenService : IHudScreenService
     {
         try
         {
+            if (screenDocument.IsVirtualHudLayoutScreen &&
+                !string.IsNullOrWhiteSpace(screenDocument.TargetBlockName))
+            {
+                foreach (var element in screenDocument.Elements)
+                {
+                    _screenParser.SyncElementToVdf(screenDocument, element);
+                }
+
+                var updatedVirtualBlock = screenDocument.Elements
+                    .FirstOrDefault(e => string.Equals(e.Id, screenDocument.TargetBlockName, StringComparison.OrdinalIgnoreCase))
+                    ?.SourceBlock
+                    ?? screenDocument.RootBlock?.FindBlock(screenDocument.TargetBlockName);
+
+                if (updatedVirtualBlock is not null)
+                {
+                    await SaveMergedHudLayoutBlockAsync(
+                        screenDocument.FilePath,
+                        updatedVirtualBlock,
+                        screenDocument.VdfDocument,
+                        cancellationToken);
+                }
+                else
+                {
+                    var virtualSerialized = _vdfSerializer.Serialize(screenDocument.VdfDocument);
+                    await WriteTextAtomicallyAsync(screenDocument.FilePath, virtualSerialized, createBackup: true, cancellationToken);
+                }
+
+                return Result.Success();
+            }
+
             var hudLayoutUpdated = _screenParser.SyncHudLayoutContainer(screenDocument);
 
             foreach (var element in screenDocument.Elements)
@@ -172,8 +202,23 @@ public sealed class HudScreenService : IHudScreenService
                  screenDocument.HudLayoutContainer?.BoundsModifiedByUser == true ||
                  screenDocument.HudLayoutContainer?.MinmodeBoundsModifiedByUser == true))
             {
-                var layoutSerialized = _vdfSerializer.Serialize(screenDocument.HudLayoutDocument);
-                await WriteTextAtomicallyAsync(screenDocument.HudLayoutFilePath, layoutSerialized, createBackup: true, cancellationToken);
+                var updatedContainerBlock = screenDocument.HudLayoutContainer is not null
+                    ? screenDocument.HudLayoutDocument.FirstRootBlock?.FindBlock(screenDocument.HudLayoutContainer.Id)
+                    : null;
+
+                if (updatedContainerBlock is not null)
+                {
+                    await SaveMergedHudLayoutBlockAsync(
+                        screenDocument.HudLayoutFilePath,
+                        updatedContainerBlock,
+                        screenDocument.HudLayoutDocument,
+                        cancellationToken);
+                }
+                else
+                {
+                    var layoutSerialized = _vdfSerializer.Serialize(screenDocument.HudLayoutDocument);
+                    await WriteTextAtomicallyAsync(screenDocument.HudLayoutFilePath, layoutSerialized, createBackup: true, cancellationToken);
+                }
             }
 
             return Result.Success();
@@ -182,6 +227,31 @@ public sealed class HudScreenService : IHudScreenService
         {
             return Result.Failure("Hud.SaveFailed", $"No se pudo guardar '{screenDocument.RelativePath}': {ex.Message}");
         }
+    }
+
+    private async Task SaveMergedHudLayoutBlockAsync(
+        string hudLayoutPath,
+        VdfBlockNode updatedBlock,
+        VdfDocument fallbackDocument,
+        CancellationToken cancellationToken)
+    {
+        VdfDocument documentToWrite;
+        if (File.Exists(hudLayoutPath))
+        {
+            var currentText = await File.ReadAllTextAsync(hudLayoutPath, cancellationToken);
+            documentToWrite = _vdfParser.Parse(currentText);
+            if (!HudScreenParser.MergeBlockIntoDocument(documentToWrite, updatedBlock))
+            {
+                documentToWrite = fallbackDocument;
+            }
+        }
+        else
+        {
+            documentToWrite = fallbackDocument;
+        }
+
+        var layoutSerialized = _vdfSerializer.Serialize(documentToWrite);
+        await WriteTextAtomicallyAsync(hudLayoutPath, layoutSerialized, createBackup: true, cancellationToken);
     }
 
     public async Task<Result<VdfDocument>> LoadClientSchemeAsync(
@@ -611,6 +681,7 @@ public sealed class HudScreenService : IHudScreenService
                 skipEditorMetadata: true,
                 cancellationToken);
 
+            CleanOrphanedAudioFiles(project.RootDirectory, installTarget);
             await MigrateLegacyCustomTexturesForSvPureAsync(installTarget, cancellationToken);
 
             var warnings = validation.Warnings.ToList();
@@ -786,6 +857,36 @@ public sealed class HudScreenService : IHudScreenService
 
         var cleaned = sb.ToString().Trim('_');
         return string.IsNullOrEmpty(cleaned) ? "imagen" : cleaned;
+    }
+
+    private static void CleanOrphanedAudioFiles(string projectRoot, string installTarget)
+    {
+        foreach (var relativeAudio in new[]
+                 {
+                     Tf2AudioAssetService.HitsoundRelativePath,
+                     Tf2AudioAssetService.KillsoundRelativePath
+                 })
+        {
+            var relOs = relativeAudio.Replace('/', Path.DirectorySeparatorChar);
+            var projectFile = Path.Combine(projectRoot, relOs);
+            var targetFile = Path.Combine(installTarget, relOs);
+
+            if (!File.Exists(projectFile) && File.Exists(targetFile))
+            {
+                File.Delete(targetFile);
+            }
+        }
+
+        var targetUiDir = Path.Combine(installTarget, "sound", "ui");
+        if (Directory.Exists(targetUiDir) && !Directory.EnumerateFileSystemEntries(targetUiDir).Any())
+        {
+            Directory.Delete(targetUiDir);
+            var targetSoundDir = Path.Combine(installTarget, "sound");
+            if (Directory.Exists(targetSoundDir) && !Directory.EnumerateFileSystemEntries(targetSoundDir).Any())
+            {
+                Directory.Delete(targetSoundDir);
+            }
+        }
     }
 
     private static async Task MigrateLegacyCustomTexturesForSvPureAsync(

@@ -447,6 +447,50 @@ Implementación completa de la Rama 1 de `docs/PLAN_SIGUIENTE_NIVEL.md` (5 bloqu
 - `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **Correcta** — **0 advertencias, 0 errores**.
 - `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **167/167 pruebas superadas** (`0` fallidas, `0` omitidas).
 
+---
+
+## Fase 20 — Nuevas Pantallas En Partida y Editor Global `ClientScheme.res` (`feat/nuevas-pantallas-hud`)
+
+Implementación completa de la Rama 2 de `docs/PLAN_SIGUIENTE_NIVEL.md`:
+
+- [x] **Nuevas pantallas *En partida* (`HudScreenCatalog`, `HudScreenParser`, `HudScreenService`, `VdfNode`):**
+  - **Números de daño** (`resource/ui/huddamageaccount.res`, `CDamageAccountPanel`): vista previa dedicada (`-90` / `+25`) sin escribir `xpos`/`labelText` sintéticos en el `.res`, editando `PositiveColor`, `NegativeColor`, `delta_lifetime`, `delta_item_font`, `delta_item_font_big`, `text_x`, `text_y` y `delta_item_end_y` desde el inspector.
+  - **Medidor de ítem / clase** (`resource/ui/huditemeffectmeter.res` + `HudItemEffectMeter` en `scripts/hudlayout.res`): evita duplicar el bloque en el lienzo y mantiene sincronizado tanto `scripts/hudlayout.res` como el `.res` local.
+  - **Target ID (Al apuntar)** (`resource/ui/targetid.res` + `CMainTargetID` en `scripts/hudlayout.res`): vista previa visible en lienzo respetando `"visible" "0"` en VDF.
+  - **Killfeed (Registro de bajas)** (`HudDeathNotice` dentro de `scripts/hudlayout.res`, vista virtual dedicada vía `HudScreenDefinition.TargetBlockName`): edición directa de posición/tamaño, `MaxDeathNotices`, `LineHeight`, `LineSpacing`, `CornerRadius`/`CornerGap`, `RightJustify`, `TextFont` y colores (`BaseBackgroundColor`, `LocalBackgroundColor`, `TeamBlue`, `TeamRed`) con filas simuladas en vivo.
+  - **Panel de muerte y Salud de espectador** (`resource/ui/freezepanel_basic.res` + `resource/ui/spectatorguihealth.res`): `VdfBlockNode.FindBlock` ahora prioriza `[$WIN32]` sobre `[$X360]` (`FreezePanelBase [$WIN32]` promovido y `FreezePanel` bloqueado como raíz), con tokens y nombres en español actualizados.
+- [x] **Guardado seguro sobre `scripts/hudlayout.res` compartido (`HudScreenParser.MergeBlockIntoDocument`, `HudScreenService.SaveMergedHudLayoutBlockAsync`):**
+  - Al guardar `Killfeed`, `HudItemEffectMeter`, `CMainTargetID`, `HudWeaponAmmo` o `HudMedicCharge`, se relee la versión vigente de `scripts/hudlayout.res` en disco y se fusiona únicamente el bloque correspondiente para no sobrescribir cambios de otras pantallas ni `TF2StudioTransparentViewmodel`.
+- [x] **Editor global de Colores y Fuentes (`ClientSchemeService`, `Tf2FontRegistryService`, `ClientSchemeEditorViewModel`, `ClientSchemeEditorWindow`):**
+  - Nueva opción **Herramientas → Colores y Fuentes del HUD...** (`OpenClientSchemeEditorCommand`) con pestañas **Colores** (`ListNamedColors` / `UpdateNamedColor` + selector visual) y **Fuentes** (`ListFonts` / `UpdateFontTallAndWeight`, preservando/escalando subbloques `"1"`..`"5"`).
+  - Interfaz en lenguaje 100% natural sin tecnicismos: cabecera explicativa del alcance global, agrupación por categorías (`Textos`, `Fondos y bordes`, `Salud y combate`, `Equipos`; `Salud y Munición`, `Títulos y menús`, `Marcador y detalles`), filtro por defecto para estilos principales (~17 colores y ~12 fuentes útiles con descripción clara) y casilla discreta `Mostrar todos los estilos`, más etiquetas limpias (`Color seleccionado`, `Estilo seleccionado`, `Tipo de letra`, `Tamaño`, `Grosor`).
+  - Al aplicar cambios, invalida la caché de `Tf2FontRegistryService`, recarga fuentes del proyecto y refresca inmediatamente todos los `CanvasItems` y el inspector.
+- [x] **Diagnóstico `tf/custom/Prueba44/` y correcciones de serialización (`HudScreenParser`):**
+  - Inspección de `Prueba44`: balance de llaves/comillas correcto, fuentes válidas en `clientscheme.res` y sin bloques vacíos anómalos; el volcado `crash_tf_win64.exe_20261204010753_1.dmp` ocurrió en `steamclient64.dll+0x18F73E` tras aserción previa en `steamnetworkingsockets`.
+  - Correcciones preventivas en `HudScreenParser`: `IsVisualElementBlock` ahora excluye bloques exclusivos de consola (`[$X360]` como `Footer [$X360]` en `classselection.res`) para dejarlos intactos, y al ocultar controles `ModelPanel` (`MenuBG`) se mantienen cotas mínimas `1×1` en lugar de `0×0`.
+- [x] **Rediseño de Selector de color (`ColorWheelControl`, `ColorPickerViewModel`, `ColorPickerWindow`, `HudColor`):**
+  - Ventana ampliada (`640×590`, redimensionable) con `ScrollViewer` para mostrar completos los deslizadores **Rojo (R)**, **Verde (G)**, **Azul (B)** y **Opacidad / Alfa (A)** sin recorte.
+  - Paleta rápida TF2 compacta a la izquierda (únicamente cuadros de color con `ToolTip`) y rueda cromática HSV interactiva en WPF puro a la derecha (`ColorWheelControl` + `Brillo`), sincronizada bidireccionalmente con R/G/B/A, `Formato TF2 (R G B A)` editable y `Hexadecimal (#AARRGGBB)`.
+
+### Archivos agregados/actualizados
+
+- **Application:** `TF2Studio.Application/Interfaces/IDialogService.cs`
+- **HUD:** `TF2Studio.HUD/Vdf/VdfNode.cs`; `TF2Studio.HUD/Models/HudScreenDocument.cs`, `HudVisualElement.cs`; `TF2Studio.HUD/Screens/HudScreenCatalog.cs`, `HudScreenParser.cs`, `HudControlDisplayNames.cs`, `HudPreviewVisibilityPolicy.cs`; `TF2Studio.HUD/Localization/Tf2LocalizationService.cs`; `TF2Studio.HUD/Scheme/ClientSchemeService.cs`; `TF2Studio.HUD/Services/HudScreenService.cs`
+- **App:** `TF2Studio.App/Controls/ColorWheelControl.cs`; `TF2Studio.App/Services/Tf2FontRegistryService.cs`, `WpfDialogService.cs`; `TF2Studio.App/ViewModels/ClientSchemeEditorViewModel.cs`, `ColorPickerViewModel.cs`, `HudCanvasItemViewModel.cs`, `HudWorkspaceViewModel.cs`; `TF2Studio.App/Views/ClientSchemeEditorWindow.xaml(.cs)`, `ColorPickerWindow.xaml`, `HudWorkspaceView.xaml`
+- **Tests & Docs:** `TF2Studio.Tests/Phase20NewScreensAndSchemeTests.cs`, `HudEditorServicesTests.cs`; `docs/PROGRESS.md`
+
+### Verificación
+
+- `TF2Studio.App\Views\ClientSchemeEditorWindow.xaml`, `ColorPickerWindow.xaml` y `HudWorkspaceView.xaml`: UTF-8 con BOM verificado (`BOM=True`) y recursos `{StaticResource ...}` / `{DynamicResource ...}` validados contra `App.xaml` y `Controls.xaml`.
+- `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **Correcta** — **0 advertencias, 0 errores**.
+- `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **176/176 pruebas superadas** (`0` fallidas, `0` omitidas).
+- [x] **Ajustes finales DX9 en Viewmodels transparentes y limpieza de Hitsound / Killsound (`TransparentViewmodelService`, `Tf2CfgGeneratorService`, `Tf2AudioAssetService`, `ProjectExtrasViewModel`, `HudScreenService`):**
+  - `CreateFlatNormalVtf4x4(opacity)` graba el canal Alfa real `(128, 128, 255, maskAlpha)` en `materials/vgui/replay/thumbnails/tf2studio_refract.vtf` (`maskAlpha = Round((1 - opacity) * 255)`, p. ej. `0.66 → 87`) y `BuildRefractVmt` emite el bloque canónico compatible con VGUI sin `$translucent`: `"%keywords" "tf"`, `"$refractamount" "0.0"`, `"$refracttint" "{255 255 255}"`, `"$refractblur" "0.0"`, `"$scale" "[1 1]"`, `"$normalmap" "vgui/replay/thumbnails/tf2studio_refract"`.
+  - `UpsertOverlayBlock` inserta siempre `TF2StudioTransparentViewmodel` al final del bloque raíz `HudLayout` en `scripts/hudlayout.res` (`"alpha" "255"`), y `Tf2CfgGeneratorService.BuildBaseCfg` añade `mat_hdr_level "0"`, `mat_colcorrection_disableentities "1"` y `mat_colorcorrection "0"` junto a las CVars de motion blur y bloom cuando los viewmodels transparentes están activos.
+  - Al pulsar **Quitar** (`ClearHitsound` / `ClearKillsound`) o guardar sin ruta personalizada, `Tf2AudioAssetService.DeleteProjectAudio` elimina `sound/ui/hitsound.wav` / `killsound.wav` (y carpetas vacías) del proyecto y `HudScreenService.InstallToCustomAsync` ejecuta `CleanOrphanedAudioFiles` para limpiar restos en `tf/custom/<hud>/sound/ui/`.
+  - Pruebas actualizadas en `TF2Studio.Tests/Phase18ProjectExtrasTests.cs` (`0` advertencias, `0` errores, `176/176` superadas).
+
+
 
 
 

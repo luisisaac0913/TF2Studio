@@ -35,14 +35,16 @@ public sealed class HudScreenParser
 
     private static readonly HashSet<string> PromotedParentContainerNames = new(StringComparer.OrdinalIgnoreCase)
     {
-        "TopBar"
+        "TopBar",
+        "FreezePanelBase"
     };
 
     private static readonly HashSet<string> AutoExpandableParentContainerNames = new(StringComparer.OrdinalIgnoreCase)
     {
         "HudPlayerHealth",
         "HudWeaponAmmo",
-        "HudMedicCharge"
+        "HudMedicCharge",
+        "HudItemEffectMeter"
     };
 
     private static readonly HashSet<string> RootLockedContainerNames = new(StringComparer.OrdinalIgnoreCase)
@@ -54,13 +56,16 @@ public sealed class HudScreenParser
         "class_loadout_panel",
         "MMDashboard",
         "ClientScoreBoard",
-        "HudPlayerStatus"
+        "HudPlayerStatus",
+        "FreezePanel"
     };
 
     private static readonly Dictionary<string, string> HudLayoutContainersByFileName = new(StringComparer.OrdinalIgnoreCase)
     {
         ["hudammoweapons.res"] = "HudWeaponAmmo",
-        ["hudmediccharge.res"] = "HudMedicCharge"
+        ["hudmediccharge.res"] = "HudMedicCharge",
+        ["huditemeffectmeter.res"] = "HudItemEffectMeter",
+        ["targetid.res"] = "CMainTargetID"
     };
 
     private static readonly Dictionary<string, (string XPos, string YPos, string Wide, string Tall)> DefaultContainerBounds =
@@ -69,6 +74,8 @@ public sealed class HudScreenParser
             ["HudPlayerHealth"] = ("0", "r120", "250", "120"),
             ["HudWeaponAmmo"] = ("r95", "r55", "94", "45"),
             ["HudMedicCharge"] = ("r138", "r69", "200", "100"),
+            ["HudItemEffectMeter"] = ("r162", "r52", "100", "50"),
+            ["CMainTargetID"] = ("c-126", "285", "252", "35"),
             ["TopBar"] = ("0", "0", "f0", "35"),
             ["scores"] = ("c-300", "17", "600", "426")
         };
@@ -103,8 +110,32 @@ public sealed class HudScreenParser
             RelativePath = definition.RelativePath,
             FilePath = fullPath,
             VdfDocument = document,
-            RootBlock = rootBlock
+            RootBlock = rootBlock,
+            TargetBlockName = definition.TargetBlockName
         };
+
+        if (!string.IsNullOrWhiteSpace(definition.TargetBlockName))
+        {
+            var targetBlock = rootBlock?.FindBlock(definition.TargetBlockName);
+            if (targetBlock is not null)
+            {
+                var targetElement = BuildElement(targetBlock, inherited: false, screenHasHiddenUserBlock: false);
+                var rect = _layoutResolver.ResolveElement(
+                    targetElement.XPosRaw,
+                    targetElement.YPosRaw,
+                    targetElement.WideRaw,
+                    targetElement.TallRaw);
+                targetElement.CanvasX = rect.X;
+                targetElement.CanvasY = rect.Y;
+                targetElement.CanvasWidth = rect.Width;
+                targetElement.CanvasHeight = rect.Height;
+                targetElement.ZPos = 1;
+                screenDoc.Elements.Add(targetElement);
+                PopulateSubElements(_layoutResolver, targetElement, targetBlock);
+            }
+
+            return screenDoc;
+        }
 
         var mergedBlocks = new Dictionary<string, (VdfBlockNode Block, bool Inherited)>(StringComparer.OrdinalIgnoreCase);
 
@@ -197,6 +228,13 @@ public sealed class HudScreenParser
         var elementsByKey = new Dictionary<string, HudVisualElement>(StringComparer.OrdinalIgnoreCase);
         foreach (var (key, entry) in mergedBlocks)
         {
+            // Evitar duplicar el contenedor si el .res también lo declara además de scripts/hudlayout.res (p. ej. huditemeffectmeter.res)
+            if (hudLayoutParentKey is not null &&
+                string.Equals(key, hudLayoutParentKey, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
             var element = BuildElement(entry.Block, entry.Inherited, hasHiddenUserBlock);
             var isContainerItself = inlineParentKey is not null &&
                                     string.Equals(key, inlineParentKey, StringComparison.OrdinalIgnoreCase);
@@ -482,6 +520,10 @@ public sealed class HudScreenParser
             {
                 PopulateSubElements(_layoutResolver, el, el.SourceBlock);
             }
+            else if (el.IsKillfeedPanel || el.IsDamageAccountPanel)
+            {
+                PopulateSpecialPreviewSubElements(el);
+            }
         }
     }
 
@@ -623,10 +665,11 @@ public sealed class HudScreenParser
                 targetBlock.SetProperty("tf2studio_restore_bounds", restoreBounds);
             }
 
+            var isModelPanel = element.ControlName.Contains("ModelPanel", StringComparison.OrdinalIgnoreCase);
             targetBlock.SetProperty("tf2studio_hidden", "1");
             targetBlock.SetProperty("xpos", "9999");
-            targetBlock.SetProperty("wide", "0");
-            targetBlock.SetProperty("tall", "0");
+            targetBlock.SetProperty("wide", isModelPanel ? "1" : "0");
+            targetBlock.SetProperty("tall", isModelPanel ? "1" : "0");
             targetBlock.SetProperty("visible", "0");
             targetBlock.SetProperty("enabled", "0");
             targetBlock.SetProperty("alpha", "0");
@@ -635,6 +678,18 @@ public sealed class HudScreenParser
 
         targetBlock.RemoveProperty("tf2studio_hidden");
         targetBlock.RemoveProperty("tf2studio_restore_bounds");
+
+        if (element.IsDamageAccountPanel)
+        {
+            SyncDamageAccountToVdf(targetBlock, element);
+            return;
+        }
+
+        if (element.IsKillfeedPanel)
+        {
+            SyncKillfeedToVdf(targetBlock, element);
+            return;
+        }
 
         var prevXRaw = targetBlock.GetPropertyValue("xpos");
         var prevYRaw = targetBlock.GetPropertyValue("ypos");
@@ -996,6 +1051,10 @@ public sealed class HudScreenParser
             {
                 SyncElementToVdf(screenDocument, container);
             }
+            else if (screenDocument.RootBlock?.FindBlock(container.Id) is { } localMirroredMinmodeBlock)
+            {
+                CopyMinmodeContainerProperties(container, localMirroredMinmodeBlock);
+            }
 
             return container.IsHudLayoutContainer;
         }
@@ -1080,6 +1139,13 @@ public sealed class HudScreenParser
         if (!container.IsHudLayoutContainer)
         {
             SyncElementToVdf(screenDocument, container);
+        }
+        else if (screenDocument.RootBlock?.FindBlock(container.Id) is { } localMirroredBlock)
+        {
+            localMirroredBlock.SetProperty("xpos", container.XPosRaw);
+            localMirroredBlock.SetProperty("ypos", container.YPosRaw);
+            localMirroredBlock.SetProperty("wide", container.WideRaw);
+            localMirroredBlock.SetProperty("tall", container.TallRaw);
         }
 
         return container.IsHudLayoutContainer;
@@ -1466,6 +1532,13 @@ public sealed class HudScreenParser
             return false;
         }
 
+        if (!string.IsNullOrWhiteSpace(block.Condition) &&
+            block.Condition.Contains("$X360", StringComparison.OrdinalIgnoreCase) &&
+            !block.Condition.Contains("$WIN32", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
         return block.FindProperty("ControlName") is not null ||
                block.FindProperty("fieldName") is not null ||
                block.FindProperty("xpos") is not null ||
@@ -1574,6 +1647,75 @@ public sealed class HudScreenParser
             ? null
             : ParseBoolFlag(paintBorderProp, defaultValue: true);
 
+        var isDamageAccount = string.Equals(block.Key, "CDamageAccountPanel", StringComparison.OrdinalIgnoreCase);
+        var isKillfeed = string.Equals(block.Key, "HudDeathNotice", StringComparison.OrdinalIgnoreCase);
+
+        var positiveColor = block.GetPropertyValue("PositiveColor");
+        var negativeColor = block.GetPropertyValue("NegativeColor");
+        var deltaLifetime = block.GetPropertyValue("delta_lifetime");
+        var deltaFont = block.GetPropertyValue("delta_item_font");
+        var deltaFontBig = block.GetPropertyValue("delta_item_font_big");
+        var textX = block.GetPropertyValue("text_x");
+        var textY = block.GetPropertyValue("text_y");
+        var deltaEndY = block.GetPropertyValue("delta_item_end_y");
+
+        var maxNotices = int.TryParse(block.GetPropertyValue("MaxDeathNotices"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var mn) ? Math.Clamp(mn, 1, 20) : 4;
+        var lineHeight = int.TryParse(block.GetPropertyValue("LineHeight"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var lh) ? Math.Clamp(lh, 8, 64) : 16;
+        var lineSpacing = int.TryParse(block.GetPropertyValue("LineSpacing"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var ls) ? Math.Clamp(ls, 0, 32) : 4;
+        var cornerGap = int.TryParse(block.GetPropertyValue("CornerGap") ?? block.GetPropertyValue("CornerRadius"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var cg) ? Math.Clamp(cg, 0, 24) : 3;
+        var rightJustify = ParseBoolFlag(block.GetPropertyValue("RightJustify"), defaultValue: true);
+        var baseBgColor = block.GetPropertyValue("BaseBackgroundColor");
+        var localBgColor = block.GetPropertyValue("LocalBackgroundColor");
+        var teamBlueColor = block.GetPropertyValue("TeamBlue");
+        var teamRedColor = block.GetPropertyValue("TeamRed");
+        var iconColor = block.GetPropertyValue("IconColor");
+        var localPlayerColor = block.GetPropertyValue("LocalPlayerColor");
+        var iconScale = block.GetPropertyValue("IconScale");
+
+        if (isDamageAccount)
+        {
+            if (block.FindProperty("xpos") is null)
+            {
+                xposRaw = "c-70";
+            }
+
+            if (block.FindProperty("ypos") is null)
+            {
+                yposRaw = "c-60";
+            }
+
+            if (block.FindProperty("wide") is null)
+            {
+                wideRaw = "140";
+            }
+
+            if (block.FindProperty("tall") is null)
+            {
+                tallRaw = "64";
+            }
+
+            kind = HudElementKind.Text;
+            labelText = "-90";
+        }
+
+        var font = isDamageAccount
+            ? deltaFontBig ?? deltaFont ?? "HudFontMedium"
+            : isKillfeed
+                ? block.GetPropertyValue("TextFont") ?? block.GetPropertyValue("font")
+                : block.GetPropertyValue("font");
+
+        var fgColorRaw = isDamageAccount
+            ? negativeColor ?? positiveColor ?? "255 0 0 255"
+            : block.GetPropertyValue("fgcolor_override")
+                ?? block.GetPropertyValue("fgcolor")
+                ?? block.GetPropertyValue("defaultFgColor_override");
+
+        var bgColorRaw = isKillfeed
+            ? baseBgColor ?? block.GetPropertyValue("bgcolor_override")
+            : block.GetPropertyValue("bgcolor_override")
+                ?? block.GetPropertyValue("bgcolor")
+                ?? block.GetPropertyValue("defaultBgColor_override");
+
         return new HudVisualElement
         {
             Id = block.Key,
@@ -1593,16 +1735,12 @@ public sealed class HudScreenParser
             Visible = visible,
             Enabled = enabled,
             ZPos = zpos,
-            FgColorRaw = block.GetPropertyValue("fgcolor_override")
-                ?? block.GetPropertyValue("fgcolor")
-                ?? block.GetPropertyValue("defaultFgColor_override"),
-            BgColorRaw = block.GetPropertyValue("bgcolor_override")
-                ?? block.GetPropertyValue("bgcolor")
-                ?? block.GetPropertyValue("defaultBgColor_override"),
+            FgColorRaw = fgColorRaw,
+            BgColorRaw = bgColorRaw,
             FillColorRaw = block.GetPropertyValue("fillcolor"),
-            Font = block.GetPropertyValue("font"),
+            Font = font,
             LabelText = labelText,
-            TextAlignmentRaw = block.GetPropertyValue("textAlignment"),
+            TextAlignmentRaw = isDamageAccount ? "center" : block.GetPropertyValue("textAlignment"),
             Image = image,
             ImageDrawColorRaw = block.GetPropertyValue("drawColor")
                 ?? block.GetPropertyValue("image_drawcolor"),
@@ -1615,6 +1753,26 @@ public sealed class HudScreenParser
             PinToSibling = block.GetPropertyValue("pin_to_sibling"),
             PinToSiblingCorner = block.GetPropertyValue("pin_to_sibling_corner"),
             PinCornerToSibling = block.GetPropertyValue("pin_corner_to_sibling"),
+            PositiveColorRaw = positiveColor,
+            NegativeColorRaw = negativeColor,
+            DeltaLifetimeRaw = deltaLifetime,
+            DeltaItemFont = deltaFont,
+            DeltaItemFontBig = deltaFontBig,
+            TextXRaw = textX,
+            TextYRaw = textY,
+            DeltaItemEndYRaw = deltaEndY,
+            MaxDeathNotices = maxNotices,
+            LineHeight = lineHeight,
+            LineSpacing = lineSpacing,
+            CornerGap = cornerGap,
+            RightJustify = rightJustify,
+            IconScaleRaw = iconScale,
+            BaseBackgroundColorRaw = baseBgColor,
+            LocalBackgroundColorRaw = localBgColor,
+            TeamBlueColorRaw = teamBlueColor,
+            TeamRedColorRaw = teamRedColor,
+            IconColorRaw = iconColor,
+            LocalPlayerColorRaw = localPlayerColor,
             IsInheritedFromBase = inherited,
             IsAddedByEditor = block.Key.StartsWith("TF2Studio_", StringComparison.OrdinalIgnoreCase),
             IsHiddenByUser = isHiddenByUser,
@@ -1658,6 +1816,12 @@ public sealed class HudScreenParser
         ArgumentNullException.ThrowIfNull(block);
 
         parent.SubElements.Clear();
+        if (parent.IsDamageAccountPanel || parent.IsKillfeedPanel)
+        {
+            PopulateSpecialPreviewSubElements(parent);
+            return;
+        }
+
         CollectSubElementsRecursive(
             layoutResolver,
             parent,
@@ -1821,6 +1985,218 @@ public sealed class HudScreenParser
         {
             block.SetProperty(key, value);
         }
+    }
+
+    public static void PopulateSpecialPreviewSubElements(HudVisualElement element)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+        element.SubElements.Clear();
+
+        if (element.IsDamageAccountPanel)
+        {
+            element.LabelText = "-90";
+            element.FgColorRaw = element.NegativeColorRaw ?? element.FgColorRaw ?? "255 0 0 255";
+            element.Font = element.DeltaItemFontBig ?? element.DeltaItemFont ?? element.Font ?? "HudFontMedium";
+
+            element.SubElements.Add(new HudSubElementPreview
+            {
+                Id = "DamageAccountPositivePreview",
+                ControlName = "CExLabel",
+                X = Math.Max(4, element.CanvasWidth * 0.55),
+                Y = Math.Max(4, element.CanvasHeight * 0.52),
+                Width = Math.Max(44, element.CanvasWidth * 0.42),
+                Height = Math.Max(20, element.CanvasHeight * 0.42),
+                ZPos = 2,
+                Visible = true,
+                Font = element.DeltaItemFont ?? "HudFontSmall",
+                LabelText = "+25",
+                TextAlignmentRaw = "center",
+                FgColorRaw = element.PositiveColorRaw ?? "0 255 0 255"
+            });
+            return;
+        }
+
+        if (element.IsKillfeedPanel)
+        {
+            var count = Math.Clamp(element.MaxDeathNotices, 1, 8);
+            var rowHeight = Math.Clamp(element.LineHeight, 10, 48);
+            var gap = Math.Clamp(element.LineSpacing, 0, 24);
+            var rowWidth = Math.Clamp(element.CanvasWidth * 0.34, 150, Math.Max(150, element.CanvasWidth - 8));
+            var startX = element.RightJustify ? Math.Max(0, element.CanvasWidth - rowWidth - 4) : 4;
+            var samples = new[]
+            {
+                ("Scout  [Escopeta]  Medic", false),
+                ("Tú  [Lanzacohetes]  Heavy", true),
+                ("Sniper  [Disparo cabeza]  Spy", false),
+                ("Pyro  [Lanzallamas]  Engineer", false)
+            };
+
+            for (var i = 0; i < count; i++)
+            {
+                var (text, isLocal) = samples[i % samples.Length];
+                var y = i * (rowHeight + gap);
+                if (y + rowHeight > element.CanvasHeight + 2)
+                {
+                    break;
+                }
+
+                element.SubElements.Add(new HudSubElementPreview
+                {
+                    Id = $"KillfeedRow_{i + 1}",
+                    ControlName = "CExLabel",
+                    X = startX,
+                    Y = y,
+                    Width = rowWidth,
+                    Height = rowHeight,
+                    ZPos = 2,
+                    Visible = true,
+                    Font = string.IsNullOrWhiteSpace(element.Font) ? "Default" : element.Font,
+                    LabelText = text,
+                    TextAlignmentRaw = element.RightJustify ? "east" : "west",
+                    BgColorRaw = isLocal
+                        ? element.LocalBackgroundColorRaw ?? "245 229 196 200"
+                        : element.BaseBackgroundColorRaw ?? "46 43 42 220",
+                    FgColorRaw = isLocal
+                        ? element.LocalPlayerColorRaw ?? "HUDBlack"
+                        : (i % 2 == 0
+                            ? element.TeamBlueColorRaw ?? "HUDBlueTeamSolid"
+                            : element.TeamRedColorRaw ?? "HUDRedTeamSolid")
+                });
+            }
+        }
+    }
+
+    public static bool MergeBlockIntoDocument(VdfDocument freshDocument, VdfBlockNode updatedBlock)
+    {
+        ArgumentNullException.ThrowIfNull(freshDocument);
+        ArgumentNullException.ThrowIfNull(updatedBlock);
+
+        var freshRoot = freshDocument.FirstRootBlock;
+        if (freshRoot is null)
+        {
+            return false;
+        }
+
+        var existingMatch = freshRoot.FindBlock(updatedBlock.Key);
+        if (existingMatch is not null)
+        {
+            var index = freshRoot.Children.IndexOf(existingMatch);
+            if (index >= 0)
+            {
+                updatedBlock.LeadingTrivia = existingMatch.LeadingTrivia;
+                updatedBlock.HeaderToBraceTrivia = existingMatch.HeaderToBraceTrivia;
+                updatedBlock.ClosingLeadingTrivia = existingMatch.ClosingLeadingTrivia;
+                updatedBlock.TrailingTrivia = existingMatch.TrailingTrivia;
+                updatedBlock.Condition ??= existingMatch.Condition;
+                updatedBlock.KeyQuoted = existingMatch.KeyQuoted;
+                freshRoot.Children[index] = updatedBlock;
+                return true;
+            }
+        }
+
+        freshRoot.AddBlock(updatedBlock);
+        return true;
+    }
+
+    private static void CopyMinmodeContainerProperties(HudVisualElement container, VdfBlockNode targetBlock)
+    {
+        if (!string.IsNullOrWhiteSpace(container.XPosMinmodeRaw))
+        {
+            targetBlock.SetProperty("xpos_minmode", container.XPosMinmodeRaw);
+        }
+
+        if (!string.IsNullOrWhiteSpace(container.YPosMinmodeRaw))
+        {
+            targetBlock.SetProperty("ypos_minmode", container.YPosMinmodeRaw);
+        }
+
+        if (!string.IsNullOrWhiteSpace(container.WideMinmodeRaw))
+        {
+            targetBlock.SetProperty("wide_minmode", container.WideMinmodeRaw);
+        }
+
+        if (!string.IsNullOrWhiteSpace(container.TallMinmodeRaw))
+        {
+            targetBlock.SetProperty("tall_minmode", container.TallMinmodeRaw);
+        }
+    }
+
+    private static void SyncDamageAccountToVdf(VdfBlockNode targetBlock, HudVisualElement element)
+    {
+        SetOrClearOptionalProperty(targetBlock, "PositiveColor", element.PositiveColorRaw);
+        SetOrClearOptionalProperty(targetBlock, "NegativeColor", element.NegativeColorRaw);
+        SetOrClearOptionalProperty(targetBlock, "delta_lifetime", element.DeltaLifetimeRaw);
+        SetOrClearOptionalProperty(targetBlock, "delta_item_font", element.DeltaItemFont);
+        SetOrClearOptionalProperty(targetBlock, "delta_item_font_big", element.DeltaItemFontBig);
+        SetOrClearOptionalProperty(targetBlock, "text_x", element.TextXRaw);
+        SetOrClearOptionalProperty(targetBlock, "text_y", element.TextYRaw);
+        SetOrClearOptionalProperty(targetBlock, "delta_item_end_y", element.DeltaItemEndYRaw);
+    }
+
+    private void SyncKillfeedToVdf(VdfBlockNode targetBlock, HudVisualElement element)
+    {
+        var prevXRaw = targetBlock.GetPropertyValue("xpos");
+        var prevYRaw = targetBlock.GetPropertyValue("ypos");
+        if (!string.Equals(prevXRaw, element.XPosRaw, StringComparison.Ordinal) ||
+            !string.Equals(prevYRaw, element.YPosRaw, StringComparison.Ordinal))
+        {
+            var prevW = _layoutResolver.ResolveSize(targetBlock.GetPropertyValue("wide"), VguiLayoutResolver.DefaultCanvasWidth, element.CanvasWidth);
+            var prevH = _layoutResolver.ResolveSize(targetBlock.GetPropertyValue("tall"), VguiLayoutResolver.DefaultCanvasHeight, element.CanvasHeight);
+            var prevX = _layoutResolver.ResolveCoordinate(prevXRaw, VguiLayoutResolver.DefaultCanvasWidth, prevW);
+            var prevY = _layoutResolver.ResolveCoordinate(prevYRaw, VguiLayoutResolver.DefaultCanvasHeight, prevH);
+            var nextX = _layoutResolver.ResolveCoordinate(element.XPosRaw, VguiLayoutResolver.DefaultCanvasWidth, element.CanvasWidth);
+            var nextY = _layoutResolver.ResolveCoordinate(element.YPosRaw, VguiLayoutResolver.DefaultCanvasHeight, element.CanvasHeight);
+
+            ShiftExistingMinmodeCoordinates(
+                targetBlock,
+                nextX - prevX,
+                nextY - prevY,
+                VguiLayoutResolver.DefaultCanvasWidth,
+                VguiLayoutResolver.DefaultCanvasHeight,
+                element.CanvasWidth,
+                element.CanvasHeight);
+        }
+
+        targetBlock.SetProperty("xpos", element.XPosRaw);
+        targetBlock.SetProperty("ypos", element.YPosRaw);
+        targetBlock.SetProperty("wide", element.WideRaw);
+        targetBlock.SetProperty("tall", element.TallRaw);
+
+        if (element.MinmodeBoundsModifiedByUser)
+        {
+            CopyMinmodeContainerProperties(element, targetBlock);
+        }
+
+        targetBlock.SetProperty("visible", element.Visible ? "1" : "0");
+        if (targetBlock.FindProperty("enabled") is not null || !element.Enabled)
+        {
+            targetBlock.SetProperty("enabled", element.Enabled ? "1" : "0");
+        }
+
+        targetBlock.SetProperty("MaxDeathNotices", Math.Clamp(element.MaxDeathNotices, 1, 20).ToString(CultureInfo.InvariantCulture));
+        targetBlock.SetProperty("LineHeight", Math.Clamp(element.LineHeight, 8, 64).ToString(CultureInfo.InvariantCulture));
+        targetBlock.SetProperty("LineSpacing", Math.Clamp(element.LineSpacing, 0, 32).ToString(CultureInfo.InvariantCulture));
+
+        var cornerValue = Math.Clamp(element.CornerGap, 0, 24).ToString(CultureInfo.InvariantCulture);
+        if (targetBlock.FindProperty("CornerGap") is not null || targetBlock.FindProperty("CornerRadius") is null)
+        {
+            targetBlock.SetProperty("CornerGap", cornerValue);
+        }
+
+        if (targetBlock.FindProperty("CornerRadius") is not null)
+        {
+            targetBlock.SetProperty("CornerRadius", cornerValue);
+        }
+
+        targetBlock.SetProperty("RightJustify", element.RightJustify ? "1" : "0");
+        SetOrClearOptionalProperty(targetBlock, "IconScale", element.IconScaleRaw);
+        SetOrClearOptionalProperty(targetBlock, "TextFont", element.Font);
+        SetOrClearOptionalProperty(targetBlock, "BaseBackgroundColor", element.BaseBackgroundColorRaw);
+        SetOrClearOptionalProperty(targetBlock, "LocalBackgroundColor", element.LocalBackgroundColorRaw);
+        SetOrClearOptionalProperty(targetBlock, "TeamBlue", element.TeamBlueColorRaw);
+        SetOrClearOptionalProperty(targetBlock, "TeamRed", element.TeamRedColorRaw);
+        SetOrClearOptionalProperty(targetBlock, "IconColor", element.IconColorRaw);
+        SetOrClearOptionalProperty(targetBlock, "LocalPlayerColor", element.LocalPlayerColorRaw);
     }
 }
 

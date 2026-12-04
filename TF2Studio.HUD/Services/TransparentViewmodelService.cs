@@ -28,9 +28,13 @@ public sealed class TransparentViewmodelService
         _vdfSerializer = vdfSerializer;
     }
 
-    public static byte[] CreateFlatNormalVtf4x4()
+    public static byte[] CreateFlatNormalVtf4x4(double opacity = 0.70)
     {
-        // Normal map plano #8080FF (R=128, G=128, B=255, A=255)
+        // Normal map plano #8080FF con opacidad inversa en el canal Alfa:
+        // opacity representa la visibilidad del arma (p. ej. 0.66 -> maskAlpha = 87).
+        var clampedOpacity = Math.Clamp(opacity, 0.0, 1.0);
+        var maskAlpha = (byte)Math.Clamp((int)Math.Round((1.0 - clampedOpacity) * 255.0), 0, 255);
+
         const int width = 4;
         const int height = 4;
         var pixels = new byte[width * height * 4];
@@ -39,32 +43,23 @@ public sealed class TransparentViewmodelService
             pixels[i] = 128;
             pixels[i + 1] = 128;
             pixels[i + 2] = 255;
-            pixels[i + 3] = 255;
+            pixels[i + 3] = maskAlpha;
         }
 
         return VtfGenerator.CreateVtfFromRgba(new RgbaImage(width, height, pixels));
     }
 
-    public static string BuildRefractVmt(double opacity)
+    public static string BuildRefractVmt(double _ = 0.70)
     {
-        // opacity representa la opacidad visible del arma (0.30..0.90):
-        // $alpha en Refract controla cuánta imagen del fondo se dibuja encima (1.0 - opacity).
-        var clampedOpacity = Math.Clamp(opacity, 0.30, 0.90);
-        var refractAlpha = Math.Clamp(1.0 - clampedOpacity, 0.10, 0.70);
-        var alphaText = refractAlpha.ToString("0.00", CultureInfo.InvariantCulture);
-
         var sb = new StringBuilder();
         sb.AppendLine("\"Refract\"");
         sb.AppendLine("{");
+        sb.AppendLine("\t\"%keywords\"\t\t\t\"tf\"");
         sb.AppendLine("\t\"$refractamount\"\t\"0.0\"");
-        sb.AppendLine("\t\"$refracttint\"\t\t\"[1 1 1]\"");
+        sb.AppendLine("\t\"$refracttint\"\t\t\"{255 255 255}\"");
+        sb.AppendLine("\t\"$refractblur\"\t\t\"0.0\"");
+        sb.AppendLine("\t\"$scale\"\t\t\t\"[1 1]\"");
         sb.AppendLine($"\t\"$normalmap\"\t\t\"{MaterialNormalMapReference}\"");
-        sb.AppendLine("\t\"$translucent\"\t\t\"1\"");
-        sb.AppendLine("\t\"$vertexalpha\"\t\t\"1\"");
-        sb.AppendLine($"\t\"$alpha\"\t\t\t\"{alphaText}\"");
-        sb.AppendLine("\t\"$forcerefract\"\t\t\"1\"");
-        sb.AppendLine("\t\"$bluramount\"\t\t\"0\"");
-        sb.AppendLine("\t\"$ignorez\"\t\t\t\"1\"");
         sb.AppendLine("}");
         return sb.ToString();
     }
@@ -117,7 +112,7 @@ public sealed class TransparentViewmodelService
                     Directory.CreateDirectory(matDir);
                 }
 
-                await File.WriteAllBytesAsync(vtfPath, CreateFlatNormalVtf4x4(), cancellationToken);
+                await File.WriteAllBytesAsync(vtfPath, CreateFlatNormalVtf4x4(settings.TransparentViewmodelOpacity), cancellationToken);
                 await File.WriteAllTextAsync(vmtPath, BuildRefractVmt(settings.TransparentViewmodelOpacity), new UTF8Encoding(false), cancellationToken);
 
                 UpsertOverlayBlock(diskDocument, settings.TransparentViewmodelOpacity);
@@ -160,11 +155,17 @@ public sealed class TransparentViewmodelService
         }
 
         var block = root.FindBlock(HudLayoutBlockName);
-        if (block is null)
+        if (block is not null)
+        {
+            root.Children.Remove(block);
+        }
+        else
         {
             block = new VdfBlockNode(HudLayoutBlockName);
-            root.AddBlock(block);
         }
+
+        // Insertar siempre al final del bloque raíz HudLayout
+        root.AddBlock(block);
 
         block.SetProperty("ControlName", "ImagePanel");
         block.SetProperty("fieldName", HudLayoutBlockName);
@@ -177,7 +178,7 @@ public sealed class TransparentViewmodelService
         block.SetProperty("enabled", "1");
         block.SetProperty("scaleImage", "1");
         block.SetProperty("image", HudImageReference);
-        // La intensidad se controla desde $alpha en el .vmt; ImagePanel permanece en 255 para no duplicar multiplicación.
+        // La intensidad se controla desde el canal Alfa del .vtf; ImagePanel permanece en 255.
         block.SetProperty("alpha", "255");
     }
 

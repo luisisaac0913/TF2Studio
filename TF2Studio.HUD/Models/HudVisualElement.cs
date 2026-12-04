@@ -80,6 +80,69 @@ public readonly record struct HudColor(byte R, byte G, byte B, byte A = 255)
 
         return false;
     }
+
+    public (double Hue, double Saturation, double Value) ToHsv()
+    {
+        var r = R / 255.0;
+        var g = G / 255.0;
+        var b = B / 255.0;
+
+        var max = Math.Max(r, Math.Max(g, b));
+        var min = Math.Min(r, Math.Min(g, b));
+        var delta = max - min;
+
+        double hue = 0;
+        if (delta > 1e-6)
+        {
+            if (Math.Abs(max - r) < 1e-9)
+            {
+                hue = 60.0 * (((g - b) / delta) % 6.0);
+            }
+            else if (Math.Abs(max - g) < 1e-9)
+            {
+                hue = 60.0 * (((b - r) / delta) + 2.0);
+            }
+            else
+            {
+                hue = 60.0 * (((r - g) / delta) + 4.0);
+            }
+
+            if (hue < 0)
+            {
+                hue += 360.0;
+            }
+        }
+
+        var saturation = max > 1e-6 ? delta / max : 0.0;
+        return (hue, saturation, max);
+    }
+
+    public static HudColor FromHsv(double hue, double saturation, double value, byte alpha = 255)
+    {
+        var h = ((hue % 360.0) + 360.0) % 360.0;
+        var s = Math.Clamp(saturation, 0.0, 1.0);
+        var v = Math.Clamp(value, 0.0, 1.0);
+
+        var c = v * s;
+        var x = c * (1.0 - Math.Abs((h / 60.0) % 2.0 - 1.0));
+        var m = v - c;
+
+        var (rp, gp, bp) = h switch
+        {
+            < 60 => (c, x, 0.0),
+            < 120 => (x, c, 0.0),
+            < 180 => (0.0, c, x),
+            < 240 => (0.0, x, c),
+            < 300 => (x, 0.0, c),
+            _ => (c, 0.0, x)
+        };
+
+        return new HudColor(
+            (byte)Math.Clamp((int)Math.Round((rp + m) * 255.0), 0, 255),
+            (byte)Math.Clamp((int)Math.Round((gp + m) * 255.0), 0, 255),
+            (byte)Math.Clamp((int)Math.Round((bp + m) * 255.0), 0, 255),
+            alpha);
+    }
 }
 
 /// <summary>
@@ -179,6 +242,33 @@ public sealed class HudVisualElement
     public bool BgColorModifiedByUser { get; set; }
     public bool BorderModifiedByUser { get; set; }
     public bool ImageModifiedByUser { get; set; }
+    public bool SpecialPropertiesModifiedByUser { get; set; }
+
+    // Propiedades específicas de Números de daño (CDamageAccountPanel)
+    public bool IsDamageAccountPanel => string.Equals(Id, "CDamageAccountPanel", StringComparison.OrdinalIgnoreCase);
+    public string? PositiveColorRaw { get; set; }
+    public string? NegativeColorRaw { get; set; }
+    public string? DeltaLifetimeRaw { get; set; }
+    public string? DeltaItemFont { get; set; }
+    public string? DeltaItemFontBig { get; set; }
+    public string? TextXRaw { get; set; }
+    public string? TextYRaw { get; set; }
+    public string? DeltaItemEndYRaw { get; set; }
+
+    // Propiedades específicas de Killfeed (HudDeathNotice en scripts/hudlayout.res)
+    public bool IsKillfeedPanel => string.Equals(Id, "HudDeathNotice", StringComparison.OrdinalIgnoreCase);
+    public int MaxDeathNotices { get; set; } = 4;
+    public int LineHeight { get; set; } = 16;
+    public int LineSpacing { get; set; } = 4;
+    public int CornerGap { get; set; } = 3;
+    public bool RightJustify { get; set; } = true;
+    public string? IconScaleRaw { get; set; }
+    public string? BaseBackgroundColorRaw { get; set; }
+    public string? LocalBackgroundColorRaw { get; set; }
+    public string? TeamBlueColorRaw { get; set; }
+    public string? TeamRedColorRaw { get; set; }
+    public string? IconColorRaw { get; set; }
+    public string? LocalPlayerColorRaw { get; set; }
 
     public List<HudSubElementPreview> SubElements { get; } = [];
 
