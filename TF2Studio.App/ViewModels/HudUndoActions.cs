@@ -201,3 +201,46 @@ public sealed class RemoveHudElementAction : IUndoableAction
     }
 }
 
+public sealed record BatchElementSnapshotChange(
+    HudCanvasItemViewModel Item,
+    HudElementSnapshot Before,
+    HudElementSnapshot After);
+
+public sealed class BatchMoveElementsAction : IUndoableAction
+{
+    private readonly IReadOnlyList<BatchElementSnapshotChange> _changes;
+    private readonly Action _onChanged;
+
+    public BatchMoveElementsAction(
+        string description,
+        IReadOnlyList<BatchElementSnapshotChange> changes,
+        Action onChanged)
+    {
+        Description = description;
+        _changes = changes;
+        _onChanged = onChanged;
+    }
+
+    public string Description { get; }
+
+    public void Execute()
+    {
+        foreach (var change in _changes)
+        {
+            change.Item.ApplySnapshot(change.After);
+        }
+
+        _onChanged();
+    }
+
+    public void Undo()
+    {
+        foreach (var change in _changes)
+        {
+            change.Item.ApplySnapshot(change.Before);
+        }
+
+        _onChanged();
+    }
+}
+

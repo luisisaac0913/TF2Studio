@@ -273,7 +273,8 @@ public sealed class HudScreenParser
                 var resolvedCanvasY = parentRect.Y + localRect.Y;
                 if (corruptedDiskContainerRect is { } diskRect && !element.IsHiddenByUser)
                 {
-                    var onScreenWithClean = resolvedCanvasX is >= -64 and <= VguiLayoutResolver.DefaultCanvasWidth + 64;
+                    var maxVisibleX = _layoutResolver.CanvasWidth + 64;
+                    var onScreenWithClean = resolvedCanvasX >= -64 && resolvedCanvasX <= maxVisibleX;
                     if (!onScreenWithClean)
                     {
                         var diskLocal = _layoutResolver.ResolveElement(
@@ -284,7 +285,7 @@ public sealed class HudScreenParser
                             diskRect.Width,
                             diskRect.Height);
                         var diskCanvasX = diskRect.X + diskLocal.X;
-                        if (diskCanvasX is >= -64 and <= VguiLayoutResolver.DefaultCanvasWidth + 64)
+                        if (diskCanvasX >= -64 && diskCanvasX <= maxVisibleX)
                         {
                             resolvedCanvasX = diskCanvasX;
                             element.XPosRaw = _layoutResolver.ToVguiCoordinate(
@@ -697,11 +698,11 @@ public sealed class HudScreenParser
             !string.Equals(prevYRaw, element.YPosRaw, StringComparison.Ordinal))
         {
             var coordParentW = element.IsParentContainer || element.IsHudLayoutContainer
-                ? VguiLayoutResolver.DefaultCanvasWidth
-                : element.ParentContainerWidth ?? VguiLayoutResolver.DefaultCanvasWidth;
+                ? _layoutResolver.CanvasWidth
+                : element.ParentContainerWidth ?? _layoutResolver.CanvasWidth;
             var coordParentH = element.IsParentContainer || element.IsHudLayoutContainer
-                ? VguiLayoutResolver.DefaultCanvasHeight
-                : element.ParentContainerHeight ?? VguiLayoutResolver.DefaultCanvasHeight;
+                ? _layoutResolver.CanvasHeight
+                : element.ParentContainerHeight ?? _layoutResolver.CanvasHeight;
 
             var prevW = _layoutResolver.ResolveSize(targetBlock.GetPropertyValue("wide"), coordParentW, element.CanvasWidth);
             var prevH = _layoutResolver.ResolveSize(targetBlock.GetPropertyValue("tall"), coordParentH, element.CanvasHeight);
@@ -1105,13 +1106,13 @@ public sealed class HudScreenParser
             container.CanvasWidth = Math.Round(enclosed.Width, 1);
             container.CanvasHeight = Math.Round(enclosed.Height, 1);
             container.XPosRaw = _layoutResolver.ToVguiCoordinate(
-                container.CanvasX, VguiLayoutResolver.DefaultCanvasWidth, container.CanvasWidth, container.XPosRaw);
+                container.CanvasX, _layoutResolver.CanvasWidth, container.CanvasWidth, container.XPosRaw);
             container.YPosRaw = _layoutResolver.ToVguiCoordinate(
-                container.CanvasY, VguiLayoutResolver.DefaultCanvasHeight, container.CanvasHeight, container.YPosRaw);
+                container.CanvasY, _layoutResolver.CanvasHeight, container.CanvasHeight, container.YPosRaw);
             container.WideRaw = _layoutResolver.ToVguiSize(
-                container.CanvasWidth, VguiLayoutResolver.DefaultCanvasWidth, container.WideRaw);
+                container.CanvasWidth, _layoutResolver.CanvasWidth, container.WideRaw);
             container.TallRaw = _layoutResolver.ToVguiSize(
-                container.CanvasHeight, VguiLayoutResolver.DefaultCanvasHeight, container.TallRaw);
+                container.CanvasHeight, _layoutResolver.CanvasHeight, container.TallRaw);
 
             // Fase 3: rebasar hijos al nuevo marco del contenedor
             RebaseChildrenToContainer(screenDocument, container, children, originShiftX, originShiftY);
@@ -1124,8 +1125,8 @@ public sealed class HudScreenParser
             containerBlock,
             vdfDeltaX,
             vdfDeltaY,
-            VguiLayoutResolver.DefaultCanvasWidth,
-            VguiLayoutResolver.DefaultCanvasHeight,
+            _layoutResolver.CanvasWidth,
+            _layoutResolver.CanvasHeight,
             container.CanvasWidth,
             container.CanvasHeight);
 
@@ -1260,8 +1261,8 @@ public sealed class HudScreenParser
                                 ((child.Visible || HudPreviewVisibilityPolicy.ShouldAutoPreview(screenDocument.Elements, child)) &&
                                  child.CanvasX >= -64 &&
                                  child.CanvasY >= -64 &&
-                                 child.CanvasX + child.CanvasWidth <= VguiLayoutResolver.DefaultCanvasWidth + 64 &&
-                                 child.CanvasY + child.CanvasHeight <= VguiLayoutResolver.DefaultCanvasHeight + 64);
+                                 child.CanvasX + child.CanvasWidth <= _layoutResolver.CanvasWidth + 64 &&
+                                 child.CanvasY + child.CanvasHeight <= _layoutResolver.CanvasHeight + 64);
 
             if (!shouldInclude)
             {
@@ -1370,23 +1371,23 @@ public sealed class HudScreenParser
 
         if (minWProp is not null)
         {
-            var currentMinW = _layoutResolver.ResolveSize(minWProp.Value, VguiLayoutResolver.DefaultCanvasWidth, container.CanvasWidth);
+            var currentMinW = _layoutResolver.ResolveSize(minWProp.Value, _layoutResolver.CanvasWidth, container.CanvasWidth);
             if (requiredMinW > currentMinW)
             {
                 containerBlock.SetProperty(
                     "wide_minmode",
-                    _layoutResolver.ToVguiSize(requiredMinW, VguiLayoutResolver.DefaultCanvasWidth, minWProp.Value));
+                    _layoutResolver.ToVguiSize(requiredMinW, _layoutResolver.CanvasWidth, minWProp.Value));
             }
         }
 
         if (minHProp is not null)
         {
-            var currentMinH = _layoutResolver.ResolveSize(minHProp.Value, VguiLayoutResolver.DefaultCanvasHeight, container.CanvasHeight);
+            var currentMinH = _layoutResolver.ResolveSize(minHProp.Value, _layoutResolver.CanvasHeight, container.CanvasHeight);
             if (requiredMinH > currentMinH)
             {
                 containerBlock.SetProperty(
                     "tall_minmode",
-                    _layoutResolver.ToVguiSize(requiredMinH, VguiLayoutResolver.DefaultCanvasHeight, minHProp.Value));
+                    _layoutResolver.ToVguiSize(requiredMinH, _layoutResolver.CanvasHeight, minHProp.Value));
             }
         }
     }
@@ -2140,19 +2141,19 @@ public sealed class HudScreenParser
         if (!string.Equals(prevXRaw, element.XPosRaw, StringComparison.Ordinal) ||
             !string.Equals(prevYRaw, element.YPosRaw, StringComparison.Ordinal))
         {
-            var prevW = _layoutResolver.ResolveSize(targetBlock.GetPropertyValue("wide"), VguiLayoutResolver.DefaultCanvasWidth, element.CanvasWidth);
-            var prevH = _layoutResolver.ResolveSize(targetBlock.GetPropertyValue("tall"), VguiLayoutResolver.DefaultCanvasHeight, element.CanvasHeight);
-            var prevX = _layoutResolver.ResolveCoordinate(prevXRaw, VguiLayoutResolver.DefaultCanvasWidth, prevW);
-            var prevY = _layoutResolver.ResolveCoordinate(prevYRaw, VguiLayoutResolver.DefaultCanvasHeight, prevH);
-            var nextX = _layoutResolver.ResolveCoordinate(element.XPosRaw, VguiLayoutResolver.DefaultCanvasWidth, element.CanvasWidth);
-            var nextY = _layoutResolver.ResolveCoordinate(element.YPosRaw, VguiLayoutResolver.DefaultCanvasHeight, element.CanvasHeight);
+            var prevW = _layoutResolver.ResolveSize(targetBlock.GetPropertyValue("wide"), _layoutResolver.CanvasWidth, element.CanvasWidth);
+            var prevH = _layoutResolver.ResolveSize(targetBlock.GetPropertyValue("tall"), _layoutResolver.CanvasHeight, element.CanvasHeight);
+            var prevX = _layoutResolver.ResolveCoordinate(prevXRaw, _layoutResolver.CanvasWidth, prevW);
+            var prevY = _layoutResolver.ResolveCoordinate(prevYRaw, _layoutResolver.CanvasHeight, prevH);
+            var nextX = _layoutResolver.ResolveCoordinate(element.XPosRaw, _layoutResolver.CanvasWidth, element.CanvasWidth);
+            var nextY = _layoutResolver.ResolveCoordinate(element.YPosRaw, _layoutResolver.CanvasHeight, element.CanvasHeight);
 
             ShiftExistingMinmodeCoordinates(
                 targetBlock,
                 nextX - prevX,
                 nextY - prevY,
-                VguiLayoutResolver.DefaultCanvasWidth,
-                VguiLayoutResolver.DefaultCanvasHeight,
+                _layoutResolver.CanvasWidth,
+                _layoutResolver.CanvasHeight,
                 element.CanvasWidth,
                 element.CanvasHeight);
         }

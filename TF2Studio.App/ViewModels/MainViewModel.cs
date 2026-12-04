@@ -33,6 +33,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly Tf2LocalizationService _localizationService;
     private readonly Tf2AudioAssetService _audioAssetService;
     private readonly TransparentViewmodelService _transparentViewmodelService;
+    private readonly HudCrosshairService _hudCrosshairService;
     private readonly Tf2CfgGeneratorService _cfgGeneratorService;
     private readonly IAudioPreviewService _audioPreviewService;
     private readonly LoadProjectUseCase _loadProjectUseCase;
@@ -63,6 +64,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Tf2LocalizationService localizationService,
         Tf2AudioAssetService audioAssetService,
         TransparentViewmodelService transparentViewmodelService,
+        HudCrosshairService hudCrosshairService,
         Tf2CfgGeneratorService cfgGeneratorService,
         IAudioPreviewService audioPreviewService,
         LoadProjectUseCase loadProjectUseCase,
@@ -86,6 +88,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _localizationService = localizationService;
         _audioAssetService = audioAssetService;
         _transparentViewmodelService = transparentViewmodelService;
+        _hudCrosshairService = hudCrosshairService;
         _cfgGeneratorService = cfgGeneratorService;
         _audioPreviewService = audioPreviewService;
         _loadProjectUseCase = loadProjectUseCase;
@@ -133,6 +136,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     _projectRepository,
                     _audioAssetService,
                     _transparentViewmodelService,
+                    _hudCrosshairService,
                     _cfgGeneratorService,
                     _audioPreviewService,
                     _fontRegistry,

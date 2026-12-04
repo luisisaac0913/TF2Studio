@@ -1,16 +1,20 @@
 using System.Collections.ObjectModel;
 using System.IO;
+using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using TF2Studio.Application.Interfaces;
 using TF2Studio.Core.Entities;
+using TF2Studio.HUD.Models;
 using TF2Studio.HUD.Services;
 using TF2Studio.HUD.Vdf;
 
 namespace TF2Studio.App.ViewModels;
 
+public sealed record GameCrosshairOption(string Label, string FileValue);
+
 /// <summary>
-/// ViewModel de la ventana Proyecto (Sonidos, Viewmodels/Visual, Sensibilidad por clase y Resumen CFG).
+/// ViewModel de la ventana Proyecto (Sonidos, Viewmodels/Visual, Sensibilidad por clase, Miras y Resumen CFG).
 /// </summary>
 public sealed partial class ProjectExtrasViewModel : ObservableObject
 {
@@ -32,6 +36,7 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
     private readonly IProjectRepository _projectRepository;
     private readonly Tf2AudioAssetService _audioAssetService;
     private readonly TransparentViewmodelService _transparentViewmodelService;
+    private readonly HudCrosshairService _hudCrosshairService;
     private readonly Tf2CfgGeneratorService _cfgGeneratorService;
     private readonly IAudioPreviewService _audioPreviewService;
     private readonly IFilePickerService _filePickerService;
@@ -140,7 +145,44 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
     [ObservableProperty]
     private int _mouseAcceleration;
 
-    // --- Pestaña 4: Resumen CFG ---
+    // --- Pestaña 4: Miras ---
+    [ObservableProperty]
+    private bool _useHudCrosshair;
+
+    [ObservableProperty]
+    private bool _hideGameCrosshairWhenHudActive = true;
+
+    [ObservableProperty]
+    private string _crosshairGlyph = "+";
+
+    [ObservableProperty]
+    private string _crosshairFontName = "HudFontMediumBold";
+
+    [ObservableProperty]
+    private int _crosshairSize = 28;
+
+    [ObservableProperty]
+    private string _crosshairColorRgba = "0 255 128 255";
+
+    [ObservableProperty]
+    private Brush _crosshairSwatchBrush = Brushes.LimeGreen;
+
+    [ObservableProperty]
+    private int _crosshairOpacityPercent = 100;
+
+    [ObservableProperty]
+    private double _gameCrosshairScale = 32.0;
+
+    [ObservableProperty]
+    private string _gameCrosshairFile = string.Empty;
+
+    [ObservableProperty]
+    private string _gameCrosshairColor = "0 255 0 255";
+
+    [ObservableProperty]
+    private Brush _gameCrosshairSwatchBrush = Brushes.Lime;
+
+    // --- Pestaña 5: Resumen CFG ---
     [ObservableProperty]
     private string _selectedCfgFileName = "cfg/tf2studio_base.cfg";
 
@@ -152,6 +194,7 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
         IProjectRepository projectRepository,
         Tf2AudioAssetService audioAssetService,
         TransparentViewmodelService transparentViewmodelService,
+        HudCrosshairService hudCrosshairService,
         Tf2CfgGeneratorService cfgGeneratorService,
         IAudioPreviewService audioPreviewService,
         IFilePickerService filePickerService,
@@ -163,6 +206,7 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
         _projectRepository = projectRepository;
         _audioAssetService = audioAssetService;
         _transparentViewmodelService = transparentViewmodelService;
+        _hudCrosshairService = hudCrosshairService;
         _cfgGeneratorService = cfgGeneratorService;
         _audioPreviewService = audioPreviewService;
         _filePickerService = filePickerService;
@@ -171,10 +215,11 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
 
         _workingConfig = (project.Extras ?? new ProjectExtrasConfig()).Clone();
         _workingConfig.Controls.EnsureAllClassesPresent();
-        _selectedTabIndex = Math.Clamp(initialTabIndex, 0, 3);
+        _selectedTabIndex = Math.Clamp(initialTabIndex, 0, 4);
 
         LoadFieldsFromWorkingConfig();
         RefreshAudioStatus();
+        RefreshCrosshairSwatches();
         RefreshCfgPreview();
     }
 
@@ -185,6 +230,32 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
     public string KillsoundDisplayName => string.IsNullOrWhiteSpace(KillsoundWavPath) ? "Predeterminado" : Path.GetFileName(KillsoundWavPath);
     public ObservableCollection<ClassOverrideItemViewModel> ClassItems { get; } = [];
     public ObservableCollection<string> CfgFileNames { get; } = [];
+
+    public IReadOnlyList<string> CrosshairGlyphPresets { get; } = ["+", "·", "o", "x", "⊕", "¤"];
+
+    public IReadOnlyList<string> CrosshairFontOptions { get; } =
+    [
+        "HudFontMediumBold",
+        "HudFontBig",
+        "HudFontGiantBold",
+        "HudFontSmallBold",
+        "Default"
+    ];
+
+    public IReadOnlyList<GameCrosshairOption> GameCrosshairOptions { get; } =
+    [
+        new("Predeterminada por arma", ""),
+        new("Cruz clásica", "crosshair1"),
+        new("Cruz con punto", "crosshair2"),
+        new("Círculo", "crosshair3"),
+        new("Equis (X)", "crosshair4"),
+        new("Punto simple", "crosshair5"),
+        new("Cruz con anillo", "crosshair6"),
+        new("Cruz abierta", "crosshair7")
+    ];
+
+    public double HudCrosshairPreviewOpacity => Math.Clamp(CrosshairOpacityPercent / 100.0, 0.1, 1.0);
+    public double HudCrosshairPreviewFontSize => Math.Clamp(CrosshairSize, 12, 64);
 
     public void StopAudioPreview() => _audioPreviewService.Stop();
 
@@ -232,6 +303,62 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
     partial void OnZoomSensitivityRatioChanged(double value) => RefreshCfgPreview();
     partial void OnRawInputChanged(bool value) => RefreshCfgPreview();
     partial void OnMouseAccelerationChanged(int value) => RefreshCfgPreview();
+
+    partial void OnUseHudCrosshairChanged(bool value) => RefreshCfgPreview();
+    partial void OnHideGameCrosshairWhenHudActiveChanged(bool value) => RefreshCfgPreview();
+    partial void OnCrosshairGlyphChanged(string value) => RefreshCfgPreview();
+    partial void OnCrosshairFontNameChanged(string value) => RefreshCfgPreview();
+    partial void OnCrosshairSizeChanged(int value)
+    {
+        OnPropertyChanged(nameof(HudCrosshairPreviewFontSize));
+        RefreshCfgPreview();
+    }
+    partial void OnCrosshairColorRgbaChanged(string value)
+    {
+        RefreshCrosshairSwatches();
+        RefreshCfgPreview();
+    }
+    partial void OnCrosshairOpacityPercentChanged(int value)
+    {
+        OnPropertyChanged(nameof(HudCrosshairPreviewOpacity));
+        RefreshCfgPreview();
+    }
+    partial void OnGameCrosshairScaleChanged(double value) => RefreshCfgPreview();
+    partial void OnGameCrosshairFileChanged(string value) => RefreshCfgPreview();
+    partial void OnGameCrosshairColorChanged(string value)
+    {
+        RefreshCrosshairSwatches();
+        RefreshCfgPreview();
+    }
+
+    [RelayCommand]
+    private void SelectCrosshairGlyphPreset(string? glyph)
+    {
+        if (!string.IsNullOrEmpty(glyph))
+        {
+            CrosshairGlyph = glyph;
+        }
+    }
+
+    [RelayCommand]
+    private async Task PickHudCrosshairColorAsync()
+    {
+        var picked = await _dialogService.ShowColorPickerDialogAsync(CrosshairColorRgba);
+        if (!string.IsNullOrWhiteSpace(picked))
+        {
+            CrosshairColorRgba = picked;
+        }
+    }
+
+    [RelayCommand]
+    private async Task PickGameCrosshairColorAsync()
+    {
+        var picked = await _dialogService.ShowColorPickerDialogAsync(GameCrosshairColor);
+        if (!string.IsNullOrWhiteSpace(picked))
+        {
+            GameCrosshairColor = picked;
+        }
+    }
 
     [RelayCommand]
     private async Task BrowseHitsoundAsync() => await ImportSoundAsync(isKillsound: false);
@@ -315,6 +442,16 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
             if (vmResult.IsFailure)
             {
                 await _dialogService.ShowMessageAsync("Error en Viewmodels", vmResult.ErrorMessage!, isError: true);
+                return;
+            }
+
+            var crosshairResult = await _hudCrosshairService.ApplyAsync(
+                _project,
+                _project.Extras.Crosshair,
+                _openHudLayoutDocument);
+            if (crosshairResult.IsFailure)
+            {
+                await _dialogService.ShowMessageAsync("Error en Mira del HUD", crosshairResult.ErrorMessage!, isError: true);
                 return;
             }
 
@@ -483,6 +620,18 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
         RawInput = _workingConfig.Controls.RawInput;
         MouseAcceleration = _workingConfig.Controls.MouseAcceleration;
 
+        var crosshair = _workingConfig.Crosshair ?? new CrosshairSettings();
+        UseHudCrosshair = crosshair.UseHudCrosshair;
+        HideGameCrosshairWhenHudActive = crosshair.HideGameCrosshairWhenHudActive;
+        CrosshairGlyph = crosshair.CrosshairGlyph;
+        CrosshairFontName = crosshair.FontName;
+        CrosshairSize = crosshair.Size;
+        CrosshairColorRgba = crosshair.ColorRgba;
+        CrosshairOpacityPercent = crosshair.OpacityPercent;
+        GameCrosshairScale = crosshair.GameCrosshairScale;
+        GameCrosshairFile = crosshair.GameCrosshairFile;
+        GameCrosshairColor = crosshair.GameCrosshairColor;
+
         ClassItems.Clear();
         foreach (var classKey in ClassConfigSettings.AllTf2Classes)
         {
@@ -537,6 +686,33 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
         {
             item.WriteBackToModel();
         }
+
+        _workingConfig.Crosshair = new CrosshairSettings
+        {
+            UseHudCrosshair = UseHudCrosshair,
+            HideGameCrosshairWhenHudActive = HideGameCrosshairWhenHudActive,
+            CrosshairGlyph = string.IsNullOrEmpty(CrosshairGlyph) ? "+" : CrosshairGlyph,
+            FontName = string.IsNullOrWhiteSpace(CrosshairFontName) ? "HudFontMediumBold" : CrosshairFontName.Trim(),
+            Size = Math.Clamp(CrosshairSize, 10, 128),
+            ColorRgba = string.IsNullOrWhiteSpace(CrosshairColorRgba) ? "0 255 128 255" : CrosshairColorRgba.Trim(),
+            OpacityPercent = Math.Clamp(CrosshairOpacityPercent, 10, 100),
+            GameCrosshairScale = Math.Clamp(GameCrosshairScale, 8.0, 96.0),
+            GameCrosshairFile = GameCrosshairFile?.Trim() ?? string.Empty,
+            GameCrosshairColor = string.IsNullOrWhiteSpace(GameCrosshairColor) ? "0 255 0 255" : GameCrosshairColor.Trim()
+        };
+    }
+
+    private void RefreshCrosshairSwatches()
+    {
+        var hudColor = HudColor.TryParseRgba(CrosshairColorRgba, out var c1) ? c1 : new HudColor(0, 255, 128, 255);
+        var b1 = new SolidColorBrush(Color.FromArgb(hudColor.A, hudColor.R, hudColor.G, hudColor.B));
+        b1.Freeze();
+        CrosshairSwatchBrush = b1;
+
+        var gameColor = HudColor.TryParseRgba(GameCrosshairColor, out var c2) ? c2 : new HudColor(0, 255, 0, 255);
+        var b2 = new SolidColorBrush(Color.FromArgb(gameColor.A, gameColor.R, gameColor.G, gameColor.B));
+        b2.Freeze();
+        GameCrosshairSwatchBrush = b2;
     }
 
     private void RefreshCfgPreview()

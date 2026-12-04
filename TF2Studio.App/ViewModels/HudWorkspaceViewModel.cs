@@ -22,6 +22,8 @@ using TF2Studio.Models.Parsing;
 
 namespace TF2Studio.App.ViewModels;
 
+public sealed record HudAspectRatioOption(string Label, HudAspectRatio Ratio);
+
 /// <summary>
 /// ViewModel principal de la Pantalla 2 — Editor Visual de HUD.
 /// </summary>
@@ -44,11 +46,13 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
     private readonly IProjectRepository _projectRepository;
     private readonly Tf2AudioAssetService _audioAssetService;
     private readonly TransparentViewmodelService _transparentViewmodelService;
+    private readonly HudCrosshairService _hudCrosshairService;
     private readonly Tf2CfgGeneratorService _cfgGeneratorService;
     private readonly IAudioPreviewService _audioPreviewService;
     private readonly ILogger<HudWorkspaceViewModel> _logger;
 
     private readonly HudCanvasViewportState _viewportState = new();
+    private readonly Dictionary<HudCanvasItemViewModel, HudElementSnapshot> _batchMoveStartSnapshots = [];
     private HudScreenDocument? _activeScreenDocument;
     private VdfDocument? _clientSchemeDocument;
     private bool _isSyncingInspector;
@@ -82,6 +86,26 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _snapToGuidesEnabled = true;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ActiveCanvasWidth))]
+    [NotifyPropertyChangedFor(nameof(ActiveCanvasHeight))]
+    private HudAspectRatio _selectedAspectRatio = HudAspectRatio.Ratio16x9;
+
+    [ObservableProperty]
+    private bool _isMarqueeVisible;
+
+    [ObservableProperty]
+    private double _marqueeX;
+
+    [ObservableProperty]
+    private double _marqueeY;
+
+    [ObservableProperty]
+    private double _marqueeWidth;
+
+    [ObservableProperty]
+    private double _marqueeHeight;
 
     [ObservableProperty]
     private string _layerSearchText = string.Empty;
@@ -213,6 +237,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
         IProjectRepository projectRepository,
         Tf2AudioAssetService audioAssetService,
         TransparentViewmodelService transparentViewmodelService,
+        HudCrosshairService hudCrosshairService,
         Tf2CfgGeneratorService cfgGeneratorService,
         IAudioPreviewService audioPreviewService,
         Tf2FontRegistryService fontRegistry,
@@ -238,6 +263,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
         _projectRepository = projectRepository;
         _audioAssetService = audioAssetService;
         _transparentViewmodelService = transparentViewmodelService;
+        _hudCrosshairService = hudCrosshairService;
         _cfgGeneratorService = cfgGeneratorService;
         _audioPreviewService = audioPreviewService;
         _logger = logger;
@@ -260,11 +286,24 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
     public ObservableCollection<HudTreeNodeViewModel> ProjectTreeRoots { get; } = [];
     public ObservableCollection<HudCanvasItemViewModel> CanvasItems { get; } = [];
     public ObservableCollection<HudCanvasItemViewModel> LayerItems { get; } = [];
+    public ObservableCollection<HudCanvasItemViewModel> SelectedItems { get; } = [];
     public ObservableCollection<SnapGuideLine> ActiveSnapLines { get; } = [];
     public ObservableCollection<string> AvailableFonts { get; } = [];
     public ObservableCollection<string> AvailableGlobalFontFamilies { get; } = [];
 
+    public IReadOnlyList<HudAspectRatioOption> AspectRatioOptions { get; } =
+    [
+        new("16:9 (854×480)", HudAspectRatio.Ratio16x9),
+        new("16:10 (768×480)", HudAspectRatio.Ratio16x10),
+        new("4:3 (640×480)", HudAspectRatio.Ratio4x3)
+    ];
+
+    public double ActiveCanvasWidth => VguiLayoutResolver.GetCanvasWidth(SelectedAspectRatio);
+    public double ActiveCanvasHeight => VguiLayoutResolver.DefaultCanvasHeight;
+
     public bool HasSelectedItem => SelectedItem is not null;
+    public bool HasMultipleSelectedItems => SelectedItems.Count > 1;
+    public string SelectionCountLabel => $"{SelectedItems.Count} seleccionados";
     public bool IsKillfeedSelected => SelectedItem?.Model.IsKillfeedPanel == true;
     public bool IsDamageAccountSelected => SelectedItem?.Model.IsDamageAccountPanel == true;
     public bool CanUndo => _undoRedoService.CanUndo;
@@ -319,6 +358,27 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
         }
     }
 
+    partial void OnSelectedAspectRatioChanged(HudAspectRatio value)
+    {
+        CommitInspectorUndoIfChanged();
+        ActiveSnapLines.Clear();
+        _layoutResolver.SetAspectRatio(value);
+
+        if (_activeScreenDocument is not null)
+        {
+            _hudScreenService.ResolveLayoutForMode(_activeScreenDocument, IsMinmodePreview);
+            foreach (var item in CanvasItems)
+            {
+                item.SyncFromModel(IsMinmodePreview);
+            }
+
+            RefreshAllCanvasVisibilities();
+            SyncInspectorFromSelection();
+        }
+
+        StatusMessage = $"Vista previa ajustada a {(int)ActiveCanvasWidth}×{(int)ActiveCanvasHeight}.";
+    }
+
     partial void OnTransparentViewmodelsEnabledChanged(bool value)
     {
         if (_isSyncingExtrasState)
@@ -331,14 +391,13 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
 
     partial void OnSelectedItemChanged(HudCanvasItemViewModel? oldValue, HudCanvasItemViewModel? newValue)
     {
-        if (oldValue is not null)
+        if (newValue is null)
         {
-            oldValue.IsSelected = false;
+            ClearMultiSelectionState();
         }
-
-        if (newValue is not null)
+        else if (!SelectedItems.Contains(newValue))
         {
-            newValue.IsSelected = true;
+            SetSingleSelection(newValue);
         }
 
         SyncInspectorFromSelection();
@@ -638,9 +697,290 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
     [RelayCommand]
     private void SelectCanvasItem(object? itemObj)
     {
+        _batchMoveStartSnapshots.Clear();
+
+        if (itemObj is HitboxSelectRequest req)
+        {
+            if (req.Target is not HudCanvasItemViewModel reqItem)
+            {
+                return;
+            }
+
+            CommitInspectorUndoIfChanged();
+            if (req.IsShiftPressed)
+            {
+                ToggleItemSelection(reqItem);
+                return;
+            }
+
+            if (SelectedItems.Count > 1 && SelectedItems.Contains(reqItem))
+            {
+                // Mantener la selección múltiple al iniciar arrastre sobre un elemento ya seleccionado
+                SelectedItem = reqItem;
+                return;
+            }
+
+            SetSingleSelection(reqItem);
+            return;
+        }
+
         if (itemObj is HudCanvasItemViewModel item)
         {
             CommitInspectorUndoIfChanged();
+            SetSingleSelection(item);
+        }
+    }
+
+    [RelayCommand]
+    private void ApplyBatchDragDelta(HitboxBatchDragDelta? delta)
+    {
+        if (delta?.PrimaryTarget is not HudCanvasItemViewModel primary ||
+            SelectedItems.Count <= 1 ||
+            !SelectedItems.Contains(primary))
+        {
+            return;
+        }
+
+        if (_batchMoveStartSnapshots.Count == 0)
+        {
+            foreach (var selected in SelectedItems)
+            {
+                if (!selected.CanMoveOrResize)
+                {
+                    continue;
+                }
+
+                // Evitar mover doblemente un hijo cuyo contenedor padre también forma parte de la selección
+                if (!selected.Model.IsParentContainer &&
+                    !string.IsNullOrWhiteSpace(selected.Model.ParentContainerId) &&
+                    SelectedItems.Any(p => p.Model.IsParentContainer &&
+                                           string.Equals(p.Model.Id, selected.Model.ParentContainerId, StringComparison.OrdinalIgnoreCase)))
+                {
+                    continue;
+                }
+
+                _batchMoveStartSnapshots[selected] = selected.CaptureSnapshot();
+            }
+        }
+
+        foreach (var entry in _batchMoveStartSnapshots.Keys)
+        {
+            if (ReferenceEquals(entry, primary))
+            {
+                continue;
+            }
+
+            var nextX = Math.Clamp(entry.CanvasX + delta.DeltaX, 0.0, Math.Max(0.0, ActiveCanvasWidth - entry.CanvasWidth));
+            var nextY = Math.Clamp(entry.CanvasY + delta.DeltaY, 0.0, Math.Max(0.0, ActiveCanvasHeight - entry.CanvasHeight));
+            entry.PreviewBounds(nextX, nextY, entry.CanvasWidth, entry.CanvasHeight);
+        }
+    }
+
+    [RelayCommand]
+    private void UpdateMarquee(MarqueeUpdateArgs? args)
+    {
+        if (args is null || !args.IsActive)
+        {
+            IsMarqueeVisible = false;
+            MarqueeX = 0;
+            MarqueeY = 0;
+            MarqueeWidth = 0;
+            MarqueeHeight = 0;
+            return;
+        }
+
+        MarqueeX = args.X;
+        MarqueeY = args.Y;
+        MarqueeWidth = args.Width;
+        MarqueeHeight = args.Height;
+        IsMarqueeVisible = true;
+    }
+
+    [RelayCommand]
+    private void CommitMarquee(MarqueeCommitArgs? args)
+    {
+        IsMarqueeVisible = false;
+        if (args is null)
+        {
+            return;
+        }
+
+        CommitInspectorUndoIfChanged();
+
+        var rx1 = args.X;
+        var ry1 = args.Y;
+        var rx2 = args.X + args.Width;
+        var ry2 = args.Y + args.Height;
+
+        var matched = CanvasItems
+            .Where(item => item.IsVisibleOnCanvas &&
+                           !item.Model.IsRootScreenLocked &&
+                           item.CanvasX + item.CanvasWidth >= rx1 &&
+                           item.CanvasX <= rx2 &&
+                           item.CanvasY + item.CanvasHeight >= ry1 &&
+                           item.CanvasY <= ry2)
+            .ToList();
+
+        if (!args.IsShiftPressed)
+        {
+            ClearMultiSelectionState();
+        }
+
+        foreach (var item in matched)
+        {
+            AddToSelection(item);
+        }
+
+        if (SelectedItems.Count > 0)
+        {
+            SelectedItem = SelectedItems[^1];
+            StatusMessage = SelectedItems.Count == 1
+                ? $"Elemento '{SelectedItem.FriendlyName}' seleccionado."
+                : $"{SelectedItems.Count} elementos seleccionados.";
+        }
+        else
+        {
+            SelectedItem = null;
+        }
+    }
+
+    [RelayCommand]
+    private void AlignLeft() => AlignSelectedItems(CanvasAlignmentKind.Left);
+
+    [RelayCommand]
+    private void AlignCenterH() => AlignSelectedItems(CanvasAlignmentKind.CenterHorizontal);
+
+    [RelayCommand]
+    private void AlignRight() => AlignSelectedItems(CanvasAlignmentKind.Right);
+
+    [RelayCommand]
+    private void AlignTop() => AlignSelectedItems(CanvasAlignmentKind.Top);
+
+    [RelayCommand]
+    private void AlignCenterV() => AlignSelectedItems(CanvasAlignmentKind.CenterVertical);
+
+    [RelayCommand]
+    private void AlignBottom() => AlignSelectedItems(CanvasAlignmentKind.Bottom);
+
+    private void AlignSelectedItems(CanvasAlignmentKind alignment)
+    {
+        var targets = GetIndependentMovableSelection();
+        if (targets.Count < 2)
+        {
+            return;
+        }
+
+        CommitInspectorUndoIfChanged();
+
+        var rects = targets
+            .Select(t => new ResolvedRect(t.CanvasX, t.CanvasY, t.CanvasWidth, t.CanvasHeight))
+            .ToList();
+        var aligned = CanvasAlignmentCalculator.ComputeAlignedPositions(rects, alignment, ActiveCanvasWidth, ActiveCanvasHeight);
+
+        var changes = new List<BatchElementSnapshotChange>(targets.Count);
+        for (var i = 0; i < targets.Count; i++)
+        {
+            var item = targets[i];
+            var before = item.CaptureSnapshot();
+            item.PreviewBounds(aligned[i].X, aligned[i].Y, item.CanvasWidth, item.CanvasHeight);
+            item.CommitBoundsToModel(IsMinmodePreview);
+            if (item.Model.IsParentContainer)
+            {
+                SyncChildrenOffsetFromContainer(item);
+            }
+
+            var after = item.CaptureSnapshot();
+            changes.Add(new BatchElementSnapshotChange(item, before, after));
+        }
+
+        SyncContainerLayoutAndRefresh(targets[0]);
+
+        _undoRedoService.RecordExecuted(
+            new BatchMoveElementsAction(
+                $"Alinear {targets.Count} elementos",
+                changes,
+                () =>
+                {
+                    SyncContainerLayoutAndRefresh(targets[0]);
+                    RefreshAllCanvasVisibilities();
+                    SyncInspectorFromSelection();
+                    MarkDirty();
+                }));
+
+        RefreshAllCanvasVisibilities();
+        SyncInspectorFromSelection();
+        MarkDirty();
+        StatusMessage = $"{targets.Count} elementos alineados.";
+    }
+
+    private List<HudCanvasItemViewModel> GetIndependentMovableSelection()
+    {
+        var list = new List<HudCanvasItemViewModel>();
+        foreach (var item in SelectedItems)
+        {
+            if (!item.CanMoveOrResize)
+            {
+                continue;
+            }
+
+            if (!item.Model.IsParentContainer &&
+                !string.IsNullOrWhiteSpace(item.Model.ParentContainerId) &&
+                SelectedItems.Any(p => p.Model.IsParentContainer &&
+                                       string.Equals(p.Model.Id, item.Model.ParentContainerId, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            list.Add(item);
+        }
+
+        return list;
+    }
+
+    private void ClearMultiSelectionState()
+    {
+        foreach (var existing in SelectedItems)
+        {
+            existing.IsSelected = false;
+        }
+
+        SelectedItems.Clear();
+        OnPropertyChanged(nameof(HasMultipleSelectedItems));
+        OnPropertyChanged(nameof(SelectionCountLabel));
+    }
+
+    private void SetSingleSelection(HudCanvasItemViewModel item)
+    {
+        ClearMultiSelectionState();
+        AddToSelection(item);
+        SelectedItem = item;
+    }
+
+    private void AddToSelection(HudCanvasItemViewModel item)
+    {
+        if (!SelectedItems.Contains(item))
+        {
+            SelectedItems.Add(item);
+        }
+
+        item.IsSelected = true;
+        OnPropertyChanged(nameof(HasMultipleSelectedItems));
+        OnPropertyChanged(nameof(SelectionCountLabel));
+    }
+
+    private void ToggleItemSelection(HudCanvasItemViewModel item)
+    {
+        if (SelectedItems.Contains(item))
+        {
+            item.IsSelected = false;
+            SelectedItems.Remove(item);
+            OnPropertyChanged(nameof(HasMultipleSelectedItems));
+            OnPropertyChanged(nameof(SelectionCountLabel));
+            SelectedItem = SelectedItems.Count > 0 ? SelectedItems[^1] : null;
+        }
+        else
+        {
+            AddToSelection(item);
             SelectedItem = item;
         }
     }
@@ -650,8 +990,57 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
     {
         if (commit?.Target is not HudCanvasItemViewModel item)
         {
+            _batchMoveStartSnapshots.Clear();
             return;
         }
+
+        if (_batchMoveStartSnapshots.Count > 1 && _batchMoveStartSnapshots.ContainsKey(item))
+        {
+            var changes = new List<BatchElementSnapshotChange>(_batchMoveStartSnapshots.Count);
+            foreach (var (movedItem, originalStart) in _batchMoveStartSnapshots)
+            {
+                var beforeSnap = ReferenceEquals(movedItem, item)
+                    ? originalStart with
+                    {
+                        CanvasX = commit.OldX,
+                        CanvasY = commit.OldY,
+                        CanvasWidth = commit.OldWidth,
+                        CanvasHeight = commit.OldHeight
+                    }
+                    : originalStart;
+
+                movedItem.CommitBoundsToModel(IsMinmodePreview);
+                if (movedItem.Model.IsParentContainer)
+                {
+                    SyncChildrenOffsetFromContainer(movedItem);
+                }
+
+                var afterSnap = movedItem.CaptureSnapshot();
+                changes.Add(new BatchElementSnapshotChange(movedItem, beforeSnap, afterSnap));
+            }
+
+            _batchMoveStartSnapshots.Clear();
+            SyncContainerLayoutAndRefresh(item);
+
+            _undoRedoService.RecordExecuted(
+                new BatchMoveElementsAction(
+                    $"Mover {changes.Count} elementos",
+                    changes,
+                    () =>
+                    {
+                        SyncContainerLayoutAndRefresh(item);
+                        RefreshAllCanvasVisibilities();
+                        SyncInspectorFromSelection();
+                        MarkDirty();
+                    }));
+
+            RefreshAllCanvasVisibilities();
+            SyncInspectorFromSelection();
+            MarkDirty();
+            return;
+        }
+
+        _batchMoveStartSnapshots.Clear();
 
         var before = item.CaptureSnapshot() with
         {
@@ -928,7 +1317,9 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
                 request.CandidateX,
                 request.CandidateY,
                 request.Width,
-                request.Height);
+                request.Height,
+                ActiveCanvasWidth,
+                ActiveCanvasHeight);
             request.ApplyAdjustedPosition(clamped.X, clamped.Y);
             return;
         }
@@ -938,7 +1329,9 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
         var otherTargets = new List<SnapBoundsRect>(CanvasItems.Count);
         foreach (var candidate in CanvasItems)
         {
-            if (ReferenceEquals(candidate, draggedItem) || !candidate.IsVisibleOnCanvas)
+            if (ReferenceEquals(candidate, draggedItem) ||
+                !candidate.IsVisibleOnCanvas ||
+                (SelectedItems.Count > 1 && SelectedItems.Contains(candidate)))
             {
                 continue;
             }
@@ -962,7 +1355,9 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
 
         var snap = SnapGuideCalculator.ComputeSnap(
             new SnapBoundsRect(request.CandidateX, request.CandidateY, request.Width, request.Height),
-            otherTargets);
+            otherTargets,
+            ActiveCanvasWidth,
+            ActiveCanvasHeight);
 
         ActiveSnapLines.Clear();
         foreach (var guide in snap.Guides)
@@ -1303,7 +1698,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
     private Task OpenProjectExtrasAsync() => OpenProjectExtrasCoreAsync(initialTabIndex: 0);
 
     [RelayCommand]
-    private Task OpenProjectCfgPreviewAsync() => OpenProjectExtrasCoreAsync(initialTabIndex: 3);
+    private Task OpenProjectCfgPreviewAsync() => OpenProjectExtrasCoreAsync(initialTabIndex: 4);
 
     private async Task OpenProjectExtrasCoreAsync(int initialTabIndex)
     {
@@ -1312,6 +1707,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
             _projectRepository,
             _audioAssetService,
             _transparentViewmodelService,
+            _hudCrosshairService,
             _cfgGeneratorService,
             _audioPreviewService,
             _filePickerService,
@@ -1450,6 +1846,10 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
 
         var result = await _hudScreenService.LoadScreenAsync(Project, definition);
         CanvasItems.Clear();
+        _batchMoveStartSnapshots.Clear();
+        ClearMultiSelectionState();
+        IsMarqueeVisible = false;
+        ActiveSnapLines.Clear();
         SelectedItem = null;
         _undoRedoService.Clear();
         _viewportState.Reset();
@@ -1551,8 +1951,8 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
         }
 
         var id = GenerateUniqueElementId(kind.ToString());
-        var centerX = Math.Round((VguiLayoutResolver.DefaultCanvasWidth - width) / 2.0);
-        var centerY = Math.Round((VguiLayoutResolver.DefaultCanvasHeight - height) / 2.0);
+        var centerX = Math.Round((_layoutResolver.CanvasWidth - width) / 2.0);
+        var centerY = Math.Round((_layoutResolver.CanvasHeight - height) / 2.0);
         var halfW = (int)Math.Round(width / 2.0);
         var halfH = (int)Math.Round(height / 2.0);
 
@@ -1560,8 +1960,8 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
         var containerId = parentContainer?.Model.Id;
         var offsetX = parentContainer?.CanvasX ?? 0.0;
         var offsetY = parentContainer?.CanvasY ?? 0.0;
-        var containerW = parentContainer?.CanvasWidth ?? VguiLayoutResolver.DefaultCanvasWidth;
-        var containerH = parentContainer?.CanvasHeight ?? VguiLayoutResolver.DefaultCanvasHeight;
+        var containerW = parentContainer?.CanvasWidth ?? _layoutResolver.CanvasWidth;
+        var containerH = parentContainer?.CanvasHeight ?? _layoutResolver.CanvasHeight;
 
         var model = new HudVisualElement
         {
@@ -1654,15 +2054,15 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
         var id = GenerateUniqueElementId(imported.IsGif ? "GifAnimado" : "ImagenPng");
         const double size = 128.0;
         var halfSize = (int)(size / 2.0);
-        var centerX = Math.Round((VguiLayoutResolver.DefaultCanvasWidth - size) / 2.0);
-        var centerY = Math.Round((VguiLayoutResolver.DefaultCanvasHeight - size) / 2.0);
+        var centerX = Math.Round((_layoutResolver.CanvasWidth - size) / 2.0);
+        var centerY = Math.Round((_layoutResolver.CanvasHeight - size) / 2.0);
 
         var parentContainer = CanvasItems.FirstOrDefault(c => c.Model.IsParentContainer && !c.Model.IsRootScreenLocked);
         var containerId = parentContainer?.Model.Id;
         var offsetX = parentContainer?.CanvasX ?? 0.0;
         var offsetY = parentContainer?.CanvasY ?? 0.0;
-        var containerW = parentContainer?.CanvasWidth ?? VguiLayoutResolver.DefaultCanvasWidth;
-        var containerH = parentContainer?.CanvasHeight ?? VguiLayoutResolver.DefaultCanvasHeight;
+        var containerW = parentContainer?.CanvasWidth ?? _layoutResolver.CanvasWidth;
+        var containerH = parentContainer?.CanvasHeight ?? _layoutResolver.CanvasHeight;
 
         var model = new HudVisualElement
         {

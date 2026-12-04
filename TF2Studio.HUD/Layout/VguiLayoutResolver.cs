@@ -2,15 +2,25 @@ using System.Globalization;
 
 namespace TF2Studio.HUD.Layout;
 
+public enum HudAspectRatio
+{
+    Ratio16x9 = 0,
+    Ratio16x10 = 1,
+    Ratio4x3 = 2
+}
+
 public readonly record struct ResolvedRect(double X, double Y, double Width, double Height);
 
 /// <summary>
 /// Traduce coordenadas y tamaños VGUI de Team Fortress 2 (120, c-100, cs-0.5, r50, f0, pin_to_sibling)
-/// hacia un lienzo lógico (854x480 por defecto) y viceversa.
+/// hacia un lienzo lógico parametrizable (854x480 en 16:9, 768x480 en 16:10, 640x480 en 4:3) y viceversa.
 /// </summary>
 public sealed class VguiLayoutResolver
 {
-    public const double DefaultCanvasWidth = 854.0;
+    public const double CanvasWidth16x9 = 854.0;
+    public const double CanvasWidth16x10 = 768.0;
+    public const double CanvasWidth4x3 = 640.0;
+    public const double DefaultCanvasWidth = CanvasWidth16x9;
     public const double DefaultCanvasHeight = 480.0;
 
     public VguiLayoutResolver(double canvasWidth = DefaultCanvasWidth, double canvasHeight = DefaultCanvasHeight)
@@ -19,8 +29,21 @@ public sealed class VguiLayoutResolver
         CanvasHeight = canvasHeight;
     }
 
-    public double CanvasWidth { get; }
-    public double CanvasHeight { get; }
+    public double CanvasWidth { get; set; }
+    public double CanvasHeight { get; set; }
+
+    public static double GetCanvasWidth(HudAspectRatio ratio) => ratio switch
+    {
+        HudAspectRatio.Ratio16x10 => CanvasWidth16x10,
+        HudAspectRatio.Ratio4x3 => CanvasWidth4x3,
+        _ => CanvasWidth16x9
+    };
+
+    public void SetAspectRatio(HudAspectRatio ratio)
+    {
+        CanvasWidth = GetCanvasWidth(ratio);
+        CanvasHeight = DefaultCanvasHeight;
+    }
 
     public double ResolveSize(string? raw, double containerSize, double defaultSize = 64.0)
     {
@@ -225,7 +248,7 @@ public sealed class VguiLayoutResolver
     }
 
     /// <summary>
-    /// Acota coordenadas/tamaño editados en el editor al lienzo lógico (854x480).
+    /// Acota coordenadas/tamaño editados en el editor al lienzo lógico (por defecto 854x480).
     /// Debe invocarse únicamente al confirmar cambios de edición, nunca al cargar archivos de solo lectura.
     /// </summary>
     public static ResolvedRect ClampBoundsToCanvas(
@@ -233,12 +256,22 @@ public sealed class VguiLayoutResolver
         double y,
         double width,
         double height,
+        double minSize = 4.0) =>
+        ClampBoundsToCanvas(x, y, width, height, DefaultCanvasWidth, DefaultCanvasHeight, minSize);
+
+    public static ResolvedRect ClampBoundsToCanvas(
+        double x,
+        double y,
+        double width,
+        double height,
+        double canvasWidth,
+        double canvasHeight,
         double minSize = 4.0)
     {
-        var safeW = Math.Round(Math.Clamp(width, minSize, DefaultCanvasWidth), 1);
-        var safeH = Math.Round(Math.Clamp(height, minSize, DefaultCanvasHeight), 1);
-        var safeX = Math.Round(Math.Clamp(x, 0.0, Math.Max(0.0, DefaultCanvasWidth - safeW)), 1);
-        var safeY = Math.Round(Math.Clamp(y, 0.0, Math.Max(0.0, DefaultCanvasHeight - safeH)), 1);
+        var safeW = Math.Round(Math.Clamp(width, minSize, canvasWidth), 1);
+        var safeH = Math.Round(Math.Clamp(height, minSize, canvasHeight), 1);
+        var safeX = Math.Round(Math.Clamp(x, 0.0, Math.Max(0.0, canvasWidth - safeW)), 1);
+        var safeY = Math.Round(Math.Clamp(y, 0.0, Math.Max(0.0, canvasHeight - safeH)), 1);
         return new ResolvedRect(safeX, safeY, safeW, safeH);
     }
 

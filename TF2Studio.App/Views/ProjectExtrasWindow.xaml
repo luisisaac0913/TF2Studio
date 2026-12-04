@@ -550,7 +550,242 @@
                 </Grid>
             </TabItem>
 
-            <!-- PESTAÑA 4: RESUMEN CFG -->
+            <!-- PESTAÑA 4: MIRAS -->
+            <TabItem Header="Miras">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="4,12,8,4">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1.45*" />
+                            <ColumnDefinition Width="16" />
+                            <ColumnDefinition Width="1*" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0">
+                            <!-- Selector de modo -->
+                            <Border Background="{DynamicResource SurfaceBrush}"
+                                    BorderBrush="{DynamicResource BorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Padding="16"
+                                    Margin="0,0,0,12">
+                                <StackPanel>
+                                    <TextBlock Text="Tipo de mira"
+                                               FontSize="15"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                               Margin="0,0,0,10" />
+                                    <RadioButton Content="Usar mira estándar de TF2"
+                                                 IsChecked="{Binding UseHudCrosshair, Converter={StaticResource InverseBoolConverter}, Mode=TwoWay}"
+                                                 Foreground="{DynamicResource TextPrimaryBrush}"
+                                                 Margin="0,0,0,6" />
+                                    <RadioButton Content="Usar mira personalizada centrada en el HUD"
+                                                 IsChecked="{Binding UseHudCrosshair, Mode=TwoWay}"
+                                                 Foreground="{DynamicResource TextPrimaryBrush}" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Opciones de Mira estándar -->
+                            <Border Visibility="{Binding UseHudCrosshair, Converter={StaticResource InverseBoolToVisibilityConverter}}"
+                                    Background="{DynamicResource SurfaceBrush}"
+                                    BorderBrush="{DynamicResource BorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Padding="16">
+                                <StackPanel>
+                                    <TextBlock Text="Mira estándar del juego"
+                                               FontSize="15"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                               Margin="0,0,0,12" />
+
+                                    <TextBlock Text="Forma de la mira" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
+                                    <ComboBox ItemsSource="{Binding GameCrosshairOptions}"
+                                              SelectedValuePath="FileValue"
+                                              DisplayMemberPath="Label"
+                                              SelectedValue="{Binding GameCrosshairFile, Mode=TwoWay}"
+                                              Margin="0,0,0,12" />
+
+                                    <DockPanel Margin="0,0,0,4">
+                                        <TextBlock DockPanel.Dock="Right"
+                                                   Text="{Binding GameCrosshairScale, StringFormat={}{0:0}}"
+                                                   Style="{StaticResource SecondaryTextStyle}" />
+                                        <TextBlock Text="Tamaño de la mira" Style="{StaticResource SecondaryTextStyle}" />
+                                    </DockPanel>
+                                    <Slider Minimum="12" Maximum="64" TickFrequency="1" IsSnapToTickEnabled="True"
+                                            Value="{Binding GameCrosshairScale}"
+                                            Margin="0,0,0,12" />
+
+                                    <TextBlock Text="Color de la mira" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="8" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <ui:TextBox Grid.Column="0"
+                                                    Text="{Binding GameCrosshairColor, UpdateSourceTrigger=PropertyChanged}"
+                                                    PlaceholderText="0 255 0 255" />
+                                        <Button Grid.Column="2"
+                                                Style="{StaticResource ColorSwatchButtonStyle}"
+                                                Background="{Binding GameCrosshairSwatchBrush}"
+                                                Command="{Binding PickGameCrosshairColorCommand}"
+                                                ToolTip="Elegir color de mira" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Opciones de Mira HUD centrada -->
+                            <Border Visibility="{Binding UseHudCrosshair, Converter={StaticResource BoolToVisibilityConverter}}"
+                                    Background="{DynamicResource SurfaceBrush}"
+                                    BorderBrush="{DynamicResource BorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Padding="16">
+                                <StackPanel>
+                                    <TextBlock Text="Mira personalizada del HUD"
+                                               FontSize="15"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                               Margin="0,0,0,12" />
+
+                                    <CheckBox Content="Ocultar la mira predeterminada del juego mientras esté activa"
+                                              IsChecked="{Binding HideGameCrosshairWhenHudActive}"
+                                              Foreground="{DynamicResource TextPrimaryBrush}"
+                                              Margin="0,0,0,12" />
+
+                                    <TextBlock Text="Símbolo de la mira" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="100" />
+                                            <ColumnDefinition Width="10" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <ui:TextBox Grid.Column="0"
+                                                    Text="{Binding CrosshairGlyph, UpdateSourceTrigger=PropertyChanged}"
+                                                    MaxLength="3" />
+                                        <ItemsControl Grid.Column="2" ItemsSource="{Binding CrosshairGlyphPresets}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <StackPanel Orientation="Horizontal" />
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
+                                                               Content="{Binding}"
+                                                               Command="{Binding DataContext.SelectCrosshairGlyphPresetCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                               CommandParameter="{Binding}"
+                                                               Width="34"
+                                                               Height="32"
+                                                               Padding="0"
+                                                               Margin="0,0,6,0" />
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </Grid>
+
+                                    <TextBlock Text="Estilo de fuente para el símbolo" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
+                                    <ComboBox ItemsSource="{Binding CrosshairFontOptions}"
+                                              SelectedItem="{Binding CrosshairFontName, Mode=TwoWay}"
+                                              IsEditable="True"
+                                              Margin="0,0,0,12" />
+
+                                    <DockPanel Margin="0,0,0,4">
+                                        <TextBlock DockPanel.Dock="Right"
+                                                   Text="{Binding CrosshairSize, StringFormat={}{0} px}"
+                                                   Style="{StaticResource SecondaryTextStyle}" />
+                                        <TextBlock Text="Tamaño del marco" Style="{StaticResource SecondaryTextStyle}" />
+                                    </DockPanel>
+                                    <Slider Minimum="12" Maximum="72" TickFrequency="1" IsSnapToTickEnabled="True"
+                                            Value="{Binding CrosshairSize}"
+                                            Margin="0,0,0,12" />
+
+                                    <DockPanel Margin="0,0,0,4">
+                                        <TextBlock DockPanel.Dock="Right"
+                                                   Text="{Binding CrosshairOpacityPercent, StringFormat={}{0}%}"
+                                                   Style="{StaticResource SecondaryTextStyle}" />
+                                        <TextBlock Text="Opacidad" Style="{StaticResource SecondaryTextStyle}" />
+                                    </DockPanel>
+                                    <Slider Minimum="10" Maximum="100" TickFrequency="5" IsSnapToTickEnabled="True"
+                                            Value="{Binding CrosshairOpacityPercent}"
+                                            Margin="0,0,0,12" />
+
+                                    <TextBlock Text="Color de la mira" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="8" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <ui:TextBox Grid.Column="0"
+                                                    Text="{Binding CrosshairColorRgba, UpdateSourceTrigger=PropertyChanged}"
+                                                    PlaceholderText="0 255 128 255" />
+                                        <Button Grid.Column="2"
+                                                Style="{StaticResource ColorSwatchButtonStyle}"
+                                                Background="{Binding CrosshairSwatchBrush}"
+                                                Command="{Binding PickHudCrosshairColorCommand}"
+                                                ToolTip="Elegir color de mira HUD" />
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- Vista previa centrada -->
+                        <Border Grid.Column="2"
+                                Background="{DynamicResource SurfaceBrush}"
+                                BorderBrush="{DynamicResource BorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="16">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="12" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <TextBlock Grid.Row="0"
+                                           Text="Vista previa en el centro"
+                                           FontSize="15"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextPrimaryBrush}" />
+
+                                <Border Grid.Row="2"
+                                        MinHeight="240"
+                                        Background="#1A202C"
+                                        BorderBrush="{DynamicResource BorderStrongBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="8">
+                                    <Grid>
+                                        <!-- Líneas guía de centro -->
+                                        <Rectangle Width="1" Fill="#33FFFFFF" HorizontalAlignment="Center" />
+                                        <Rectangle Height="1" Fill="#33FFFFFF" VerticalAlignment="Center" />
+
+                                        <!-- Mira HUD -->
+                                        <TextBlock Text="{Binding CrosshairGlyph}"
+                                                   FontSize="{Binding HudCrosshairPreviewFontSize}"
+                                                   FontWeight="Bold"
+                                                   Foreground="{Binding CrosshairSwatchBrush}"
+                                                   Opacity="{Binding HudCrosshairPreviewOpacity}"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center"
+                                                   Visibility="{Binding UseHudCrosshair, Converter={StaticResource BoolToVisibilityConverter}}" />
+
+                                        <!-- Mira estándar -->
+                                        <Grid HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"
+                                              Visibility="{Binding UseHudCrosshair, Converter={StaticResource InverseBoolToVisibilityConverter}}">
+                                            <Rectangle Width="14" Height="2" Fill="{Binding GameCrosshairSwatchBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            <Rectangle Width="2" Height="14" Fill="{Binding GameCrosshairSwatchBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Grid>
+                                    </Grid>
+                                </Border>
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- PESTAÑA 5: RESUMEN CFG -->
             <TabItem Header="Resumen CFG">
                 <Grid Margin="0,10,0,0">
                     <Grid.RowDefinitions>

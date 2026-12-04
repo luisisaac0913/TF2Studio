@@ -431,6 +431,7 @@
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                             <RowDefinition Height="10" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
@@ -438,7 +439,7 @@
                         <Grid Grid.Row="0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="16" />
+                                <ColumnDefinition Width="12" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
 
@@ -464,10 +465,17 @@
                             <StackPanel Grid.Column="2"
                                         Orientation="Horizontal"
                                         VerticalAlignment="Center">
-                                <TextBlock Text="Clic derecho: detalle · Arrastrar clic der.: mover lienzo"
+                                <TextBlock Text="Formato:"
                                            Style="{StaticResource MutedTextStyle}"
                                            VerticalAlignment="Center"
-                                           Margin="0,0,10,0" />
+                                           Margin="0,0,6,0" />
+                                <ComboBox Width="122"
+                                          ItemsSource="{Binding AspectRatioOptions}"
+                                          SelectedValuePath="Ratio"
+                                          DisplayMemberPath="Label"
+                                          SelectedValue="{Binding SelectedAspectRatio, Mode=TwoWay}"
+                                          ToolTip="Previsualizar posición del HUD en monitores 16:9, 16:10 y 4:3"
+                                          Margin="0,0,10,0" />
                                 <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
                                            Content="-"
                                            Command="{Binding ZoomOutCommand}"
@@ -494,7 +502,35 @@
                             </StackPanel>
                         </Grid>
 
-                        <Border Grid.Row="2"
+                        <!-- Barra rápida de alineación para selección múltiple -->
+                        <Border Grid.Row="1"
+                                Visibility="{Binding HasMultipleSelectedItems, Converter={StaticResource BoolToVisibilityConverter}}"
+                                Background="{DynamicResource SurfaceElevatedBrush}"
+                                BorderBrush="{DynamicResource BorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="6"
+                                Padding="8,5"
+                                Margin="0,8,0,0">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Left"
+                                           Text="{Binding SelectionCountLabel}"
+                                           FontSize="12"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource AccentBrush}"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,12,0" />
+                                <StackPanel Orientation="Horizontal">
+                                    <ui:Button Style="{StaticResource SecondaryActionButtonStyle}" Content="Izquierda" Command="{Binding AlignLeftCommand}" FontSize="11.5" Padding="8,3" Margin="0,0,4,0" />
+                                    <ui:Button Style="{StaticResource SecondaryActionButtonStyle}" Content="Centro H" Command="{Binding AlignCenterHCommand}" FontSize="11.5" Padding="8,3" Margin="0,0,4,0" />
+                                    <ui:Button Style="{StaticResource SecondaryActionButtonStyle}" Content="Derecha" Command="{Binding AlignRightCommand}" FontSize="11.5" Padding="8,3" Margin="0,0,8,0" />
+                                    <ui:Button Style="{StaticResource SecondaryActionButtonStyle}" Content="Arriba" Command="{Binding AlignTopCommand}" FontSize="11.5" Padding="8,3" Margin="0,0,4,0" />
+                                    <ui:Button Style="{StaticResource SecondaryActionButtonStyle}" Content="Centro V" Command="{Binding AlignCenterVCommand}" FontSize="11.5" Padding="8,3" Margin="0,0,4,0" />
+                                    <ui:Button Style="{StaticResource SecondaryActionButtonStyle}" Content="Abajo" Command="{Binding AlignBottomCommand}" FontSize="11.5" Padding="8,3" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+
+                        <Border Grid.Row="3"
                                 Background="#181B22"
                                 BorderBrush="{DynamicResource BorderStrongBrush}"
                                 BorderThickness="1"
@@ -512,16 +548,24 @@
                                     </TransformGroup>
                                 </Grid.RenderTransform>
                                 <Viewbox Stretch="Uniform">
-                                <Border Width="854"
-                                        Height="480"
+                                <Border Width="{Binding ActiveCanvasWidth}"
+                                        Height="{Binding ActiveCanvasHeight}"
                                         Background="#202530"
                                         BorderBrush="#334155"
                                         BorderThickness="1">
-                                    <Grid Width="854" Height="480" ClipToBounds="True">
+                                    <Grid Width="{Binding ActiveCanvasWidth}"
+                                          Height="{Binding ActiveCanvasHeight}"
+                                          ClipToBounds="True"
+                                          Background="Transparent"
+                                          behaviors:CanvasMarqueeBehavior.IsEnabled="True"
+                                          behaviors:CanvasMarqueeBehavior.UpdateMarqueeCommand="{Binding UpdateMarqueeCommand}"
+                                          behaviors:CanvasMarqueeBehavior.CommitMarqueeCommand="{Binding CommitMarqueeCommand}">
                                     <ItemsControl ItemsSource="{Binding CanvasItems}">
                                         <ItemsControl.ItemsPanel>
                                             <ItemsPanelTemplate>
-                                                <Canvas Width="854" Height="480" ClipToBounds="True" />
+                                                <Canvas Width="{Binding DataContext.ActiveCanvasWidth, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        Height="{Binding DataContext.ActiveCanvasHeight, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        ClipToBounds="True" />
                                             </ItemsPanelTemplate>
                                         </ItemsControl.ItemsPanel>
                                         <ItemsControl.ItemContainerStyle>
@@ -706,9 +750,12 @@
                                                     <!-- Thumb principal para seleccionar y mover (bloqueado en contenedores raíz) -->
                                                     <Thumb Opacity="0"
                                                            behaviors:HitboxInteractionBehavior.DragMode="Move"
+                                                           behaviors:HitboxInteractionBehavior.CanvasWidth="{Binding DataContext.ActiveCanvasWidth, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                           behaviors:HitboxInteractionBehavior.CanvasHeight="{Binding DataContext.ActiveCanvasHeight, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                            behaviors:HitboxInteractionBehavior.SelectCommand="{Binding DataContext.SelectCanvasItemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                            behaviors:HitboxInteractionBehavior.SnapCommand="{Binding DataContext.ApplyDragSnapCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                            behaviors:HitboxInteractionBehavior.ClearSnapCommand="{Binding DataContext.ClearDragSnapCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                           behaviors:HitboxInteractionBehavior.BatchDragDeltaCommand="{Binding DataContext.ApplyBatchDragDeltaCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                            behaviors:HitboxInteractionBehavior.CommitTransformCommand="{Binding DataContext.CommitTransformCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
                                                         <Thumb.Style>
                                                             <Style TargetType="Thumb">
@@ -729,6 +776,8 @@
                                                                Margin="-4,-4,0,0" Cursor="SizeNWSE"
                                                                Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibilityConverter}}"
                                                                behaviors:HitboxInteractionBehavior.DragMode="ResizeTopLeft"
+                                                               behaviors:HitboxInteractionBehavior.CanvasWidth="{Binding DataContext.ActiveCanvasWidth, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                               behaviors:HitboxInteractionBehavior.CanvasHeight="{Binding DataContext.ActiveCanvasHeight, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                                behaviors:HitboxInteractionBehavior.SelectCommand="{Binding DataContext.SelectCanvasItemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                                behaviors:HitboxInteractionBehavior.CommitTransformCommand="{Binding DataContext.CommitTransformCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                                                         <Thumb Width="9" Height="9"
@@ -736,6 +785,8 @@
                                                                Margin="0,-4,-4,0" Cursor="SizeNESW"
                                                                Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibilityConverter}}"
                                                                behaviors:HitboxInteractionBehavior.DragMode="ResizeTopRight"
+                                                               behaviors:HitboxInteractionBehavior.CanvasWidth="{Binding DataContext.ActiveCanvasWidth, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                               behaviors:HitboxInteractionBehavior.CanvasHeight="{Binding DataContext.ActiveCanvasHeight, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                                behaviors:HitboxInteractionBehavior.SelectCommand="{Binding DataContext.SelectCanvasItemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                                behaviors:HitboxInteractionBehavior.CommitTransformCommand="{Binding DataContext.CommitTransformCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                                                         <Thumb Width="9" Height="9"
@@ -743,6 +794,8 @@
                                                                Margin="-4,0,0,-4" Cursor="SizeNESW"
                                                                Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibilityConverter}}"
                                                                behaviors:HitboxInteractionBehavior.DragMode="ResizeBottomLeft"
+                                                               behaviors:HitboxInteractionBehavior.CanvasWidth="{Binding DataContext.ActiveCanvasWidth, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                               behaviors:HitboxInteractionBehavior.CanvasHeight="{Binding DataContext.ActiveCanvasHeight, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                                behaviors:HitboxInteractionBehavior.SelectCommand="{Binding DataContext.SelectCanvasItemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                                behaviors:HitboxInteractionBehavior.CommitTransformCommand="{Binding DataContext.CommitTransformCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                                                         <Thumb Width="9" Height="9"
@@ -750,6 +803,8 @@
                                                                Margin="0,0,-4,-4" Cursor="SizeNWSE"
                                                                Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibilityConverter}}"
                                                                behaviors:HitboxInteractionBehavior.DragMode="ResizeBottomRight"
+                                                               behaviors:HitboxInteractionBehavior.CanvasWidth="{Binding DataContext.ActiveCanvasWidth, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                               behaviors:HitboxInteractionBehavior.CanvasHeight="{Binding DataContext.ActiveCanvasHeight, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                                behaviors:HitboxInteractionBehavior.SelectCommand="{Binding DataContext.SelectCanvasItemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                                behaviors:HitboxInteractionBehavior.CommitTransformCommand="{Binding DataContext.CommitTransformCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                                                     </Grid>
@@ -758,13 +813,30 @@
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
 
+                                    <!-- Recuadro de selección marquee -->
+                                    <Canvas Width="{Binding ActiveCanvasWidth}"
+                                            Height="{Binding ActiveCanvasHeight}"
+                                            IsHitTestVisible="False"
+                                            Panel.ZIndex="9998"
+                                            Visibility="{Binding IsMarqueeVisible, Converter={StaticResource BoolToVisibilityConverter}}">
+                                        <Rectangle Canvas.Left="{Binding MarqueeX}"
+                                                   Canvas.Top="{Binding MarqueeY}"
+                                                   Width="{Binding MarqueeWidth}"
+                                                   Height="{Binding MarqueeHeight}"
+                                                   Fill="#2638BDF8"
+                                                   Stroke="#38BDF8"
+                                                   StrokeThickness="1.2"
+                                                   StrokeDashArray="4,3" />
+                                    </Canvas>
+
                                     <!-- Guías magnéticas al arrastrar (cian punteado, sin interceptar clics) -->
                                     <ItemsControl ItemsSource="{Binding ActiveSnapLines}"
                                                   IsHitTestVisible="False"
                                                   Panel.ZIndex="9999">
                                         <ItemsControl.ItemsPanel>
                                             <ItemsPanelTemplate>
-                                                <Canvas Width="854" Height="480" />
+                                                <Canvas Width="{Binding DataContext.ActiveCanvasWidth, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        Height="{Binding DataContext.ActiveCanvasHeight, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                                             </ItemsPanelTemplate>
                                         </ItemsControl.ItemsPanel>
                                         <ItemsControl.ItemTemplate>
