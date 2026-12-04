@@ -36,6 +36,12 @@ public sealed class Tf2FontRegistryService
         _logger = logger;
     }
 
+    public void InvalidateCache()
+    {
+        _familiesByAlias.Clear();
+        _familiesByNormalized.Clear();
+    }
+
     public async Task EnsureFontsLoadedAsync(
         string projectRootDirectory,
         VdfDocument? schemeDocument,

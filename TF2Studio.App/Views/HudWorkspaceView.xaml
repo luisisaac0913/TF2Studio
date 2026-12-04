@@ -135,6 +135,8 @@
                               IsChecked="{Binding SnapToGuidesEnabled, Mode=TwoWay}" />
                 </MenuItem>
                 <MenuItem Header="Herramientas">
+                    <MenuItem Header="Colores y Fuentes del HUD..." Command="{Binding OpenClientSchemeEditorCommand}" />
+                    <Separator />
                     <MenuItem Header="Chat IA (Próximamente)" Command="{Binding OpenAiChatCommand}" />
                 </MenuItem>
                 <MenuItem Header="Proyecto">
@@ -961,7 +963,140 @@
                             <CheckBox Content="Visible en el HUD"
                                       IsChecked="{Binding InspectorVisible}"
                                       Foreground="{DynamicResource TextPrimaryBrush}"
-                                      Margin="0,0,0,14" />
+                                      Margin="0,0,0,12" />
+
+                            <!-- Sección contextual: Killfeed (HudDeathNotice) -->
+                            <Border Visibility="{Binding IsKillfeedSelected, Converter={StaticResource BoolToVisibilityConverter}}"
+                                    Background="{DynamicResource SurfaceElevatedBrush}"
+                                    BorderBrush="{DynamicResource BorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Padding="10"
+                                    Margin="0,0,0,12">
+                                <StackPanel>
+                                    <TextBlock Text="Opciones de Killfeed"
+                                               FontSize="13"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                               Margin="0,0,0,8" />
+
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="8" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Máx. avisos" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,2" />
+                                            <ui:TextBox Text="{Binding KillfeedMaxNotices, UpdateSourceTrigger=PropertyChanged}" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="Alto de línea" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,2" />
+                                            <ui:TextBox Text="{Binding KillfeedLineHeight, UpdateSourceTrigger=PropertyChanged}" />
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="8" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Espacio líneas" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,2" />
+                                            <ui:TextBox Text="{Binding KillfeedLineSpacing, UpdateSourceTrigger=PropertyChanged}" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="Radio esquinas" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,2" />
+                                            <ui:TextBox Text="{Binding KillfeedCornerGap, UpdateSourceTrigger=PropertyChanged}" />
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <CheckBox Content="Alinear a la derecha"
+                                              IsChecked="{Binding KillfeedRightJustify}"
+                                              Foreground="{DynamicResource TextPrimaryBrush}"
+                                              Margin="0,0,0,8" />
+
+                                    <TextBlock Text="Fondo normal" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,2" />
+                                    <ui:TextBox Text="{Binding KillfeedBaseBgColor, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,6" />
+
+                                    <TextBlock Text="Fondo propio (tú)" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,2" />
+                                    <ui:TextBox Text="{Binding KillfeedLocalBgColor, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,6" />
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="8" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Color BLU" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,2" />
+                                            <ui:TextBox Text="{Binding KillfeedTeamBlueColor, UpdateSourceTrigger=PropertyChanged}" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="Color RED" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,2" />
+                                            <ui:TextBox Text="{Binding KillfeedTeamRedColor, UpdateSourceTrigger=PropertyChanged}" />
+                                        </StackPanel>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Sección contextual: Números de daño (CDamageAccountPanel) -->
+                            <Border Visibility="{Binding IsDamageAccountSelected, Converter={StaticResource BoolToVisibilityConverter}}"
+                                    Background="{DynamicResource SurfaceElevatedBrush}"
+                                    BorderBrush="{DynamicResource BorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Padding="10"
+                                    Margin="0,0,0,12">
+                                <StackPanel>
+                                    <TextBlock Text="Opciones de Números de daño"
+                                               FontSize="13"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                               Margin="0,0,0,8" />
+
+                                    <TextBlock Text="Color daño (NegativeColor)" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,2" />
+                                    <ui:TextBox Text="{Binding DamageNegativeColor, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,6" />
+
+                                    <TextBlock Text="Color curación (PositiveColor)" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,2" />
+                                    <ui:TextBox Text="{Binding DamagePositiveColor, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,6" />
+
+                                    <TextBlock Text="Fuente normal" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,2" />
+                                    <ComboBox ItemsSource="{Binding AvailableFonts}"
+                                              Text="{Binding DamageFont, UpdateSourceTrigger=PropertyChanged}"
+                                              IsEditable="True"
+                                              Margin="0,0,0,6" />
+
+                                    <TextBlock Text="Fuente crítico / grande" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,2" />
+                                    <ComboBox ItemsSource="{Binding AvailableFonts}"
+                                              Text="{Binding DamageFontBig, UpdateSourceTrigger=PropertyChanged}"
+                                              IsEditable="True"
+                                              Margin="0,0,0,6" />
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="6" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="6" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Duración" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,2" />
+                                            <ui:TextBox Text="{Binding DamageLifetime, UpdateSourceTrigger=PropertyChanged}" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="Desf. X" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,2" />
+                                            <ui:TextBox Text="{Binding DamageTextX, UpdateSourceTrigger=PropertyChanged}" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="4">
+                                            <TextBlock Text="Desf. Y" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,2" />
+                                            <ui:TextBox Text="{Binding DamageTextY, UpdateSourceTrigger=PropertyChanged}" />
+                                        </StackPanel>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
 
                             <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
                                        Content="Editar en detalle..."

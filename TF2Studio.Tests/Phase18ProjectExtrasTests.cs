@@ -165,11 +165,11 @@ public sealed class Phase18ProjectExtrasTests : IDisposable
         var ammoDoc = (await hudService.LoadScreenAsync(project, HudScreenCatalog.FindById("ammo")!)).Value!;
         Assert.NotNull(ammoDoc.HudLayoutDocument);
 
-        // Activar viewmodels transparentes
+        // Activar viewmodels transparentes con opacidad 0.66 -> maskAlpha = 87 en canal Alfa del .vtf
         var settings = new ViewmodelExtrasSettings
         {
             TransparentViewmodelsEnabled = true,
-            TransparentViewmodelOpacity = 0.70
+            TransparentViewmodelOpacity = 0.66
         };
         var applyEnable = await vmService.ApplyAsync(project, settings, ammoDoc.HudLayoutDocument);
         Assert.True(applyEnable.IsSuccess);
@@ -178,17 +178,28 @@ public sealed class Phase18ProjectExtrasTests : IDisposable
         var vmtPath = Path.Combine(projectDir, "materials", "vgui", "replay", "thumbnails", "tf2studio_refract.vmt");
         Assert.True(File.Exists(vtfPath));
         Assert.True(File.Exists(vmtPath));
+
+        var vtfBytes = await File.ReadAllBytesAsync(vtfPath);
+        Assert.Equal(TF2Studio.HUD.Materials.VtfGenerator.VtfHeaderSize + 16 * 4, vtfBytes.Length);
+        for (var p = TF2Studio.HUD.Materials.VtfGenerator.VtfHeaderSize; p < vtfBytes.Length; p += 4)
+        {
+            Assert.Equal((byte)128, vtfBytes[p]);
+            Assert.Equal((byte)128, vtfBytes[p + 1]);
+            Assert.Equal((byte)255, vtfBytes[p + 2]);
+            Assert.Equal((byte)87, vtfBytes[p + 3]);
+        }
+
         var vmtText = await File.ReadAllTextAsync(vmtPath);
         Assert.Contains("\"Refract\"", vmtText);
+        Assert.Contains("\"%keywords\"\t\t\t\"tf\"", vmtText);
         Assert.Contains("\"$refractamount\"\t\"0.0\"", vmtText);
-        Assert.Contains("\"$refracttint\"\t\t\"[1 1 1]\"", vmtText);
-        Assert.Contains("\"$translucent\"\t\t\"1\"", vmtText);
-        Assert.Contains("\"$vertexalpha\"\t\t\"1\"", vmtText);
-        Assert.Contains("\"$alpha\"\t\t\t\"0.30\"", vmtText);
-        Assert.Contains("\"$forcerefract\"\t\t\"1\"", vmtText);
-        Assert.Contains("\"$bluramount\"\t\t\"0\"", vmtText);
-        Assert.Contains("\"$ignorez\"\t\t\t\"1\"", vmtText);
-        Assert.Contains("vgui/replay/thumbnails/tf2studio_refract", vmtText);
+        Assert.Contains("\"$refracttint\"\t\t\"{255 255 255}\"", vmtText);
+        Assert.Contains("\"$refractblur\"\t\t\"0.0\"", vmtText);
+        Assert.Contains("\"$scale\"\t\t\t\"[1 1]\"", vmtText);
+        Assert.Contains("\"$normalmap\"\t\t\"vgui/replay/thumbnails/tf2studio_refract\"", vmtText);
+        Assert.DoesNotContain("\"$translucent\"", vmtText, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("\"$alpha\"", vmtText, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("\"$vertexalpha\"", vmtText, StringComparison.OrdinalIgnoreCase);
 
         // Verificar que la copia en memoria (ammoDoc.HudLayoutDocument) se sincronizó y Guardar en el lienzo NO sobrescribe el bloque
         Assert.NotNull(ammoDoc.HudLayoutDocument!.FirstRootBlock!.FindBlock(TransparentViewmodelService.HudLayoutBlockName));
@@ -203,12 +214,15 @@ public sealed class Phase18ProjectExtrasTests : IDisposable
         var vmBlock = layoutAfterCanvasSave.FirstRootBlock.FindBlock(TransparentViewmodelService.HudLayoutBlockName)!;
         Assert.Equal(TransparentViewmodelService.HudImageReference, vmBlock.GetPropertyValue("image"));
         Assert.Equal("255", vmBlock.GetPropertyValue("alpha"));
+        Assert.Equal(
+            TransparentViewmodelService.HudLayoutBlockName,
+            layoutAfterCanvasSave.FirstRootBlock.Blocks.Last().Key);
 
-        // Al bajar opacidad del arma a 0.30 => $alpha en .vmt sube a 0.70 y hudlayout.res mantiene alpha 255
+        // Al bajar opacidad del arma a 0.30 => maskAlpha en .vtf sube a 178 y hudlayout.res mantiene alpha 255
         settings.TransparentViewmodelOpacity = 0.30;
         Assert.True((await vmService.ApplyAsync(project, settings, ammoDoc.HudLayoutDocument)).IsSuccess);
-        var vmtMoreTransparent = await File.ReadAllTextAsync(vmtPath);
-        Assert.Contains("\"$alpha\"\t\t\t\"0.70\"", vmtMoreTransparent);
+        var vtfMoreTransparent = await File.ReadAllBytesAsync(vtfPath);
+        Assert.Equal((byte)178, vtfMoreTransparent[TF2Studio.HUD.Materials.VtfGenerator.VtfHeaderSize + 3]);
         var layoutMoreTransparent = vdfParser.Parse(await File.ReadAllTextAsync(Path.Combine(scriptsDir, "hudlayout.res")));
         Assert.Equal("255", layoutMoreTransparent.FirstRootBlock!.FindBlock(TransparentViewmodelService.HudLayoutBlockName)!.GetPropertyValue("alpha"));
 
@@ -293,6 +307,9 @@ public sealed class Phase18ProjectExtrasTests : IDisposable
         Assert.Contains("mat_motion_blur_enabled \"1\"", baseCfg);
         Assert.Contains("mat_motion_blur_strength \"0\"", baseCfg);
         Assert.Contains("mat_disable_bloom \"1\"", baseCfg);
+        Assert.Contains("mat_hdr_level \"0\"", baseCfg);
+        Assert.Contains("mat_colcorrection_disableentities \"1\"", baseCfg);
+        Assert.Contains("mat_colorcorrection \"0\"", baseCfg);
         Assert.Contains("tf_dingaling_pitchmindmg \"120\"", baseCfg);
 
         var autoexecCfg = await File.ReadAllTextAsync(Path.Combine(cfgDir, "autoexec.cfg"));
@@ -432,6 +449,17 @@ public sealed class Phase18ProjectExtrasTests : IDisposable
         var validation = await hudService.ValidateHudForExportAsync(project);
         Assert.True(validation.IsValid);
         Assert.Contains(validation.Warnings, w => w.Contains("killsound.wav", StringComparison.OrdinalIgnoreCase));
+
+        // Quitar hitsound y killsound del proyecto debe borrar sound/ui/*.wav y limpiar tf/custom/<hud>/sound/ui/ al reinstalar
+        Assert.True(audioService.DeleteProjectAudio(project, isKillsound: false));
+        Assert.True(audioService.DeleteProjectAudio(project, isKillsound: true));
+        Assert.False(File.Exists(Path.Combine(projectDir, "sound", "ui", "hitsound.wav")));
+        Assert.False(File.Exists(Path.Combine(projectDir, "sound", "ui", "killsound.wav")));
+
+        var reinstallResult = await hudService.InstallToCustomAsync(project, customDir);
+        Assert.True(reinstallResult.IsSuccess);
+        Assert.False(File.Exists(Path.Combine(customDir, "PackHud", "sound", "ui", "hitsound.wav")));
+        Assert.False(File.Exists(Path.Combine(customDir, "PackHud", "sound", "ui", "killsound.wav")));
     }
 
     private static int CountOccurrences(string text, string value)

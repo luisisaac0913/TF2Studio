@@ -4,11 +4,14 @@
                  xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
                  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 xmlns:controls="clr-namespace:TF2Studio.App.Controls"
                  mc:Ignorable="d"
                  Title="Selector de color"
-                 Width="500"
-                 Height="470"
-                 ResizeMode="NoResize"
+                 Width="640"
+                 Height="590"
+                 MinWidth="560"
+                 MinHeight="500"
+                 ResizeMode="CanResize"
                  ShowInTaskbar="False"
                  WindowStartupLocation="CenterOwner"
                  ExtendsContentIntoTitleBar="True"
@@ -20,138 +23,190 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <Border Grid.Row="0"
                 Background="{DynamicResource SurfaceBrush}"
                 BorderBrush="{DynamicResource BorderBrush}"
                 BorderThickness="0,0,0,1">
-            <ui:TitleBar Title="Selector visual de color (TF2 RGBA)"
+            <ui:TitleBar Title="Selector visual de color"
                          Height="38"
                          ShowMaximize="False"
                          ShowMinimize="False" />
         </Border>
 
-        <Grid Grid.Row="1" Margin="20,16">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="14" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="14" />
-                <RowDefinition Height="*" />
-                <RowDefinition Height="Auto" />
-            </Grid.RowDefinitions>
+        <ScrollViewer Grid.Row="1"
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled"
+                      Padding="20,16">
+            <StackPanel>
+                <!-- Vista previa + código RGBA/Hex -->
+                <Grid Margin="0,0,0,16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="96" />
+                        <ColumnDefinition Width="14" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="12" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
 
-            <!-- Vista previa + código RGBA/Hex -->
-            <Grid Grid.Row="0">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="92" />
-                    <ColumnDefinition Width="14" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
+                    <Border Grid.Column="0"
+                            Height="62"
+                            CornerRadius="8"
+                            BorderBrush="{DynamicResource BorderStrongBrush}"
+                            BorderThickness="1"
+                            Background="#1E2430">
+                        <Border Background="{Binding PreviewBrush}" CornerRadius="7" />
+                    </Border>
 
-                <Border Grid.Column="0"
-                        Height="66"
-                        CornerRadius="8"
-                        BorderBrush="{DynamicResource BorderStrongBrush}"
-                        BorderThickness="1"
-                        Background="#1E2430">
-                    <Border Background="{Binding PreviewBrush}" CornerRadius="7" />
-                </Border>
-
-                <Grid Grid.Column="2">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="8" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-
-                    <StackPanel Grid.Row="0">
+                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
                         <TextBlock Text="Formato TF2 (R G B A)" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
-                        <ui:TextBox Text="{Binding RgbaText}" IsReadOnly="True" />
+                        <ui:TextBox Text="{Binding RgbaText, UpdateSourceTrigger=PropertyChanged}"
+                                    PlaceholderText="235 226 202 255" />
                     </StackPanel>
 
-                    <StackPanel Grid.Row="2">
+                    <StackPanel Grid.Column="4" VerticalAlignment="Center">
                         <TextBlock Text="Hexadecimal (#AARRGGBB)" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
-                        <ui:TextBox Text="{Binding HexText, UpdateSourceTrigger=PropertyChanged}" />
+                        <ui:TextBox Text="{Binding HexText, UpdateSourceTrigger=PropertyChanged}"
+                                    PlaceholderText="#FFEBE2CA" />
                     </StackPanel>
                 </Grid>
-            </Grid>
 
-            <!-- Paleta rápida -->
-            <StackPanel Grid.Row="2">
-                <TextBlock Text="Paleta rápida de TF2" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,8" />
-                <ItemsControl ItemsSource="{Binding Presets}">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <UniformGrid Columns="5" />
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <Button Command="{Binding DataContext.SelectPresetCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                    CommandParameter="{Binding}"
-                                    ToolTip="{Binding Name}"
-                                    Margin="0,0,6,6"
-                                    Padding="0"
-                                    Cursor="Hand">
-                                <Button.Template>
-                                    <ControlTemplate TargetType="Button">
-                                        <Border Background="{DynamicResource SurfaceElevatedBrush}"
-                                                BorderBrush="{DynamicResource BorderStrongBrush}"
-                                                BorderThickness="1"
-                                                CornerRadius="6"
-                                                Padding="4">
-                                            <StackPanel>
-                                                <Border Height="22"
-                                                        Background="{Binding SwatchBrush}"
-                                                        CornerRadius="4"
-                                                        BorderBrush="{DynamicResource BorderBrush}"
-                                                        BorderThickness="1" />
-                                                <TextBlock Text="{Binding Name}"
-                                                           FontSize="10.5"
-                                                           Foreground="{DynamicResource TextSecondaryBrush}"
-                                                           HorizontalAlignment="Center"
-                                                           TextTrimming="CharacterEllipsis"
-                                                           Margin="0,3,0,0" />
-                                            </StackPanel>
-                                        </Border>
-                                    </ControlTemplate>
-                                </Button.Template>
-                            </Button>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
+                <!-- Paleta rápida compacta (izquierda) + Rueda de colores (derecha) -->
+                <Grid Margin="0,0,0,16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="14" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Paleta rápida TF2 sin texto, solo cuadros con ToolTip -->
+                    <Border Grid.Column="0"
+                            Background="{DynamicResource SurfaceBrush}"
+                            BorderBrush="{DynamicResource BorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="12">
+                        <StackPanel>
+                            <TextBlock Text="Paleta rápida de TF2"
+                                       Style="{StaticResource SecondaryTextStyle}"
+                                       Margin="0,0,0,10" />
+                            <ItemsControl ItemsSource="{Binding Presets}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <UniformGrid Columns="5" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Command="{Binding DataContext.SelectPresetCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                CommandParameter="{Binding}"
+                                                ToolTip="{Binding Name}"
+                                                Width="38"
+                                                Height="38"
+                                                Margin="4"
+                                                Padding="0"
+                                                Cursor="Hand">
+                                            <Button.Template>
+                                                <ControlTemplate TargetType="Button">
+                                                    <Border x:Name="SwatchFrame"
+                                                            Background="{DynamicResource SurfaceElevatedBrush}"
+                                                            BorderBrush="{DynamicResource BorderStrongBrush}"
+                                                            BorderThickness="1.5"
+                                                            CornerRadius="7"
+                                                            Padding="3">
+                                                        <Border Background="{Binding SwatchBrush}"
+                                                                CornerRadius="4" />
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter TargetName="SwatchFrame" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                                        </Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Button.Template>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Rueda cromática interactiva + Brillo -->
+                    <Border Grid.Column="2"
+                            Background="{DynamicResource SurfaceBrush}"
+                            BorderBrush="{DynamicResource BorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="12">
+                        <StackPanel>
+                            <TextBlock Text="Rueda de colores"
+                                       Style="{StaticResource SecondaryTextStyle}"
+                                       Margin="0,0,0,8" />
+                            <controls:ColorWheelControl Width="160"
+                                                        Height="160"
+                                                        HorizontalAlignment="Center"
+                                                        Hue="{Binding Hue, Mode=TwoWay}"
+                                                        Saturation="{Binding Saturation, Mode=TwoWay}"
+                                                        Brightness="{Binding Brightness, Mode=TwoWay}"
+                                                        Margin="0,0,0,8" />
+                            <DockPanel Margin="0,0,0,2">
+                                <TextBlock DockPanel.Dock="Right"
+                                           Text="{Binding BrightnessPercent, StringFormat={}{0}%}"
+                                           Style="{StaticResource MutedTextStyle}" />
+                                <TextBlock Text="Brillo" Style="{StaticResource MutedTextStyle}" />
+                            </DockPanel>
+                            <Slider Minimum="0"
+                                    Maximum="1"
+                                    TickFrequency="0.01"
+                                    Value="{Binding Brightness, Mode=TwoWay}" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+
+                <!-- Deslizadores RGB + Alfa completos debajo sin recorte -->
+                <Border Background="{DynamicResource SurfaceBrush}"
+                        BorderBrush="{DynamicResource BorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="14">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,2">
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding Red}" Style="{StaticResource SecondaryTextStyle}" />
+                            <TextBlock Text="Rojo (R)" Style="{StaticResource SecondaryTextStyle}" />
+                        </DockPanel>
+                        <Slider Minimum="0" Maximum="255" Value="{Binding Red}" Margin="0,0,0,8" />
+
+                        <DockPanel Margin="0,0,0,2">
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding Green}" Style="{StaticResource SecondaryTextStyle}" />
+                            <TextBlock Text="Verde (G)" Style="{StaticResource SecondaryTextStyle}" />
+                        </DockPanel>
+                        <Slider Minimum="0" Maximum="255" Value="{Binding Green}" Margin="0,0,0,8" />
+
+                        <DockPanel Margin="0,0,0,2">
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding Blue}" Style="{StaticResource SecondaryTextStyle}" />
+                            <TextBlock Text="Azul (B)" Style="{StaticResource SecondaryTextStyle}" />
+                        </DockPanel>
+                        <Slider Minimum="0" Maximum="255" Value="{Binding Blue}" Margin="0,0,0,8" />
+
+                        <DockPanel Margin="0,0,0,2">
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding Alpha}" Style="{StaticResource SecondaryTextStyle}" />
+                            <TextBlock Text="Opacidad / Alfa (A)" Style="{StaticResource SecondaryTextStyle}" />
+                        </DockPanel>
+                        <Slider Minimum="0" Maximum="255" Value="{Binding Alpha}" />
+                    </StackPanel>
+                </Border>
             </StackPanel>
+        </ScrollViewer>
 
-            <!-- Deslizadores RGB + Alfa -->
-            <StackPanel Grid.Row="4">
-                <DockPanel Margin="0,0,0,2">
-                    <TextBlock DockPanel.Dock="Right" Text="{Binding Red}" Style="{StaticResource SecondaryTextStyle}" />
-                    <TextBlock Text="Rojo (R)" Style="{StaticResource SecondaryTextStyle}" />
-                </DockPanel>
-                <Slider Minimum="0" Maximum="255" Value="{Binding Red}" Margin="0,0,0,8" />
-
-                <DockPanel Margin="0,0,0,2">
-                    <TextBlock DockPanel.Dock="Right" Text="{Binding Green}" Style="{StaticResource SecondaryTextStyle}" />
-                    <TextBlock Text="Verde (G)" Style="{StaticResource SecondaryTextStyle}" />
-                </DockPanel>
-                <Slider Minimum="0" Maximum="255" Value="{Binding Green}" Margin="0,0,0,8" />
-
-                <DockPanel Margin="0,0,0,2">
-                    <TextBlock DockPanel.Dock="Right" Text="{Binding Blue}" Style="{StaticResource SecondaryTextStyle}" />
-                    <TextBlock Text="Azul (B)" Style="{StaticResource SecondaryTextStyle}" />
-                </DockPanel>
-                <Slider Minimum="0" Maximum="255" Value="{Binding Blue}" Margin="0,0,0,8" />
-
-                <DockPanel Margin="0,0,0,2">
-                    <TextBlock DockPanel.Dock="Right" Text="{Binding Alpha}" Style="{StaticResource SecondaryTextStyle}" />
-                    <TextBlock Text="Opacidad / Alfa (A)" Style="{StaticResource SecondaryTextStyle}" />
-                </DockPanel>
-                <Slider Minimum="0" Maximum="255" Value="{Binding Alpha}" />
-            </StackPanel>
-
-            <StackPanel Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Right">
+        <!-- Barra inferior fija -->
+        <Border Grid.Row="2"
+                Background="{DynamicResource SurfaceBrush}"
+                BorderBrush="{DynamicResource BorderBrush}"
+                BorderThickness="0,1,0,0"
+                Padding="20,12">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                 <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
                            Content="Cancelar"
                            Command="{Binding CancelCommand}"
@@ -162,7 +217,6 @@
                            Command="{Binding ConfirmCommand}"
                            Padding="18,8" />
             </StackPanel>
-        </Grid>
+        </Border>
     </Grid>
 </ui:FluentWindow>
-

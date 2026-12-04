@@ -51,6 +51,11 @@ public static class HudPreviewVisibilityPolicy
             return false;
         }
 
+        if (element.IsHudLayoutContainer)
+        {
+            return true;
+        }
+
         var contentElements = screenElements.Where(e => !e.IsHudLayoutContainer && !e.IsHiddenByUser).ToList();
         if (contentElements.Count > 0 && contentElements.All(e => !e.Visible))
         {
@@ -87,7 +92,11 @@ public static class HudPreviewVisibilityPolicy
         "NotificationsPresentPanel",
         "armory_panel",
         "TooltipPanel",
-        "RankTooltipPanel"
+        "RankTooltipPanel",
+        "ScreenshotPanel",
+        "itempanel",
+        "TargetIDBG_Spec_Blue",
+        "TargetIDBG_Spec_Red"
     };
 
     private static readonly string[] ContextualOverlayPrefixes =

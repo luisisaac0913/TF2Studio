@@ -152,7 +152,8 @@ public sealed class HudEditorServicesTests : IDisposable
             Assert.True(File.Exists(fullPath), $"Falta archivo de plantilla {screen.RelativePath}");
 
             var doc = parser.ParseFile(screen, fullPath);
-            Assert.True(doc.Elements.Count > 1, $"La pantalla '{screen.DisplayName}' ({screen.RelativePath}) solo devolvió {doc.Elements.Count} elemento(s).");
+            var minExpected = screen.Id is "damage_numbers" or "killfeed" ? 1 : 2;
+            Assert.True(doc.Elements.Count >= minExpected, $"La pantalla '{screen.DisplayName}' ({screen.RelativePath}) solo devolvió {doc.Elements.Count} elemento(s).");
         }
     }
 

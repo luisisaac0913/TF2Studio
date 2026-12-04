@@ -129,6 +129,18 @@ public sealed class WpfDialogService : IDialogService
         }
     }
 
+    public Task<bool> ShowClientSchemeEditorDialogAsync(object schemeEditorViewModel)
+    {
+        var window = new ClientSchemeEditorWindow
+        {
+            DataContext = schemeEditorViewModel,
+            Owner = System.Windows.Application.Current?.MainWindow
+        };
+
+        var result = window.ShowDialog();
+        return Task.FromResult(result == true);
+    }
+
     public Task<bool> ConfirmActionAsync(string title, string message)
     {
         var owner = System.Windows.Application.Current?.MainWindow;

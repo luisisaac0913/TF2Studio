@@ -242,7 +242,7 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
     [RelayCommand]
     private void ClearHitsound()
     {
-        DeleteProjectAudioIfExists(Tf2AudioAssetService.HitsoundRelativePath);
+        _audioAssetService.DeleteProjectAudio(_project, isKillsound: false);
         HitsoundWavPath = string.Empty;
         RefreshAudioStatus();
         StatusMessage = "Hitsound personalizado quitado.";
@@ -251,7 +251,7 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
     [RelayCommand]
     private void ClearKillsound()
     {
-        DeleteProjectAudioIfExists(Tf2AudioAssetService.KillsoundRelativePath);
+        _audioAssetService.DeleteProjectAudio(_project, isKillsound: true);
         KillsoundWavPath = string.Empty;
         RefreshAudioStatus();
         StatusMessage = "Killsound personalizado quitado.";
@@ -287,6 +287,16 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
         {
             _audioPreviewService.Stop();
             SyncFieldsToWorkingConfig();
+
+            if (string.IsNullOrWhiteSpace(_workingConfig.Audio.HitsoundWavPath))
+            {
+                _audioAssetService.DeleteProjectAudio(_project, isKillsound: false);
+            }
+
+            if (string.IsNullOrWhiteSpace(_workingConfig.Audio.KillsoundWavPath))
+            {
+                _audioAssetService.DeleteProjectAudio(_project, isKillsound: true);
+            }
 
             _project.Extras = _workingConfig.Clone();
             _project.UpdatedAtUtc = DateTimeOffset.UtcNow;
@@ -406,20 +416,6 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
         }
 
         return Tf2AudioAssetService.BuildPcm16WavBytes(samples, channels: 1, sampleRate);
-    }
-
-    private void DeleteProjectAudioIfExists(string relativePath)
-    {
-        if (string.IsNullOrWhiteSpace(_project.RootDirectory))
-        {
-            return;
-        }
-
-        var fullPath = Path.Combine(_project.RootDirectory, relativePath.Replace('/', Path.DirectorySeparatorChar));
-        if (File.Exists(fullPath))
-        {
-            File.Delete(fullPath);
-        }
     }
 
     private void RefreshAudioStatus()

@@ -27,6 +27,41 @@ public sealed class Tf2AudioAssetService
     public const string KillsoundRelativePath = "sound/ui/killsound.wav";
     public const int TargetSampleRate = 44100;
 
+    public bool DeleteProjectAudio(StudioProject project, bool isKillsound)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        if (string.IsNullOrWhiteSpace(project.RootDirectory))
+        {
+            return false;
+        }
+
+        var relativePath = isKillsound ? KillsoundRelativePath : HitsoundRelativePath;
+        var fullPath = Path.Combine(project.RootDirectory, relativePath.Replace('/', Path.DirectorySeparatorChar));
+        if (!File.Exists(fullPath))
+        {
+            return false;
+        }
+
+        File.Delete(fullPath);
+
+        var uiDir = Path.GetDirectoryName(fullPath);
+        if (!string.IsNullOrEmpty(uiDir) &&
+            Directory.Exists(uiDir) &&
+            !Directory.EnumerateFileSystemEntries(uiDir).Any())
+        {
+            Directory.Delete(uiDir);
+            var soundDir = Path.GetDirectoryName(uiDir);
+            if (!string.IsNullOrEmpty(soundDir) &&
+                Directory.Exists(soundDir) &&
+                !Directory.EnumerateFileSystemEntries(soundDir).Any())
+            {
+                Directory.Delete(soundDir);
+            }
+        }
+
+        return true;
+    }
+
     public WavInspectionResult InspectFile(string filePath)
     {
         if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))

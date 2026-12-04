@@ -1,3 +1,4 @@
+using System.Globalization;
 using TF2Studio.HUD.Models;
 using TF2Studio.HUD.Vdf;
 
@@ -6,6 +7,32 @@ namespace TF2Studio.HUD.Scheme;
 public sealed record GlobalSchemeSettings(string FontColorRgba, string FontFamily);
 
 public sealed record SchemeFontMetadata(string Key, string FamilyName, double ApproximatePixelSize);
+
+public sealed record SchemeStyleMetadata(
+    string Category,
+    string DisplayName,
+    string Description,
+    bool IsPrimaryStyle);
+
+public sealed record SchemeNamedColorEntry(
+    string Key,
+    string RawValue,
+    HudColor Color,
+    string DisplayName = "",
+    string Description = "",
+    string Category = "",
+    bool IsPrimaryStyle = false);
+
+public sealed record SchemeFontEntry(
+    string Name,
+    string FamilyName,
+    int Tall,
+    int Weight,
+    int ResolutionBlockCount,
+    string DisplayName = "",
+    string Description = "",
+    string Category = "",
+    bool IsPrimaryStyle = false);
 
 public sealed record CustomFontFileEntry(string Key, string RelativeFontPath, string? DeclaredName);
 
@@ -46,6 +73,108 @@ public sealed class ClientSchemeService
         "Tahoma",
         "Consolas"
     ];
+
+    private static readonly Dictionary<string, (int Order, SchemeStyleMetadata Meta)> KnownColorStyles =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            // Textos
+            ["TanLight"] = (1, new("Textos", "Texto principal claro", "Textos principales, números claros y etiquetas del HUD.", true)),
+            ["HudWhite"] = (2, new("Textos", "Texto blanco puro", "Reloj de partida, munición destacada e íconos claros.", true)),
+            ["TanDark"] = (3, new("Textos", "Texto secundario / atenuado", "Subtítulos, detalles y textos secundarios de tarjetas.", true)),
+            ["HudOffWhite"] = (4, new("Textos", "Texto crema suave", "Nombres en paneles y textos informativos en partida.", true)),
+
+            // Fondos y bordes
+            ["TanDarker"] = (10, new("Fondos y bordes", "Fondo oscuro de paneles", "Fondo base de menús, botones y tarjetas.", true)),
+            ["FooterBGBlack"] = (11, new("Fondos y bordes", "Fondo de barras y pies", "Franjas inferiores y fondos oscuros de menú.", true)),
+            ["HudPanelBorder"] = (12, new("Fondos y bordes", "Borde claro de tarjetas", "Contornos y líneas divisorias en paneles del HUD.", true)),
+            ["TransparentBlack"] = (13, new("Fondos y bordes", "Fondo semitransparente oscuro", "Cajas translúcidas del marcador, avisos y menús.", true)),
+
+            // Salud y combate
+            ["HUDDeathWarning"] = (20, new("Salud y combate", "Salud crítica", "Números y alerta cuando tu vida está baja.", true)),
+            ["LowHealthRed"] = (21, new("Salud y combate", "Rojo de peligro / daño", "Barras de vida baja e indicadores de daño.", true)),
+            ["CreditsGreen"] = (22, new("Salud y combate", "Verde positivo / curación", "Indicadores positivos, mejoras y curación.", true)),
+            ["Orange"] = (23, new("Salud y combate", "Naranja destacado de TF2", "Botones activos, selecciones y acentos de menú.", true)),
+            ["BrightYellow"] = (24, new("Salud y combate", "Amarillo de alerta y carga", "Tiempos extra, avisos y resaltados importantes.", true)),
+
+            // Equipos
+            ["HUDBlueTeamSolid"] = (30, new("Equipos", "Color equipo BLU", "Encabezados del marcador, Killfeed e insignias BLU.", true)),
+            ["HUDRedTeamSolid"] = (31, new("Equipos", "Color equipo RED", "Encabezados del marcador, Killfeed e insignias RED.", true)),
+            ["HUDBlueTeam"] = (32, new("Equipos", "Fondo equipo BLU (suave)", "Tarjetas y paneles translúcidos del equipo BLU.", true)),
+            ["HUDRedTeam"] = (33, new("Equipos", "Fondo equipo RED (suave)", "Tarjetas y paneles translúcidos del equipo RED.", true))
+        };
+
+    private static readonly Dictionary<string, (int Order, SchemeStyleMetadata Meta)> KnownFontStyles =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            // Salud y Munición
+            ["HudFontGiantBold"] = (1, new("Salud y Munición", "Números grandes de salud y munición", "Número principal de vida y cargador en pantalla.", true)),
+            ["HudFontMediumBold"] = (2, new("Salud y Munición", "Números medianos destacados", "Porcentaje de ÜberCarga, contadores y encabezados.", true)),
+            ["HudFontMediumSmall"] = (3, new("Salud y Munición", "Números medianos de reserva", "Munición de reserva, medidores de ítem y estadísticas.", true)),
+            ["HudFontMedium"] = (4, new("Salud y Munición", "Números de daño", "Números flotantes de daño sobre enemigos y avisos medianos.", true)),
+
+            // Títulos y menús
+            ["HudFontBiggerBold"] = (10, new("Títulos y menús", "Títulos principales del HUD", "Encabezados grandes de menús, victoria y pantallas.", true)),
+            ["MenuMainTitle"] = (11, new("Títulos y menús", "Título del menú principal", "Cabeceras principales en el menú de inicio y selección.", true)),
+            ["HudFontSmallBold"] = (12, new("Títulos y menús", "Textos de botones y menús", "Botones de menú, equipamiento, tienda y opciones.", true)),
+            ["HudFontSmall"] = (13, new("Títulos y menús", "Textos generales del HUD", "Etiquetas comunes, avisos y descripciones en partida.", true)),
+
+            // Marcador y detalles
+            ["ScoreboardSmall"] = (20, new("Marcador y detalles", "Nombres y estadísticas del marcador", "Filas de jugadores, puntuación y ping en el marcador.", true)),
+            ["ScoreboardMedium"] = (21, new("Marcador y detalles", "Encabezados del marcador", "Nombres de equipo y totales en la tabla de puntos.", true)),
+            ["TargetID"] = (22, new("Marcador y detalles", "Texto al apuntar (Target ID)", "Nombre y vida del jugador al apuntar con la mira.", true)),
+            ["HudFontSmallest"] = (23, new("Marcador y detalles", "Textos compactos y pequeños", "Detalles finos, subtítulos de tiempo y notas breves.", true))
+        };
+
+    public static SchemeStyleMetadata GetColorStyleInfo(string key)
+    {
+        if (KnownColorStyles.TryGetValue(key.Trim(), out var entry))
+        {
+            return entry.Meta;
+        }
+
+        return new SchemeStyleMetadata(
+            "Otros colores",
+            FormatTechnicalStyleName(key),
+            "Color adicional del tema del juego.",
+            IsPrimaryStyle: false);
+    }
+
+    public static SchemeStyleMetadata GetFontStyleInfo(string fontName)
+    {
+        if (KnownFontStyles.TryGetValue(fontName.Trim(), out var entry))
+        {
+            return entry.Meta;
+        }
+
+        return new SchemeStyleMetadata(
+            "Otros estilos",
+            FormatTechnicalStyleName(fontName),
+            "Estilo tipográfico adicional del tema del juego.",
+            IsPrimaryStyle: false);
+    }
+
+    private static string FormatTechnicalStyleName(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return "Estilo";
+        }
+
+        var clean = raw.Trim().Replace('_', ' ');
+        var sb = new System.Text.StringBuilder(clean.Length + 8);
+        for (var i = 0; i < clean.Length; i++)
+        {
+            var ch = clean[i];
+            if (i > 0 && char.IsUpper(ch) && char.IsLower(clean[i - 1]))
+            {
+                sb.Append(' ');
+            }
+
+            sb.Append(i == 0 ? char.ToUpperInvariant(ch) : ch);
+        }
+
+        return sb.ToString();
+    }
 
     public HudColor? ResolveColor(VdfDocument? schemeDocument, string? rawValue)
     {
@@ -185,9 +314,196 @@ public sealed class ClientSchemeService
 
         var family = subBlock?.GetPropertyValue("name") ?? "Verdana";
         var tallText = subBlock?.GetPropertyValue("tall");
-        var tall = double.TryParse(tallText, out var parsed) ? Math.Clamp(parsed, 8.0, 48.0) : 13.0;
+        var tall = double.TryParse(tallText, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed)
+            ? Math.Clamp(parsed, 8.0, 96.0)
+            : 13.0;
 
         return new SchemeFontMetadata(fallbackKey, family, tall);
+    }
+
+    public IReadOnlyList<SchemeNamedColorEntry> ListNamedColors(VdfDocument? schemeDocument)
+    {
+        var colorsBlock = schemeDocument?.FirstRootBlock?.FindBlock("Colors");
+        if (colorsBlock is null)
+        {
+            return [];
+        }
+
+        var results = new List<SchemeNamedColorEntry>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var prop in colorsBlock.Properties)
+        {
+            if (string.IsNullOrWhiteSpace(prop.Key))
+            {
+                continue;
+            }
+
+            var key = prop.Key.Trim();
+            if (!seen.Add(key))
+            {
+                continue;
+            }
+
+            var resolved = ResolveColor(schemeDocument, prop.Value) ?? new HudColor(255, 255, 255, 255);
+            var raw = colorsBlock.GetPropertyValue(key) ?? prop.Value;
+            var meta = GetColorStyleInfo(key);
+            results.Add(new SchemeNamedColorEntry(
+                key,
+                raw,
+                resolved,
+                meta.DisplayName,
+                meta.Description,
+                meta.Category,
+                meta.IsPrimaryStyle));
+        }
+
+        return results
+            .OrderBy(c => KnownColorStyles.TryGetValue(c.Key, out var info) ? info.Order : 1000)
+            .ThenBy(c => c.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    public bool UpdateNamedColor(VdfDocument? schemeDocument, string key, HudColor color)
+    {
+        if (schemeDocument is null || string.IsNullOrWhiteSpace(key))
+        {
+            return false;
+        }
+
+        var colorsBlock = schemeDocument.FirstRootBlock?.FindBlock("Colors");
+        if (colorsBlock is null)
+        {
+            return false;
+        }
+
+        colorsBlock.SetProperty(key.Trim(), color.ToRgbaString());
+        return true;
+    }
+
+    public IReadOnlyList<SchemeFontEntry> ListFonts(VdfDocument? schemeDocument)
+    {
+        var fontsBlock = schemeDocument?.FirstRootBlock?.FindBlock("Fonts");
+        if (fontsBlock is null)
+        {
+            return [];
+        }
+
+        var entries = new List<SchemeFontEntry>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var fontBlock in fontsBlock.Blocks)
+        {
+            if (string.IsNullOrWhiteSpace(fontBlock.Key) || !seen.Add(fontBlock.Key))
+            {
+                continue;
+            }
+
+            var subBlocks = fontBlock.Blocks.ToList();
+            if (subBlocks.Count == 0)
+            {
+                continue;
+            }
+
+            var primary = subBlocks.FirstOrDefault(b => b.Key == "1")
+                ?? subBlocks.FirstOrDefault(b => b.Key == "2")
+                ?? subBlocks.FirstOrDefault(b => b.Key == "3")
+                ?? subBlocks[0];
+
+            var family = primary.GetPropertyValue("name")?.Trim();
+            if (string.IsNullOrWhiteSpace(family))
+            {
+                family = "Verdana";
+            }
+
+            var tall = int.TryParse(primary.GetPropertyValue("tall"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedTall)
+                ? Math.Clamp(parsedTall, 6, 160)
+                : 14;
+            var weight = int.TryParse(primary.GetPropertyValue("weight"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedWeight)
+                ? Math.Clamp(parsedWeight, 0, 1000)
+                : 500;
+
+            var meta = GetFontStyleInfo(fontBlock.Key);
+            entries.Add(new SchemeFontEntry(
+                fontBlock.Key,
+                family,
+                tall,
+                weight,
+                subBlocks.Count,
+                meta.DisplayName,
+                meta.Description,
+                meta.Category,
+                meta.IsPrimaryStyle));
+        }
+
+        return entries
+            .OrderBy(f => KnownFontStyles.TryGetValue(f.Name, out var info) ? info.Order : 1000)
+            .ThenBy(f => f.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    public bool UpdateFontTallAndWeight(
+        VdfDocument? schemeDocument,
+        string fontName,
+        int tall,
+        int weight,
+        string? familyName = null)
+    {
+        if (schemeDocument is null || string.IsNullOrWhiteSpace(fontName))
+        {
+            return false;
+        }
+
+        var fontsBlock = schemeDocument.FirstRootBlock?.FindBlock("Fonts");
+        var fontBlock = fontsBlock?.FindBlock(fontName.Trim());
+        if (fontBlock is null)
+        {
+            return false;
+        }
+
+        var subBlocks = fontBlock.Blocks.ToList();
+        if (subBlocks.Count == 0)
+        {
+            return false;
+        }
+
+        var clampedTall = Math.Clamp(tall, 6, 160);
+        var clampedWeight = Math.Clamp(weight, 0, 1000);
+
+        var primary = subBlocks.FirstOrDefault(b => b.Key == "1")
+            ?? subBlocks.FirstOrDefault(b => b.Key == "2")
+            ?? subBlocks.FirstOrDefault(b => b.Key == "3")
+            ?? subBlocks[0];
+
+        var oldPrimaryTall = int.TryParse(primary.GetPropertyValue("tall"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var prevTall) && prevTall > 0
+            ? prevTall
+            : 0;
+
+        foreach (var sub in subBlocks)
+        {
+            if (ReferenceEquals(sub, primary) || oldPrimaryTall <= 0)
+            {
+                sub.SetProperty("tall", clampedTall.ToString(CultureInfo.InvariantCulture));
+            }
+            else if (int.TryParse(sub.GetPropertyValue("tall"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var subOldTall) && subOldTall > 0)
+            {
+                var scaledTall = Math.Clamp((int)Math.Round(subOldTall * (clampedTall / (double)oldPrimaryTall)), 6, 160);
+                sub.SetProperty("tall", scaledTall.ToString(CultureInfo.InvariantCulture));
+            }
+            else
+            {
+                sub.SetProperty("tall", clampedTall.ToString(CultureInfo.InvariantCulture));
+            }
+
+            sub.SetProperty("weight", clampedWeight.ToString(CultureInfo.InvariantCulture));
+
+            if (!string.IsNullOrWhiteSpace(familyName) && sub.FindProperty("name") is not null)
+            {
+                sub.SetProperty("name", familyName.Trim());
+            }
+        }
+
+        return true;
     }
 
     public GlobalSchemeSettings ReadGlobalSettings(VdfDocument? schemeDocument)

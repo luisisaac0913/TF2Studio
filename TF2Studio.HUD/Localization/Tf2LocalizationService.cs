@@ -41,7 +41,14 @@ public sealed partial class Tf2LocalizationService
         ["spectators"] = "0",
         ["EXPLANATIONNUMBER"] = "1",
         ["attriblist"] = "+15% vel. movimiento",
-        ["taunt"] = "G"
+        ["taunt"] = "G",
+        ["targetname"] = "Jugador Objetivo",
+        ["targetdata"] = "125 / 125",
+        ["killername"] = "Jugador Enemigo",
+        ["nemesisname"] = "Némesis",
+        ["nemesisadvice"] = "Te ha dominado",
+        ["movekey"] = "Mouse2",
+        ["text"] = "Pulsa F5 para capturar"
     };
 
     [GeneratedRegex(@"%([A-Za-z0-9_]+)%")]

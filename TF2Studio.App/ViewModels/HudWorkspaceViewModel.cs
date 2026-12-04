@@ -144,6 +144,59 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
     [ObservableProperty]
     private bool _inspectorVisible = true;
 
+    // Propiedades dedicadas Killfeed (HudDeathNotice)
+    [ObservableProperty]
+    private int _killfeedMaxNotices = 4;
+
+    [ObservableProperty]
+    private int _killfeedLineHeight = 16;
+
+    [ObservableProperty]
+    private int _killfeedLineSpacing = 4;
+
+    [ObservableProperty]
+    private int _killfeedCornerGap = 3;
+
+    [ObservableProperty]
+    private bool _killfeedRightJustify = true;
+
+    [ObservableProperty]
+    private string _killfeedBaseBgColor = "46 43 42 220";
+
+    [ObservableProperty]
+    private string _killfeedLocalBgColor = "245 229 196 200";
+
+    [ObservableProperty]
+    private string _killfeedTeamBlueColor = "HUDBlueTeamSolid";
+
+    [ObservableProperty]
+    private string _killfeedTeamRedColor = "HUDRedTeamSolid";
+
+    // Propiedades dedicadas Números de daño (CDamageAccountPanel)
+    [ObservableProperty]
+    private string _damagePositiveColor = "0 255 0 255";
+
+    [ObservableProperty]
+    private string _damageNegativeColor = "255 0 0 255";
+
+    [ObservableProperty]
+    private string _damageFont = "HudFontSmall";
+
+    [ObservableProperty]
+    private string _damageFontBig = "HudFontMedium";
+
+    [ObservableProperty]
+    private string _damageLifetime = "1.5";
+
+    [ObservableProperty]
+    private string _damageTextX = "0";
+
+    [ObservableProperty]
+    private string _damageTextY = "0";
+
+    [ObservableProperty]
+    private string _damageEndY = "0";
+
     public HudWorkspaceViewModel(
         StudioProject project,
         IHudScreenService hudScreenService,
@@ -212,6 +265,8 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
     public ObservableCollection<string> AvailableGlobalFontFamilies { get; } = [];
 
     public bool HasSelectedItem => SelectedItem is not null;
+    public bool IsKillfeedSelected => SelectedItem?.Model.IsKillfeedPanel == true;
+    public bool IsDamageAccountSelected => SelectedItem?.Model.IsDamageAccountPanel == true;
     public bool CanUndo => _undoRedoService.CanUndo;
     public bool CanRedo => _undoRedoService.CanRedo;
     public double CanvasZoomScale => _viewportState.ZoomScale;
@@ -294,6 +349,8 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
         }
 
         OnPropertyChanged(nameof(HasSelectedItem));
+        OnPropertyChanged(nameof(IsKillfeedSelected));
+        OnPropertyChanged(nameof(IsDamageAccountSelected));
         DeleteSelectedElementCommand.NotifyCanExecuteChanged();
     }
 
@@ -317,6 +374,14 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
             SelectedItem.Model.FillColorRaw = clean;
         }
 
+        if (SelectedItem.Model.IsKillfeedPanel)
+        {
+            SelectedItem.Model.BaseBackgroundColorRaw = clean;
+            SelectedItem.Model.SpecialPropertiesModifiedByUser = true;
+            HudScreenParser.PopulateSpecialPreviewSubElements(SelectedItem.Model);
+            SelectedItem.RefreshPreviewSubElements();
+        }
+
         SelectedItem.RefreshVisualBrushesAndFont();
         MarkDirty();
     }
@@ -331,6 +396,17 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
 
         SelectedItem.FgColorText = value;
         SelectedItem.Model.FgColorRaw = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        if (SelectedItem.Model.IsDamageAccountPanel)
+        {
+            SelectedItem.Model.NegativeColorRaw = SelectedItem.Model.FgColorRaw;
+            SelectedItem.Model.SpecialPropertiesModifiedByUser = true;
+            _isSyncingInspector = true;
+            DamageNegativeColor = SelectedItem.Model.NegativeColorRaw ?? string.Empty;
+            _isSyncingInspector = false;
+            HudScreenParser.PopulateSpecialPreviewSubElements(SelectedItem.Model);
+            SelectedItem.RefreshPreviewSubElements();
+        }
+
         SelectedItem.RefreshVisualBrushesAndFont();
         MarkDirty();
     }
@@ -344,7 +420,109 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
 
         SelectedItem.Font = value;
         SelectedItem.Model.Font = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        if (SelectedItem.Model.IsKillfeedPanel)
+        {
+            SelectedItem.Model.SpecialPropertiesModifiedByUser = true;
+            HudScreenParser.PopulateSpecialPreviewSubElements(SelectedItem.Model);
+            SelectedItem.RefreshPreviewSubElements();
+        }
+        else if (SelectedItem.Model.IsDamageAccountPanel)
+        {
+            SelectedItem.Model.DeltaItemFontBig = SelectedItem.Model.Font;
+            SelectedItem.Model.SpecialPropertiesModifiedByUser = true;
+            _isSyncingInspector = true;
+            DamageFontBig = SelectedItem.Model.DeltaItemFontBig ?? string.Empty;
+            _isSyncingInspector = false;
+            HudScreenParser.PopulateSpecialPreviewSubElements(SelectedItem.Model);
+            SelectedItem.RefreshPreviewSubElements();
+        }
+
         SelectedItem.RefreshVisualBrushesAndFont();
+        MarkDirty();
+    }
+
+    partial void OnKillfeedMaxNoticesChanged(int value) => ApplyKillfeedChange(m => m.MaxDeathNotices = Math.Clamp(value, 1, 20));
+    partial void OnKillfeedLineHeightChanged(int value) => ApplyKillfeedChange(m => m.LineHeight = Math.Clamp(value, 8, 64));
+    partial void OnKillfeedLineSpacingChanged(int value) => ApplyKillfeedChange(m => m.LineSpacing = Math.Clamp(value, 0, 32));
+    partial void OnKillfeedCornerGapChanged(int value) => ApplyKillfeedChange(m => m.CornerGap = Math.Clamp(value, 0, 24));
+    partial void OnKillfeedRightJustifyChanged(bool value) => ApplyKillfeedChange(m => m.RightJustify = value);
+
+    partial void OnKillfeedBaseBgColorChanged(string value) =>
+        ApplyKillfeedChange(m =>
+        {
+            m.BaseBackgroundColorRaw = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+            m.BgColorRaw = m.BaseBackgroundColorRaw;
+        });
+
+    partial void OnKillfeedLocalBgColorChanged(string value) =>
+        ApplyKillfeedChange(m => m.LocalBackgroundColorRaw = string.IsNullOrWhiteSpace(value) ? null : value.Trim());
+
+    partial void OnKillfeedTeamBlueColorChanged(string value) =>
+        ApplyKillfeedChange(m => m.TeamBlueColorRaw = string.IsNullOrWhiteSpace(value) ? null : value.Trim());
+
+    partial void OnKillfeedTeamRedColorChanged(string value) =>
+        ApplyKillfeedChange(m => m.TeamRedColorRaw = string.IsNullOrWhiteSpace(value) ? null : value.Trim());
+
+    private void ApplyKillfeedChange(Action<HudVisualElement> mutate)
+    {
+        if (_isSyncingInspector || SelectedItem is null || !SelectedItem.Model.IsKillfeedPanel)
+        {
+            return;
+        }
+
+        mutate(SelectedItem.Model);
+        SelectedItem.Model.SpecialPropertiesModifiedByUser = true;
+        HudScreenParser.PopulateSpecialPreviewSubElements(SelectedItem.Model);
+        SelectedItem.RefreshVisualBrushesAndFont();
+        SelectedItem.RefreshPreviewSubElements();
+        MarkDirty();
+    }
+
+    partial void OnDamagePositiveColorChanged(string value) =>
+        ApplyDamageAccountChange(m => m.PositiveColorRaw = string.IsNullOrWhiteSpace(value) ? null : value.Trim());
+
+    partial void OnDamageNegativeColorChanged(string value) =>
+        ApplyDamageAccountChange(m =>
+        {
+            m.NegativeColorRaw = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+            m.FgColorRaw = m.NegativeColorRaw;
+        });
+
+    partial void OnDamageFontChanged(string value) =>
+        ApplyDamageAccountChange(m => m.DeltaItemFont = string.IsNullOrWhiteSpace(value) ? null : value.Trim());
+
+    partial void OnDamageFontBigChanged(string value) =>
+        ApplyDamageAccountChange(m =>
+        {
+            m.DeltaItemFontBig = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+            m.Font = m.DeltaItemFontBig;
+        });
+
+    partial void OnDamageLifetimeChanged(string value) =>
+        ApplyDamageAccountChange(m => m.DeltaLifetimeRaw = string.IsNullOrWhiteSpace(value) ? null : value.Trim());
+
+    partial void OnDamageTextXChanged(string value) =>
+        ApplyDamageAccountChange(m => m.TextXRaw = string.IsNullOrWhiteSpace(value) ? null : value.Trim());
+
+    partial void OnDamageTextYChanged(string value) =>
+        ApplyDamageAccountChange(m => m.TextYRaw = string.IsNullOrWhiteSpace(value) ? null : value.Trim());
+
+    partial void OnDamageEndYChanged(string value) =>
+        ApplyDamageAccountChange(m => m.DeltaItemEndYRaw = string.IsNullOrWhiteSpace(value) ? null : value.Trim());
+
+    private void ApplyDamageAccountChange(Action<HudVisualElement> mutate)
+    {
+        if (_isSyncingInspector || SelectedItem is null || !SelectedItem.Model.IsDamageAccountPanel)
+        {
+            return;
+        }
+
+        mutate(SelectedItem.Model);
+        SelectedItem.Model.SpecialPropertiesModifiedByUser = true;
+        HudScreenParser.PopulateSpecialPreviewSubElements(SelectedItem.Model);
+        SelectedItem.SyncFromModel();
+        SelectedItem.RefreshVisualBrushesAndFont();
+        SelectedItem.RefreshPreviewSubElements();
         MarkDirty();
     }
 
@@ -1051,6 +1229,71 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
     }
 
     [RelayCommand]
+    private async Task OpenClientSchemeEditorAsync()
+    {
+        if (_clientSchemeDocument is null)
+        {
+            var loaded = await _hudScreenService.LoadClientSchemeAsync(Project);
+            if (loaded.IsFailure || loaded.Value is null)
+            {
+                await _dialogService.ShowMessageAsync(
+                    "ClientScheme no disponible",
+                    loaded.ErrorMessage ?? "No se encontró resource/clientscheme.res en este proyecto.",
+                    isError: true);
+                return;
+            }
+
+            _clientSchemeDocument = loaded.Value;
+        }
+
+        var editorVm = new ClientSchemeEditorViewModel(
+            Project,
+            _clientSchemeDocument,
+            _hudScreenService,
+            _schemeService,
+            _dialogService,
+            RefreshAfterClientSchemeChangeAsync);
+
+        await _dialogService.ShowClientSchemeEditorDialogAsync(editorVm);
+    }
+
+    private async Task RefreshAfterClientSchemeChangeAsync()
+    {
+        if (_clientSchemeDocument is null)
+        {
+            return;
+        }
+
+        _fontRegistry.InvalidateCache();
+        await _fontRegistry.EnsureFontsLoadedAsync(Project.RootDirectory, _clientSchemeDocument);
+
+        var globals = _schemeService.ReadGlobalSettings(_clientSchemeDocument);
+        GlobalFontColorText = globals.FontColorRgba;
+        GlobalFontFamily = globals.FontFamily;
+        RefreshGlobalColorSwatch();
+
+        AvailableFonts.Clear();
+        foreach (var fontKey in _schemeService.GetSchemeFontKeys(_clientSchemeDocument))
+        {
+            AvailableFonts.Add(fontKey);
+        }
+
+        AvailableGlobalFontFamilies.Clear();
+        foreach (var family in _schemeService.GetAvailableFontFamilies(_clientSchemeDocument))
+        {
+            AvailableGlobalFontFamilies.Add(family);
+        }
+
+        foreach (var item in CanvasItems)
+        {
+            item.UpdateScheme(_clientSchemeDocument);
+        }
+
+        SyncInspectorFromSelection();
+        StatusMessage = "Colores y fuentes de ClientScheme.res actualizados en el lienzo.";
+    }
+
+    [RelayCommand]
     private Task OpenAiChatAsync() =>
         _dialogService.ShowMessageAsync(
             "Chat IA (Próximamente)",
@@ -1301,6 +1544,12 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
             return;
         }
 
+        if (_activeScreenDocument.IsVirtualHudLayoutScreen)
+        {
+            StatusMessage = "En Killfeed se edita únicamente el bloque HudDeathNotice de scripts/hudlayout.res; ajusta sus propiedades en el panel derecho.";
+            return;
+        }
+
         var id = GenerateUniqueElementId(kind.ToString());
         var centerX = Math.Round((VguiLayoutResolver.DefaultCanvasWidth - width) / 2.0);
         var centerY = Math.Round((VguiLayoutResolver.DefaultCanvasHeight - height) / 2.0);
@@ -1521,6 +1770,32 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
             InspectorY = SelectedItem.CanvasY;
             InspectorLabelText = SelectedItem.LabelText;
             InspectorVisible = SelectedItem.Visible;
+
+            if (SelectedItem.Model.IsKillfeedPanel)
+            {
+                KillfeedMaxNotices = SelectedItem.Model.MaxDeathNotices;
+                KillfeedLineHeight = SelectedItem.Model.LineHeight;
+                KillfeedLineSpacing = SelectedItem.Model.LineSpacing;
+                KillfeedCornerGap = SelectedItem.Model.CornerGap;
+                KillfeedRightJustify = SelectedItem.Model.RightJustify;
+                KillfeedBaseBgColor = SelectedItem.Model.BaseBackgroundColorRaw ?? "46 43 42 220";
+                KillfeedLocalBgColor = SelectedItem.Model.LocalBackgroundColorRaw ?? "245 229 196 200";
+                KillfeedTeamBlueColor = SelectedItem.Model.TeamBlueColorRaw ?? "HUDBlueTeamSolid";
+                KillfeedTeamRedColor = SelectedItem.Model.TeamRedColorRaw ?? "HUDRedTeamSolid";
+            }
+
+            if (SelectedItem.Model.IsDamageAccountPanel)
+            {
+                DamagePositiveColor = SelectedItem.Model.PositiveColorRaw ?? "0 255 0 255";
+                DamageNegativeColor = SelectedItem.Model.NegativeColorRaw ?? "255 0 0 255";
+                DamageFont = SelectedItem.Model.DeltaItemFont ?? "HudFontSmall";
+                DamageFontBig = SelectedItem.Model.DeltaItemFontBig ?? "HudFontMedium";
+                DamageLifetime = SelectedItem.Model.DeltaLifetimeRaw ?? "1.5";
+                DamageTextX = SelectedItem.Model.TextXRaw ?? "0";
+                DamageTextY = SelectedItem.Model.TextYRaw ?? "0";
+                DamageEndY = SelectedItem.Model.DeltaItemEndYRaw ?? "0";
+            }
+
             RefreshInspectorSwatches();
         }
         finally
