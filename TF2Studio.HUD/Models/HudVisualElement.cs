@@ -277,5 +277,11 @@ public sealed class HudVisualElement
     public List<HudSubElementPreview> SubElements { get; } = [];
 
     public VdfBlockNode? SourceBlock { get; set; }
+
+    /// <summary>
+    /// Bloque combinado opcional de plantilla externa (#base + tarjeta) para previsualizar subelementos
+    /// en menús de clase (Engineer/Spy) sin modificar el .res contenedor al guardar.
+    /// </summary>
+    public VdfBlockNode? PreviewTemplateBlock { get; set; }
 }
 

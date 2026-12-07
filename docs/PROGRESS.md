@@ -603,3 +603,27 @@ Implementación completa de la Rama 2 de `docs/PLAN_SIGUIENTE_NIVEL.md`:
 - `TF2Studio.App/Views/HudWorkspaceView.xaml` y `ElementDetailWindow.xaml`: UTF-8 con BOM verificado (`BOM=True`).
 - `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **0 advertencias, 0 errores**.
 - `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **195/195 pruebas superadas** (`0` con error, `0` omitidas), incluyendo las nuevas pruebas en `Phase17LockHideAndTopBarTests.cs`.
+
+---
+
+## Fase 24 — Menús de Clase y Objetivos de Mapa (`feat/menus-clase-y-objetivos`, Rama 6)
+
+### Cambios realizados
+
+- [x] **Plantillas reales verificadas en `Templates/DefaultTF2/` y `tf2_misc_dir.vpk`:**
+  - Confirmada la presencia de `resource/ui/build_menu/hudmenuengybuild.res`, `resource/ui/destroy_menu/hudmenuengydestroy.res`, `resource/ui/disguise_menu/hudmenuspydisguise.res`, `resource/ui/hudobjectivekothtimepanel.res` y `resource/ui/objectivestatusescort.res` (el VPK no contiene `hudescort.res`; el archivo oficial de Payload es `objectivestatusescort.res` con el contenedor hermano `ObjectiveStatusEscort`).
+- [x] **Catálogo y contenedores sincronizados (`HudScreenCatalog`, `HudScreenParser`, `HudVisualElement`, `HudCanvasItemViewModel`):**
+  - Registradas en `HudScreenCatalog` bajo **En partida**: `engy_build` (*Construir (Engineer)*), `engy_destroy` (*Destruir (Engineer)*), `spy_disguise` (*Disfraz (Spy)*), `koth_timer` (*Cronómetro KOTH*) y `payload_cart` (*Carreta (Payload)*).
+  - Mapeados en `HudLayoutContainersByFileName` y `DefaultContainerBounds`: `hudmenuengybuild.res` → `HudMenuEngyBuild`, `hudmenuengydestroy.res` → `HudMenuEngyDestroy`, `hudmenuspydisguise.res` → `HudMenuSpyDisguise` y `hudobjectivekothtimepanel.res` → `HudKothTimeStatus` (guardados mediante `SaveMergedHudLayoutBlockAsync` preservando `HudWeaponAmmo`, `HudDeathNotice` y `TF2StudioCrosshair`).
+  - Añadido `ObjectiveStatusEscort` (`400×150` en `c-200, r150`) a `SiblingParentContainerNames`, `AutoExpandableParentContainerNames` y `DefaultContainerBounds`.
+  - Filtrados en `IsVisualElementBlock` todos los subbloques condicionales `if_*` (`if_multiple_trains*`, `if_single_with_hills*`, `if_team_*`) para conservarlos intactos en VDF sin exponerlos como elementos visuales sueltos.
+  - Subelementos internos de tarjetas de Engineer y Spy (`active_item_*`, `already_built_item_*`, `cant_afford_item_*`, `inactive_item_*`, `unavailable_item_*`, `class_item_red_1..9`, `class_item_blue_1..9`): resueltos desde sus archivos hermanos y `#base` (`sentry_active.res` → `base_active.res`, `scout_red.res`, etc.) vía `HudVisualElement.PreviewTemplateBlock` para vista previa fiel (con `"icon"` / `"iconColor"`) sin inyectar bloques falsos en el `.res` al guardar.
+  - Soporte `useMinmode` en `PopulateSubElements` / `CollectSubElementsRecursive` y `HudCanvasItemViewModel.RecalculateSubElementsForSize` (`TimePanelValue` de `BlueTimer` / `RedTimer` en `hudobjectivekothtimepanel.res` usa `xpos_minmode`, `ypos_minmode`, `wide_minmode` y `font_minmode` al activar modo compacto), y protección en `ComputeEnclosingContainerRect` para no deformar desplazamientos negativos nativos de `*_minmode` (`-14` en `BlueTimer`/`RedTimer`) al mover `HudKothTimeStatus`.
+- [x] **Nombres amigables y tokens de vista previa (`HudControlDisplayNames`, `Tf2LocalizationService`):**
+  - Añadidos nombres en español para los menús de Engineer/Spy, tarjetas `1..4` / `1..9`, controles KOTH (`HudKothTimeStatus`, `BlueTimer`, `RedTimer`, `ActiveTimerBG`) y Payload (`ObjectiveStatusEscort`, `LevelBar`, `ProgressBar`, `HomeCPIcon`, `SimpleControlPointTemplate`, `EscortItemPanel`).
+  - Añadido `"recede" = "12"` en `Tf2LocalizationService.PreviewRuntimeVariables` para `%recede%`.
+
+### Verificación
+
+- `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **0 advertencias, 0 errores**.
+- `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **199/199 pruebas superadas** (`0` con error, `0` omitidas), incluyendo `Phase24ClassMenusAndObjectivesTests.cs`.

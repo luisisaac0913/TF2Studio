@@ -58,7 +58,8 @@ public sealed partial class Tf2LocalizationService
         ["title"] = "2FORT",
         ["bluecount"] = "6",
         ["redcount"] = "6",
-        ["authors"] = "Equipo TF2"
+        ["authors"] = "Equipo TF2",
+        ["recede"] = "12"
     };
 
     [GeneratedRegex(@"%([A-Za-z0-9_]+)%")]
