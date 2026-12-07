@@ -627,3 +627,30 @@ Implementación completa de la Rama 2 de `docs/PLAN_SIGUIENTE_NIVEL.md`:
 
 - `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **0 advertencias, 0 errores**.
 - `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **199/199 pruebas superadas** (`0` con error, `0` omitidas), incluyendo `Phase24ClassMenusAndObjectivesTests.cs`.
+
+---
+
+## Rediseño visual "Papel flotante" (`feat/ui-papel-flotante`)
+
+### Cambios realizados
+
+- [x] **Paleta estricta Blanco y Negro, fondo punteado y diccionario de estilos (`Themes/LightTheme.xaml`, `Themes/DarkTheme.xaml`, `Themes/Controls.xaml`, `Services/ThemeService.cs`):**
+  - Tema Claro estricto Blanco y Negro (`#FAFAFA` fondo, `#D4D4D8` puntos, `#FFFFFF` tarjetas flotantes, `#FAFAFA` subtarjetas, `#F4F4F5` inputs, `#E4E4E7` hover y bordes, `#09090B` / `#52525B` textos, acento primario `#18181B` con texto `#FFFFFF`) y Tema Oscuro equivalente (`#09090B` fondo, `#27272A` puntos, `#121215` tarjetas, `#1C1C21` inputs, `#27272A` hover y bordes, `#FAFAFA` / `#A1A1AA` textos, acento primario `#FAFAFA` con texto `#09090B`), eliminando tonos crema y acentos azules en botones, badges, selecciones y pestañas.
+  - Definido `WorkspaceDottedBackgroundBrush` (`DrawingBrush`) en ambos temas y corregido `ThemeService.SwapCustomThemeDictionary` para insertar siempre `LightTheme.xaml`/`DarkTheme.xaml` después de los diccionarios internos de WPF-UI y antes de `Controls.xaml` al alternar tema en vivo.
+  - Añadidos estilos reutilizables en `Controls.xaml` (`FloatingCardShadow`, `FloatingDockShadow`, `FloatingCardBorderStyle`, `FloatingDockBorderStyle`, `PaperInputTextBoxStyle`, `PaperComboBoxStyle`, `UnderlineTabControlStyle`, `UnderlineTabItemStyle`, `PillTabControlStyle`, `PillTabItemStyle`, `PaperListBoxItemStyle`, `PillToolButtonStyle`, `ContrastActionButtonStyle`, `DangerOutlineButtonStyle`, `ThemePillButtonStyle`).
+- [x] **Vista 1 — Inicio, Ventana principal y Nuevo Proyecto (`HomeView.xaml`, `MainWindow.xaml`, `MainViewModel.cs`, `CreateProjectWindow.xaml`):**
+  - Fondo punteado neutro, tarjeta flotante izquierda con buscador `#F4F4F5` y subtarjetas `#FAFAFA` / `#18181C`, badge `T2` monocromo y tarjetas de acción limpias a la derecha; ocultada la píldora duplicada de tema de `MainWindow.xaml` cuando el editor de HUD está abierto (`IsNotHudWorkspace`).
+- [x] **Vista 2 — Editor de HUD (`HudWorkspaceView.xaml`, `HudWorkspaceViewModel.cs`):**
+  - Cabecera única superior (`52 px`) con badge `T2`, nombre del proyecto, píldora `HUD` y menú (`Archivo`, `Ver`, `Herramientas`, `Proyecto`) a la izquierda; píldora de tema en vivo, `Deshacer`, `Rehacer`, `• Instalar en TF2` y `Guardar` a la derecha.
+  - Panel izquierdo flotante limpio a altura completa (`CornerRadius="16"` + sombra suave) con pestañas de subrayado (`Elementos` / `Capas`), sin la sección `AGREGAR ELEMENTOS` ni barra horizontal en el `TreeView` (`ScrollViewer.HorizontalScrollBarVisibility="Disabled"` y `TextTrimming="CharacterEllipsis"` en los nombres de pantalla).
+  - Lienzo central sobre fondo punteado con un único dock flotante inferior de íconos (eliminada la barra inferior de `Ajustes globales` conservando sus propiedades en el ViewModel): `Seleccionar` | `Texto` | `Cuadrado` | `Círculo` | `PNG` | `GIF` | `Botón de acción TF2` (en Menú principal) | `- 100% +` | `16:9 (854×480)` con `ToolTip` al pasar el cursor, además de selección en `#FFFFFF` dentro del viewport oscuro.
+  - Panel derecho flotante con `ScrollViewer` amplio para escalas DPI `125%` / `150%`, cabecera `ELEMENTO SELECCIONADO`, campos `PaperInputTextBoxStyle`, swatches integrados, `<ui:ToggleSwitch>` para **Visible en el HUD**, botones limpios `Editar en detalle...` y `Eliminar elemento` (`DangerOutlineButtonStyle`).
+- [x] **Vista 3 — Modelos y coherencia en modales (`ModelSelectorView.xaml`, `ModelWorkspaceView.xaml`, `ElementDetailWindow.xaml`, `ExportHudWindow.xaml`, `ColorPickerWindow.xaml`, `RenameProjectWindow.xaml`, `ClientSchemeEditorWindow.xaml`, `ProjectExtrasWindow.xaml`):**
+  - Aplicados fondo punteado, cabecera `52 px` con badge `T2` y píldora `MODELO 3D`, tarjetas flotantes y `<ui:ToggleSwitch>` para visibilidad en `ElementDetailWindow.xaml`, manteniendo MVVM estricto y cero paquetes NuGet nuevos.
+  - Aplicado `PaperListBoxItemStyle` en `ClientSchemeEditorWindow.xaml` (`Colores` y `Fuentes`) con selección suave (`SurfaceHoverBrush`) y borde de acento (`AccentBrush`) para conservar el texto legible en Tema Claro y Oscuro, además de `PillTabControlStyle` / `PillTabItemStyle` (píldora invertida en Blanco y Negro: `#18181B`/`#FFFFFF` en claro y `#FAFAFA`/`#09090B` en oscuro) en `ClientSchemeEditorWindow.xaml` y `ProjectExtrasWindow.xaml`.
+
+### Verificación
+
+- Todos los 17 archivos `.xaml` de `TF2Studio.App` verificados con UTF-8 BOM (`BOM=True`) y auditados para `{StaticResource}` y `{DynamicResource}` en `LightTheme.xaml` / `DarkTheme.xaml`.
+- `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **0 advertencias, 0 errores**.
+- `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **199/199 pruebas superadas** (`0` con error, `0` omitidas).

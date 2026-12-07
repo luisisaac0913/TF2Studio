@@ -69,21 +69,35 @@ public sealed class ThemeService : IThemeService
         var targetSource = theme == AppTheme.Dark ? DarkThemeSource : LightThemeSource;
 
         var existingIndex = -1;
-        var controlsDictIndex = -1;
         for (var i = 0; i < mergedDictionaries.Count; i++)
         {
-            var dict = mergedDictionaries[i];
-            if (dict is ControlsDictionary)
-            {
-                controlsDictIndex = i;
-            }
-
-            var source = dict.Source?.OriginalString;
+            var source = mergedDictionaries[i].Source?.OriginalString;
             if (source is not null &&
                 (source.EndsWith(DarkThemeSource, StringComparison.OrdinalIgnoreCase) ||
                  source.EndsWith(LightThemeSource, StringComparison.OrdinalIgnoreCase)))
             {
                 existingIndex = i;
+                break;
+            }
+        }
+
+        if (existingIndex >= 0)
+        {
+            mergedDictionaries.RemoveAt(existingIndex);
+        }
+
+        // Insertar siempre nuestro diccionario personalizado justo después de los diccionarios internos de WPF-UI
+        // (y antes de Controls.xaml) para que WorkspaceDottedBackgroundBrush y los overrides cálidos tengan prioridad.
+        var wpfUiLastIndex = -1;
+        for (var i = 0; i < mergedDictionaries.Count; i++)
+        {
+            var dict = mergedDictionaries[i];
+            var source = dict.Source?.OriginalString ?? string.Empty;
+            if (dict is ThemesDictionary ||
+                dict is ControlsDictionary ||
+                source.Contains("Wpf.Ui", StringComparison.OrdinalIgnoreCase))
+            {
+                wpfUiLastIndex = i;
             }
         }
 
@@ -92,13 +106,8 @@ public sealed class ThemeService : IThemeService
             Source = new Uri(targetSource, UriKind.Relative)
         };
 
-        if (existingIndex >= 0)
-        {
-            mergedDictionaries.RemoveAt(existingIndex);
-        }
-
-        var insertIndex = controlsDictIndex >= 0
-            ? Math.Min(controlsDictIndex + 1, mergedDictionaries.Count)
+        var insertIndex = wpfUiLastIndex >= 0
+            ? Math.Min(wpfUiLastIndex + 1, mergedDictionaries.Count)
             : 0;
 
         mergedDictionaries.Insert(insertIndex, newDictionary);

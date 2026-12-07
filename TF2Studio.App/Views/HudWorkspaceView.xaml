@@ -15,38 +15,60 @@
         <KeyBinding Key="Y" Modifiers="Control" Command="{Binding RedoCommand}" />
     </UserControl.InputBindings>
 
-    <Grid Background="{DynamicResource BackgroundBrush}">
+    <Grid Background="{DynamicResource WorkspaceDottedBackgroundBrush}">
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
+            <RowDefinition Height="52" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- Cabecera del proyecto + barra de acciones rápidas -->
+        <!-- Cabecera única superior (52 px) -->
         <Border Grid.Row="0"
                 Background="{DynamicResource SurfaceBrush}"
                 BorderBrush="{DynamicResource BorderBrush}"
                 BorderThickness="0,0,0,1"
-                Padding="18,10">
-            <DockPanel>
+                Padding="16,0">
+            <DockPanel LastChildFill="True">
+                <!-- Derecha: píldora tema, Deshacer, Rehacer, Instalar en TF2, Guardar -->
                 <StackPanel DockPanel.Dock="Right"
                             Orientation="Horizontal"
                             VerticalAlignment="Center">
+                    <ui:Button Style="{StaticResource ThemePillButtonStyle}"
+                               Command="{Binding ToggleThemeCommand}"
+                               ToolTip="Alternar entre Tema Claro y Tema Oscuro"
+                               Padding="10,5"
+                               Margin="0,0,8,0">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse Width="8"
+                                     Height="8"
+                                     Fill="{DynamicResource ThemePillDotBrush}"
+                                     Margin="0,0,6,0"
+                                     VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding ActiveThemeLabel}"
+                                       FontSize="12"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+                    </ui:Button>
+
                     <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
                                Content="Deshacer"
                                Command="{Binding UndoCommand}"
                                ToolTip="Deshacer (Ctrl+Z)"
-                               Padding="10,6"
+                               FontSize="12"
+                               Padding="11,6"
                                Margin="0,0,6,0" />
                     <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
                                Content="Rehacer"
                                Command="{Binding RedoCommand}"
                                ToolTip="Rehacer (Ctrl+Y)"
-                               Padding="10,6"
+                               FontSize="12"
+                               Padding="11,6"
                                Margin="0,0,8,0" />
                     <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
                                Command="{Binding InstallToTf2DirectCommand}"
                                ToolTip="{Binding Tf2InstallButtonTooltip}"
+                               FontSize="12"
                                Padding="12,6"
                                Margin="0,0,8,0">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -73,125 +95,146 @@
                                Content="Guardar"
                                Command="{Binding SaveCommand}"
                                ToolTip="Guardar cambios en el archivo .res (Ctrl+S)"
+                               FontSize="12.5"
                                Padding="14,6" />
                 </StackPanel>
 
+                <!-- Izquierda: badge T2 + nombre del proyecto + píldora HUD + menú -->
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Width="28"
+                            Height="28"
+                            Background="{DynamicResource AccentBrush}"
+                            CornerRadius="8"
+                            Margin="0,0,10,0">
+                        <TextBlock Text="T2"
+                                   FontSize="12"
+                                   FontWeight="Bold"
+                                   Foreground="{DynamicResource TextOnAccentBrush}"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" />
+                    </Border>
+
                     <TextBlock Text="{Binding Project.Name}"
-                               FontSize="17"
+                               FontSize="15"
                                FontWeight="SemiBold"
-                               Foreground="{DynamicResource TextPrimaryBrush}" />
-                    <TextBlock Text=" · Sin guardar"
-                               FontSize="12.5"
+                               Foreground="{DynamicResource TextPrimaryBrush}"
+                               VerticalAlignment="Center"
+                               MaxWidth="180"
+                               TextTrimming="CharacterEllipsis" />
+
+                    <Border Background="{DynamicResource SurfaceSubCardBrush}"
+                            BorderBrush="{DynamicResource BorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="7"
+                            Padding="7,2"
+                            Margin="8,0,0,0"
+                            VerticalAlignment="Center">
+                        <TextBlock Text="HUD"
+                                   FontSize="10.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" />
+                    </Border>
+
+                    <TextBlock Text="· Sin guardar"
+                               FontSize="12"
                                Foreground="{DynamicResource WarningBrush}"
                                VerticalAlignment="Center"
-                               Margin="6,0,0,0"
+                               Margin="8,0,0,0"
                                Visibility="{Binding HasUnsavedChanges, Converter={StaticResource BoolToVisibilityConverter}}" />
-                    <TextBlock Text="{Binding StatusMessage}"
-                               Style="{StaticResource MutedTextStyle}"
-                               VerticalAlignment="Center"
-                               Margin="16,0,0,0"
-                               TextTrimming="CharacterEllipsis"
-                               MaxWidth="460" />
+
+                    <Border Width="1"
+                            Height="20"
+                            Background="{DynamicResource BorderBrush}"
+                            Margin="14,0,8,0"
+                            VerticalAlignment="Center" />
+
+                    <Menu Background="Transparent"
+                          Foreground="{DynamicResource TextPrimaryBrush}"
+                          VerticalAlignment="Center"
+                          FontSize="13">
+                        <MenuItem Header="Archivo">
+                            <MenuItem Header="Nuevo" Command="{Binding NewProjectCommand}" />
+                            <MenuItem Header="Abrir HUD" Command="{Binding OpenHudCommand}" />
+                            <MenuItem Header="Guardar" InputGestureText="Ctrl+S" Command="{Binding SaveCommand}" />
+                            <MenuItem Header="Exportar" Command="{Binding ExportHudCommand}" />
+                            <Separator />
+                            <MenuItem Header="Configuración">
+                                <MenuItem Header="Configurar carpeta de TF2..." Command="{Binding ConfigureTf2FolderCommand}" />
+                                <MenuItem Header="Alternar Tema Oscuro / Claro" Command="{Binding ToggleThemeCommand}" />
+                                <MenuItem Header="Volver al inicio" Command="{Binding BackToHomeCommand}" />
+                            </MenuItem>
+                        </MenuItem>
+                        <MenuItem Header="Ver">
+                            <MenuItem Header="Elementos ocultos de TF2"
+                                      IsCheckable="True"
+                                      IsChecked="{Binding ShowHiddenElements, Mode=TwoWay}" />
+                            <MenuItem Header="Ocultados por mí"
+                                      IsCheckable="True"
+                                      IsChecked="{Binding ShowUserHiddenElements, Mode=TwoWay}" />
+                            <MenuItem Header="Overlays y tooltips contextuales"
+                                      IsCheckable="True"
+                                      IsChecked="{Binding ShowContextualOverlays, Mode=TwoWay}" />
+                            <Separator />
+                            <MenuItem IsCheckable="True"
+                                      IsChecked="{Binding IsMinmodePreview, Mode=TwoWay}">
+                                <MenuItem.Header>
+                                    <TextBlock Text="Modo compacto (cl_hud_minmode)" />
+                                </MenuItem.Header>
+                            </MenuItem>
+                            <MenuItem Header="Ajustar a guías"
+                                      IsCheckable="True"
+                                      IsChecked="{Binding SnapToGuidesEnabled, Mode=TwoWay}" />
+                        </MenuItem>
+                        <MenuItem Header="Herramientas">
+                            <MenuItem Header="Colores y Fuentes del HUD..." Command="{Binding OpenClientSchemeEditorCommand}" />
+                            <Separator />
+                            <MenuItem Header="Chat IA (Próximamente)" Command="{Binding OpenAiChatCommand}" />
+                        </MenuItem>
+                        <MenuItem Header="Proyecto">
+                            <MenuItem Header="Configuración de Proyecto (Sonidos, Viewmodels, Clases)..."
+                                      Command="{Binding OpenProjectExtrasCommand}" />
+                            <MenuItem Header="Activar/Desactivar Viewmodels transparentes"
+                                      IsCheckable="True"
+                                      IsChecked="{Binding TransparentViewmodelsEnabled, Mode=TwoWay}" />
+                            <Separator />
+                            <MenuItem Header="Generar / Vista previa de autoexec.cfg"
+                                      Command="{Binding OpenProjectCfgPreviewCommand}" />
+                        </MenuItem>
+                    </Menu>
                 </StackPanel>
             </DockPanel>
         </Border>
 
-        <!-- Menú superior fiel al boceto: Archivo / Ver / Herramientas -->
-        <Border Grid.Row="1"
-                Background="{DynamicResource SurfaceElevatedBrush}"
-                BorderBrush="{DynamicResource BorderBrush}"
-                BorderThickness="0,0,0,1"
-                Padding="12,2">
-            <Menu Background="Transparent" Foreground="{DynamicResource TextPrimaryBrush}">
-                <MenuItem Header="Archivo">
-                    <MenuItem Header="Nuevo" Command="{Binding NewProjectCommand}" />
-                    <MenuItem Header="Abrir HUD" Command="{Binding OpenHudCommand}" />
-                    <MenuItem Header="Guardar" InputGestureText="Ctrl+S" Command="{Binding SaveCommand}" />
-                    <MenuItem Header="Exportar" Command="{Binding ExportHudCommand}" />
-                    <Separator />
-                    <MenuItem Header="Configuración">
-                        <MenuItem Header="Configurar carpeta de TF2..." Command="{Binding ConfigureTf2FolderCommand}" />
-                        <MenuItem Header="Alternar Tema Oscuro / Claro" Command="{Binding ToggleThemeCommand}" />
-                        <MenuItem Header="Volver al inicio" Command="{Binding BackToHomeCommand}" />
-                    </MenuItem>
-                </MenuItem>
-                <MenuItem Header="Ver">
-                    <MenuItem Header="Elementos ocultos de TF2"
-                              IsCheckable="True"
-                              IsChecked="{Binding ShowHiddenElements, Mode=TwoWay}" />
-                    <MenuItem Header="Ocultados por mí"
-                              IsCheckable="True"
-                              IsChecked="{Binding ShowUserHiddenElements, Mode=TwoWay}" />
-                    <MenuItem Header="Overlays y tooltips contextuales"
-                              IsCheckable="True"
-                              IsChecked="{Binding ShowContextualOverlays, Mode=TwoWay}" />
-                    <Separator />
-                    <MenuItem IsCheckable="True"
-                              IsChecked="{Binding IsMinmodePreview, Mode=TwoWay}">
-                        <MenuItem.Header>
-                            <TextBlock Text="Modo compacto (cl_hud_minmode)" />
-                        </MenuItem.Header>
-                    </MenuItem>
-                    <MenuItem Header="Ajustar a guías"
-                              IsCheckable="True"
-                              IsChecked="{Binding SnapToGuidesEnabled, Mode=TwoWay}" />
-                </MenuItem>
-                <MenuItem Header="Herramientas">
-                    <MenuItem Header="Colores y Fuentes del HUD..." Command="{Binding OpenClientSchemeEditorCommand}" />
-                    <Separator />
-                    <MenuItem Header="Chat IA (Próximamente)" Command="{Binding OpenAiChatCommand}" />
-                </MenuItem>
-                <MenuItem Header="Proyecto">
-                    <MenuItem Header="Configuración de Proyecto (Sonidos, Viewmodels, Clases)..."
-                              Command="{Binding OpenProjectExtrasCommand}" />
-                    <MenuItem Header="Activar/Desactivar Viewmodels transparentes"
-                              IsCheckable="True"
-                              IsChecked="{Binding TransparentViewmodelsEnabled, Mode=TwoWay}" />
-                    <Separator />
-                    <MenuItem Header="Generar / Vista previa de autoexec.cfg"
-                              Command="{Binding OpenProjectCfgPreviewCommand}" />
-                </MenuItem>
-            </Menu>
-        </Border>
-
-        <!-- Distribución de 3 columnas -->
-        <Grid Grid.Row="2" Margin="14">
+        <!-- Espacio de trabajo sobre fondo punteado con paneles flotantes -->
+        <Grid Grid.Row="1" Margin="14,12">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="245" />
-                <ColumnDefinition Width="12" />
+                <ColumnDefinition Width="248" />
+                <ColumnDefinition Width="14" />
                 <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="12" />
-                <ColumnDefinition Width="275" />
+                <ColumnDefinition Width="14" />
+                <ColumnDefinition Width="284" />
             </Grid.ColumnDefinitions>
 
-            <!-- PANEL IZQUIERDO: Elementos (árbol) + Agregar elementos -->
-            <Grid Grid.Column="0">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="*" />
-                    <RowDefinition Height="12" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-
-                <!-- Bloque superior: Pestañas Elementos / Capas -->
-                <Border Grid.Row="0"
-                        Background="{DynamicResource SurfaceBrush}"
-                        BorderBrush="{DynamicResource BorderBrush}"
-                        BorderThickness="1"
-                        CornerRadius="10"
-                        Padding="10">
-                    <TabControl Background="Transparent" BorderThickness="0">
-                        <TabItem Header="Elementos">
-                            <TreeView ItemsSource="{Binding ProjectTreeRoots}"
-                                      Margin="0,6,0,0"
-                                      Background="Transparent"
-                                      BorderThickness="0"
-                                      behaviors:TreeViewSelectionBehavior.SelectedItemCommand="{Binding SelectTreeNodeCommand}">
+            <!-- PANEL IZQUIERDO FLOTANTE: Pestañas Elementos / Capas a altura completa -->
+            <Border Grid.Column="0"
+                    Style="{StaticResource FloatingCardBorderStyle}">
+                <TabControl Style="{StaticResource UnderlineTabControlStyle}"
+                            Margin="4,6,4,6">
+                    <TabItem Header="Elementos">
+                        <TreeView ItemsSource="{Binding ProjectTreeRoots}"
+                                  Margin="6,6,6,6"
+                                  Background="Transparent"
+                                  BorderThickness="0"
+                                  HorizontalContentAlignment="Stretch"
+                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                  ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                  behaviors:TreeViewSelectionBehavior.SelectedItemCommand="{Binding SelectTreeNodeCommand}">
                             <TreeView.ItemContainerStyle>
                                 <Style TargetType="TreeViewItem">
                                     <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
                                     <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}" />
                                     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                                     <Setter Property="FocusVisualStyle" Value="{x:Null}" />
                                     <Setter Property="Template">
                                         <Setter.Value>
@@ -241,11 +284,12 @@
                                                             <ContentPresenter x:Name="PART_Header"
                                                                               Grid.Column="1"
                                                                               ContentSource="Header"
+                                                                              HorizontalAlignment="Stretch"
                                                                               VerticalAlignment="Center" />
                                                         </Grid>
                                                     </Border>
 
-                                                    <ItemsPresenter x:Name="ItemsHost" Margin="16,0,0,0" />
+                                                    <ItemsPresenter x:Name="ItemsHost" Margin="14,0,0,0" />
                                                 </StackPanel>
                                                 <ControlTemplate.Triggers>
                                                     <Trigger Property="HasItems" Value="False">
@@ -258,7 +302,7 @@
                                                         <Setter TargetName="RowBorder" Property="Background" Value="{DynamicResource SurfaceHoverBrush}" />
                                                     </Trigger>
                                                     <Trigger Property="IsSelected" Value="True">
-                                                        <Setter TargetName="RowBorder" Property="Background" Value="{DynamicResource HudCardBackgroundBrush}" />
+                                                        <Setter TargetName="RowBorder" Property="Background" Value="{DynamicResource SurfaceInputBrush}" />
                                                         <Setter TargetName="RowBorder" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                                                     </Trigger>
                                                 </ControlTemplate.Triggers>
@@ -270,7 +314,9 @@
                             <TreeView.ItemTemplate>
                                 <HierarchicalDataTemplate ItemsSource="{Binding Children}">
                                     <TextBlock Text="{Binding Title}"
-                                               FontSize="13">
+                                               FontSize="13"
+                                               TextTrimming="CharacterEllipsis"
+                                               ToolTip="{Binding Title}">
                                         <TextBlock.Style>
                                             <Style TargetType="TextBlock">
                                                 <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
@@ -285,273 +331,156 @@
                                 </HierarchicalDataTemplate>
                             </TreeView.ItemTemplate>
                         </TreeView>
-                        </TabItem>
+                    </TabItem>
 
-                        <TabItem Header="Capas">
-                            <Grid Margin="0,8,0,0">
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="8" />
-                                    <RowDefinition Height="*" />
-                                </Grid.RowDefinitions>
+                    <TabItem Header="Capas">
+                        <Grid Margin="8,8,8,8">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="8" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
 
-                                <ui:TextBox Grid.Row="0"
-                                            PlaceholderText="Filtrar capas..."
-                                            Text="{Binding LayerSearchText, UpdateSourceTrigger=PropertyChanged}"
-                                            ClearButtonEnabled="True" />
+                            <ui:TextBox Grid.Row="0"
+                                        Style="{StaticResource PaperInputTextBoxStyle}"
+                                        PlaceholderText="Filtrar capas..."
+                                        Text="{Binding LayerSearchText, UpdateSourceTrigger=PropertyChanged}"
+                                        ClearButtonEnabled="True" />
 
-                                <ListBox Grid.Row="2"
-                                         ItemsSource="{Binding LayerItems}"
-                                         SelectedItem="{Binding SelectedItem, Mode=TwoWay}"
-                                         Background="Transparent"
-                                         BorderThickness="0"
-                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                         VirtualizingPanel.ScrollUnit="Pixel">
-                                    <ListBox.ItemContainerStyle>
-                                        <Style TargetType="ListBoxItem">
-                                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                                            <Setter Property="Padding" Value="2,2" />
-                                            <Setter Property="Background" Value="Transparent" />
-                                        </Style>
-                                    </ListBox.ItemContainerStyle>
-                                    <ListBox.ItemTemplate>
-                                        <DataTemplate>
-                                            <Border Background="{DynamicResource SurfaceElevatedBrush}"
-                                                    BorderBrush="{DynamicResource BorderBrush}"
-                                                    BorderThickness="1"
-                                                    CornerRadius="6"
-                                                    Padding="8,5">
-                                                <Grid>
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="*" />
-                                                        <ColumnDefinition Width="Auto" />
-                                                    </Grid.ColumnDefinitions>
+                            <ListBox Grid.Row="2"
+                                     ItemsSource="{Binding LayerItems}"
+                                     SelectedItem="{Binding SelectedItem, Mode=TwoWay}"
+                                     Background="Transparent"
+                                     BorderThickness="0"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                     VirtualizingPanel.ScrollUnit="Pixel">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem">
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                        <Setter Property="Padding" Value="0,2" />
+                                        <Setter Property="Background" Value="Transparent" />
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Background="{DynamicResource SurfaceSubCardBrush}"
+                                                BorderBrush="{DynamicResource BorderBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="8"
+                                                Padding="8,5">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
 
-                                                    <StackPanel Grid.Column="0" Margin="0,0,6,0" VerticalAlignment="Center">
-                                                        <TextBlock Text="{Binding FriendlyName}"
-                                                                   FontSize="12.5"
-                                                                   FontWeight="SemiBold"
-                                                                   Foreground="{DynamicResource TextPrimaryBrush}"
-                                                                   TextTrimming="CharacterEllipsis" />
-                                                        <StackPanel Orientation="Horizontal" Margin="0,1,0,0">
-                                                            <TextBlock Text="{Binding LayerKindLabel}"
-                                                                       Style="{StaticResource MutedTextStyle}" />
-                                                            <TextBlock Text="{Binding CanvasZPos, StringFormat=' · Z {0}'}"
-                                                                       Style="{StaticResource MutedTextStyle}" />
-                                                            <TextBlock Text=" · oculto"
-                                                                       FontSize="11"
-                                                                       Foreground="{DynamicResource WarningBrush}"
-                                                                       Visibility="{Binding Visible, Converter={StaticResource InverseBoolToVisibilityConverter}}" />
-                                                        </StackPanel>
+                                                <StackPanel Grid.Column="0" Margin="0,0,6,0" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding FriendlyName}"
+                                                               FontSize="12.5"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                    <StackPanel Orientation="Horizontal" Margin="0,1,0,0">
+                                                        <TextBlock Text="{Binding LayerKindLabel}"
+                                                                   Style="{StaticResource MutedTextStyle}" />
+                                                        <TextBlock Text="{Binding CanvasZPos, StringFormat=' · Z {0}'}"
+                                                                   Style="{StaticResource MutedTextStyle}" />
+                                                        <TextBlock Text=" · oculto"
+                                                                   FontSize="11"
+                                                                   Foreground="{DynamicResource WarningBrush}"
+                                                                   Visibility="{Binding Visible, Converter={StaticResource InverseBoolToVisibilityConverter}}" />
                                                     </StackPanel>
+                                                </StackPanel>
 
-                                                    <ui:Button Grid.Column="1"
-                                                               Style="{StaticResource SecondaryActionButtonStyle}"
-                                                               Content="{Binding LayerVisibilityIcon}"
-                                                               Command="{Binding DataContext.ToggleElementVisibilityCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                               CommandParameter="{Binding}"
-                                                               Visibility="{Binding CanToggleLayerVisibility, Converter={StaticResource BoolToVisibilityConverter}}"
-                                                               FontSize="11"
-                                                               Padding="7,3"
-                                                               VerticalAlignment="Center" />
-                                                </Grid>
-                                            </Border>
-                                        </DataTemplate>
-                                    </ListBox.ItemTemplate>
-                                </ListBox>
-                            </Grid>
-                        </TabItem>
-                    </TabControl>
-                </Border>
+                                                <ui:Button Grid.Column="1"
+                                                           Style="{StaticResource SecondaryActionButtonStyle}"
+                                                           Content="{Binding LayerVisibilityIcon}"
+                                                           Command="{Binding DataContext.ToggleElementVisibilityCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                           CommandParameter="{Binding}"
+                                                           Visibility="{Binding CanToggleLayerVisibility, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                           FontSize="11"
+                                                           Padding="7,3"
+                                                           VerticalAlignment="Center" />
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </Grid>
+                    </TabItem>
+                </TabControl>
+            </Border>
 
-                <!-- Bloque inferior: Agregar elementos -->
-                <Border Grid.Row="2"
-                        Background="{DynamicResource SurfaceBrush}"
-                        BorderBrush="{DynamicResource BorderBrush}"
-                        BorderThickness="1"
-                        CornerRadius="10"
-                        Padding="12">
-                    <StackPanel>
-                        <TextBlock Text="Agregar elementos"
-                                   FontSize="14"
-                                   FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextPrimaryBrush}"
-                                   Margin="0,0,0,10" />
-
-                        <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
-                                   Content="Texto"
-                                   Command="{Binding AddTextCommand}"
-                                   HorizontalAlignment="Stretch"
-                                   HorizontalContentAlignment="Left"
-                                   Padding="12,7"
-                                   Margin="0,0,0,6" />
-                        <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
-                                   Content="Cuadrado"
-                                   Command="{Binding AddRectangleCommand}"
-                                   HorizontalAlignment="Stretch"
-                                   HorizontalContentAlignment="Left"
-                                   Padding="12,7"
-                                   Margin="0,0,0,6" />
-                        <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
-                                   Content="Círculo"
-                                   Command="{Binding AddCircleCommand}"
-                                   HorizontalAlignment="Stretch"
-                                   HorizontalContentAlignment="Left"
-                                   Padding="12,7"
-                                   Margin="0,0,0,6" />
-                        <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
-                                   Content="PNG"
-                                   Command="{Binding AddPngCommand}"
-                                   HorizontalAlignment="Stretch"
-                                   HorizontalContentAlignment="Left"
-                                   Padding="12,7"
-                                   Margin="0,0,0,6" />
-                        <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
-                                   Content="GIF"
-                                   Command="{Binding AddGifCommand}"
-                                   HorizontalAlignment="Stretch"
-                                   HorizontalContentAlignment="Left"
-                                   Padding="12,7"
-                                   Margin="0,0,0,6" />
-                        <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
-                                   Content="Botón de acción TF2"
-                                   Command="{Binding AddActionButtonCommand}"
-                                   Visibility="{Binding IsMainMenuScreenActive, Converter={StaticResource BoolToVisibilityConverter}}"
-                                   ToolTip="Inserta un botón CExButton editable con acción de menú de TF2"
-                                   HorizontalAlignment="Stretch"
-                                   HorizontalContentAlignment="Left"
-                                   Padding="12,7" />
-                    </StackPanel>
-                </Border>
-            </Grid>
-
-            <!-- ZONA CENTRAL: Lienzo visual con hitboxes + Ajustes globales abajo -->
+            <!-- ZONA CENTRAL: Lienzo visual flotando sobre papel punteado + dock flotante único inferior -->
             <Grid Grid.Column="2">
                 <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
-                    <RowDefinition Height="12" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <!-- Lienzo visual -->
-                <Border Grid.Row="0"
-                        Background="{DynamicResource SurfaceBrush}"
-                        BorderBrush="{DynamicResource BorderBrush}"
-                        BorderThickness="1"
-                        CornerRadius="10"
-                        Padding="14">
+                <!-- Encabezado de pantalla sobre el papel + barra de alineación múltiple -->
+                <StackPanel Grid.Row="0" Margin="4,0,4,10">
                     <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="10" />
-                            <RowDefinition Height="*" />
-                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0"
+                                   Text="{Binding ActiveScreenTitle}"
+                                   FontSize="16"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"
+                                   VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="1"
+                                   Text="{Binding ActiveScreenRelativePath}"
+                                   Style="{StaticResource MutedTextStyle}"
+                                   TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center"
+                                   Margin="10,1,0,0"
+                                   ToolTip="{Binding ActiveScreenRelativePath}" />
+                    </Grid>
 
-                        <Grid Grid.Row="0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="12" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-
-                            <Grid Grid.Column="0" VerticalAlignment="Center">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0"
-                                           Text="{Binding ActiveScreenTitle}"
-                                           FontSize="16"
-                                           FontWeight="SemiBold"
-                                           Foreground="{DynamicResource TextPrimaryBrush}" />
-                                <TextBlock Grid.Column="1"
-                                           Text="{Binding ActiveScreenRelativePath}"
-                                           Style="{StaticResource MutedTextStyle}"
-                                           TextTrimming="CharacterEllipsis"
-                                           VerticalAlignment="Center"
-                                           Margin="10,0,0,0"
-                                           ToolTip="{Binding ActiveScreenRelativePath}" />
-                            </Grid>
-
-                            <StackPanel Grid.Column="2"
-                                        Orientation="Horizontal"
-                                        VerticalAlignment="Center">
-                                <TextBlock Text="Formato:"
-                                           Style="{StaticResource MutedTextStyle}"
-                                           VerticalAlignment="Center"
-                                           Margin="0,0,6,0" />
-                                <ComboBox Width="122"
-                                          ItemsSource="{Binding AspectRatioOptions}"
-                                          SelectedValuePath="Ratio"
-                                          DisplayMemberPath="Label"
-                                          SelectedValue="{Binding SelectedAspectRatio, Mode=TwoWay}"
-                                          ToolTip="Previsualizar posición del HUD en monitores 16:9, 16:10 y 4:3"
-                                          Margin="0,0,10,0" />
-                                <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
-                                           Content="-"
-                                           Command="{Binding ZoomOutCommand}"
-                                           ToolTip="Alejar lienzo"
-                                           Width="26"
-                                           Height="24"
-                                           Padding="0"
-                                           Margin="0,0,4,0" />
-                                <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
-                                           Content="{Binding CanvasZoomText}"
-                                           Command="{Binding ResetViewportCommand}"
-                                           ToolTip="Restablecer zoom (100%) y posición del lienzo"
-                                           MinWidth="48"
-                                           Height="24"
-                                           Padding="6,0"
-                                           Margin="0,0,4,0" />
-                                <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
-                                           Content="+"
-                                           Command="{Binding ZoomInCommand}"
-                                           ToolTip="Acercar lienzo"
-                                           Width="26"
-                                           Height="24"
-                                           Padding="0" />
+                    <!-- Barra rápida de alineación para selección múltiple -->
+                    <Border Visibility="{Binding HasMultipleSelectedItems, Converter={StaticResource BoolToVisibilityConverter}}"
+                            Style="{StaticResource FloatingDockBorderStyle}"
+                            CornerRadius="10"
+                            Padding="10,6"
+                            Margin="0,8,0,0"
+                            HorizontalAlignment="Left">
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Left"
+                                       Text="{Binding SelectionCountLabel}"
+                                       FontSize="12"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource AccentBrush}"
+                                       VerticalAlignment="Center"
+                                       Margin="0,0,12,0" />
+                            <StackPanel Orientation="Horizontal">
+                                <ui:Button Style="{StaticResource PillToolButtonStyle}" Content="Izquierda" Command="{Binding AlignLeftCommand}" FontSize="11.5" Padding="8,3" Margin="0,0,4,0" />
+                                <ui:Button Style="{StaticResource PillToolButtonStyle}" Content="Centro H" Command="{Binding AlignCenterHCommand}" FontSize="11.5" Padding="8,3" Margin="0,0,4,0" />
+                                <ui:Button Style="{StaticResource PillToolButtonStyle}" Content="Derecha" Command="{Binding AlignRightCommand}" FontSize="11.5" Padding="8,3" Margin="0,0,8,0" />
+                                <ui:Button Style="{StaticResource PillToolButtonStyle}" Content="Arriba" Command="{Binding AlignTopCommand}" FontSize="11.5" Padding="8,3" Margin="0,0,4,0" />
+                                <ui:Button Style="{StaticResource PillToolButtonStyle}" Content="Centro V" Command="{Binding AlignCenterVCommand}" FontSize="11.5" Padding="8,3" Margin="0,0,4,0" />
+                                <ui:Button Style="{StaticResource PillToolButtonStyle}" Content="Abajo" Command="{Binding AlignBottomCommand}" FontSize="11.5" Padding="8,3" />
                             </StackPanel>
-                        </Grid>
+                        </DockPanel>
+                    </Border>
+                </StackPanel>
 
-                        <!-- Barra rápida de alineación para selección múltiple -->
-                        <Border Grid.Row="1"
-                                Visibility="{Binding HasMultipleSelectedItems, Converter={StaticResource BoolToVisibilityConverter}}"
-                                Background="{DynamicResource SurfaceElevatedBrush}"
-                                BorderBrush="{DynamicResource BorderBrush}"
-                                BorderThickness="1"
-                                CornerRadius="6"
-                                Padding="8,5"
-                                Margin="0,8,0,0">
-                            <DockPanel>
-                                <TextBlock DockPanel.Dock="Left"
-                                           Text="{Binding SelectionCountLabel}"
-                                           FontSize="12"
-                                           FontWeight="SemiBold"
-                                           Foreground="{DynamicResource AccentBrush}"
-                                           VerticalAlignment="Center"
-                                           Margin="0,0,12,0" />
-                                <StackPanel Orientation="Horizontal">
-                                    <ui:Button Style="{StaticResource SecondaryActionButtonStyle}" Content="Izquierda" Command="{Binding AlignLeftCommand}" FontSize="11.5" Padding="8,3" Margin="0,0,4,0" />
-                                    <ui:Button Style="{StaticResource SecondaryActionButtonStyle}" Content="Centro H" Command="{Binding AlignCenterHCommand}" FontSize="11.5" Padding="8,3" Margin="0,0,4,0" />
-                                    <ui:Button Style="{StaticResource SecondaryActionButtonStyle}" Content="Derecha" Command="{Binding AlignRightCommand}" FontSize="11.5" Padding="8,3" Margin="0,0,8,0" />
-                                    <ui:Button Style="{StaticResource SecondaryActionButtonStyle}" Content="Arriba" Command="{Binding AlignTopCommand}" FontSize="11.5" Padding="8,3" Margin="0,0,4,0" />
-                                    <ui:Button Style="{StaticResource SecondaryActionButtonStyle}" Content="Centro V" Command="{Binding AlignCenterVCommand}" FontSize="11.5" Padding="8,3" Margin="0,0,4,0" />
-                                    <ui:Button Style="{StaticResource SecondaryActionButtonStyle}" Content="Abajo" Command="{Binding AlignBottomCommand}" FontSize="11.5" Padding="8,3" />
-                                </StackPanel>
-                            </DockPanel>
-                        </Border>
-
-                        <Border Grid.Row="3"
-                                Background="#181B22"
-                                BorderBrush="{DynamicResource BorderStrongBrush}"
-                                BorderThickness="1"
-                                CornerRadius="8"
-                                ClipToBounds="True"
-                                Padding="8"
-                                behaviors:CanvasViewportBehavior.IsEnabled="True"
-                                behaviors:CanvasViewportBehavior.ZoomDeltaCommand="{Binding AdjustZoomByWheelCommand}"
-                                behaviors:CanvasViewportBehavior.PanDeltaCommand="{Binding PanViewportCommand}">
+                <!-- Viewport oscuro de previsualización HUD -->
+                <Border Grid.Row="1"
+                        Background="#14171F"
+                        BorderBrush="{DynamicResource BorderStrongBrush}"
+                        BorderThickness="1"
+                        CornerRadius="12"
+                        Effect="{StaticResource FloatingCardShadow}"
+                        ClipToBounds="True"
+                        Padding="8"
+                        Margin="4,0"
+                        behaviors:CanvasViewportBehavior.IsEnabled="True"
+                        behaviors:CanvasViewportBehavior.ZoomDeltaCommand="{Binding AdjustZoomByWheelCommand}"
+                        behaviors:CanvasViewportBehavior.PanDeltaCommand="{Binding PanViewportCommand}">
                             <Grid RenderTransformOrigin="0.5,0.5">
                                 <Grid.RenderTransform>
                                     <TransformGroup>
@@ -734,7 +663,7 @@
                                                                 <Setter Property="BorderThickness" Value="1" />
                                                                 <Style.Triggers>
                                                                     <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                                                                        <Setter Property="BorderBrush" Value="#3B82F6" />
+                                                                        <Setter Property="BorderBrush" Value="#FFFFFF" />
                                                                         <Setter Property="BorderThickness" Value="2" />
                                                                     </DataTrigger>
                                                                 </Style.Triggers>
@@ -867,99 +796,231 @@
                                 </Border>
                             </Viewbox>
                             </Grid>
-                        </Border>
-                    </Grid>
                 </Border>
 
-                <!-- Barra inferior del centro: Ajustes globales -->
+                <!-- Dock flotante único inferior: Puros íconos de herramientas + Zoom + Proporción -->
                 <Border Grid.Row="2"
-                        x:Name="RootWorkspaceAnchor"
-                        Background="{DynamicResource SurfaceBrush}"
-                        BorderBrush="{DynamicResource BorderBrush}"
-                        BorderThickness="1"
-                        CornerRadius="10"
-                        Padding="14,12">
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="8" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
+                        Style="{StaticResource FloatingDockBorderStyle}"
+                        HorizontalAlignment="Center"
+                        Padding="7,6"
+                        Margin="0,12,0,0">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <ui:Button Command="{Binding ActivateSelectionToolCommand}"
+                                   ToolTip="Seleccionar y mover elementos"
+                                   Width="34"
+                                   Height="32"
+                                   Padding="0"
+                                   Margin="0,0,3,0">
+                            <ui:Button.Style>
+                                <Style TargetType="ui:Button" BasedOn="{StaticResource PillToolButtonStyle}">
+                                    <Setter Property="Background" Value="Transparent" />
+                                    <Setter Property="BorderBrush" Value="Transparent" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsSelectionToolActive}" Value="True">
+                                            <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+                                            <Setter Property="Foreground" Value="{DynamicResource TextOnAccentBrush}" />
+                                            <Setter Property="MouseOverBackground" Value="{DynamicResource AccentHoverBrush}" />
+                                            <Setter Property="PressedBackground" Value="{DynamicResource AccentPressedBrush}" />
+                                            <Setter Property="PressedForeground" Value="{DynamicResource TextOnAccentBrush}" />
+                                            <Setter Property="BorderBrush" Value="Transparent" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ui:Button.Style>
+                            <ui:SymbolIcon Symbol="Cursor20"
+                                           FontSize="15"
+                                           Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ui:Button}}" />
+                        </ui:Button>
 
-                        <TextBlock Grid.Row="0"
-                                   Text="Ajustes globales"
-                                   FontSize="13.5"
-                                   FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextPrimaryBrush}" />
+                        <ui:Button Style="{StaticResource PillToolButtonStyle}"
+                                   Background="Transparent"
+                                   BorderBrush="Transparent"
+                                   Command="{Binding AddTextCommand}"
+                                   ToolTip="Texto"
+                                   Width="34"
+                                   Height="32"
+                                   Padding="0"
+                                   Margin="0,0,3,0">
+                            <TextBlock Text="T"
+                                       FontSize="14.5"
+                                       FontWeight="Bold"
+                                       FontFamily="Georgia, Times New Roman"
+                                       Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ui:Button}}"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center" />
+                        </ui:Button>
 
-                        <Grid Grid.Row="2">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="155" />
-                                <ColumnDefinition Width="6" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="14" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="12" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
+                        <ui:Button Style="{StaticResource PillToolButtonStyle}"
+                                   Background="Transparent"
+                                   BorderBrush="Transparent"
+                                   Command="{Binding AddRectangleCommand}"
+                                   ToolTip="Cuadrado"
+                                   Width="34"
+                                   Height="32"
+                                   Padding="0"
+                                   Margin="0,0,3,0">
+                            <Border Width="13"
+                                    Height="13"
+                                    BorderBrush="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ui:Button}}"
+                                    BorderThickness="1.5"
+                                    CornerRadius="2.5"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center" />
+                        </ui:Button>
 
-                            <TextBlock Grid.Column="0"
-                                       Text="Color de fuente:"
-                                       Style="{StaticResource SecondaryTextStyle}"
-                                       VerticalAlignment="Center"
-                                       Margin="0,0,8,0" />
-                            <ui:TextBox Grid.Column="1"
-                                        Text="{Binding GlobalFontColorText, UpdateSourceTrigger=PropertyChanged}"
-                                        PlaceholderText="255 255 255 255" />
-                            <Button Grid.Column="3"
-                                    Style="{StaticResource ColorSwatchButtonStyle}"
-                                    Background="{Binding GlobalFontColorSwatchBrush}"
-                                    Command="{Binding PickGlobalFontColorCommand}"
-                                    ToolTip="Abrir selector visual de color" />
+                        <ui:Button Style="{StaticResource PillToolButtonStyle}"
+                                   Background="Transparent"
+                                   BorderBrush="Transparent"
+                                   Command="{Binding AddCircleCommand}"
+                                   ToolTip="Círculo"
+                                   Width="34"
+                                   Height="32"
+                                   Padding="0"
+                                   Margin="0,0,3,0">
+                            <Ellipse Width="13"
+                                     Height="13"
+                                     Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ui:Button}}"
+                                     StrokeThickness="1.5"
+                                     HorizontalAlignment="Center"
+                                     VerticalAlignment="Center" />
+                        </ui:Button>
 
-                            <TextBlock Grid.Column="5"
-                                       Text="Tipo de fuente:"
-                                       Style="{StaticResource SecondaryTextStyle}"
-                                       VerticalAlignment="Center"
-                                       Margin="0,0,8,0" />
-                            <ComboBox Grid.Column="6"
-                                      ItemsSource="{Binding AvailableGlobalFontFamilies}"
-                                      Text="{Binding GlobalFontFamily, UpdateSourceTrigger=PropertyChanged}"
-                                      IsEditable="True" />
+                        <ui:Button Style="{StaticResource PillToolButtonStyle}"
+                                   Background="Transparent"
+                                   BorderBrush="Transparent"
+                                   Command="{Binding AddPngCommand}"
+                                   ToolTip="PNG"
+                                   Width="34"
+                                   Height="32"
+                                   Padding="0"
+                                   Margin="0,0,3,0">
+                            <Grid Width="15" Height="13">
+                                <Border BorderBrush="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ui:Button}}"
+                                        BorderThickness="1.4"
+                                        CornerRadius="2.5" />
+                                <Ellipse Width="2.6"
+                                         Height="2.6"
+                                         Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ui:Button}}"
+                                         HorizontalAlignment="Right"
+                                         VerticalAlignment="Top"
+                                         Margin="0,2.5,3,0" />
+                                <Path Data="M 2,10.5 L 5.6,6 L 8.2,8.8 L 10.2,6.8 L 13,10.5 Z"
+                                      Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ui:Button}}" />
+                            </Grid>
+                        </ui:Button>
 
-                            <ui:Button Grid.Column="8"
-                                       Style="{StaticResource PrimaryActionButtonStyle}"
-                                       Content="Aplicar al HUD"
-                                       Command="{Binding ApplyGlobalSettingsCommand}"
-                                       Padding="14,7" />
-                        </Grid>
-                    </Grid>
+                        <ui:Button Style="{StaticResource PillToolButtonStyle}"
+                                   Background="Transparent"
+                                   BorderBrush="Transparent"
+                                   Command="{Binding AddGifCommand}"
+                                   ToolTip="GIF"
+                                   Width="34"
+                                   Height="32"
+                                   Padding="0"
+                                   Margin="0,0,3,0">
+                            <Grid Width="16" Height="12">
+                                <Border BorderBrush="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ui:Button}}"
+                                        BorderThickness="1.4"
+                                        CornerRadius="2.5" />
+                                <Path Data="M 6.2,3.4 L 11,6 L 6.2,8.6 Z"
+                                      Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ui:Button}}" />
+                            </Grid>
+                        </ui:Button>
+
+                        <ui:Button Style="{StaticResource PillToolButtonStyle}"
+                                   Background="Transparent"
+                                   BorderBrush="Transparent"
+                                   Command="{Binding AddActionButtonCommand}"
+                                   Visibility="{Binding IsMainMenuScreenActive, Converter={StaticResource BoolToVisibilityConverter}}"
+                                   ToolTip="Botón de acción TF2"
+                                   Width="34"
+                                   Height="32"
+                                   Padding="0">
+                            <Border Width="16"
+                                    Height="11"
+                                    BorderBrush="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ui:Button}}"
+                                    BorderThickness="1.4"
+                                    CornerRadius="3.5"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center">
+                                <Border Width="8"
+                                        Height="2"
+                                        CornerRadius="1"
+                                        Background="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ui:Button}}"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center" />
+                            </Border>
+                        </ui:Button>
+
+                        <Border Width="1"
+                                Height="20"
+                                Background="{DynamicResource BorderBrush}"
+                                Margin="8,0" />
+
+                        <ui:Button Style="{StaticResource PillToolButtonStyle}"
+                                   Background="Transparent"
+                                   BorderBrush="Transparent"
+                                   Content="-"
+                                   Command="{Binding ZoomOutCommand}"
+                                   ToolTip="Alejar lienzo"
+                                   Width="28"
+                                   Height="28"
+                                   Padding="0" />
+                        <ui:Button Style="{StaticResource PillToolButtonStyle}"
+                                   Background="Transparent"
+                                   BorderBrush="Transparent"
+                                   Content="{Binding CanvasZoomText}"
+                                   Command="{Binding ResetViewportCommand}"
+                                   ToolTip="Restablecer zoom (100%) y posición del lienzo"
+                                   MinWidth="48"
+                                   Height="28"
+                                   Padding="6,0"
+                                   Margin="2,0" />
+                        <ui:Button Style="{StaticResource PillToolButtonStyle}"
+                                   Background="Transparent"
+                                   BorderBrush="Transparent"
+                                   Content="+"
+                                   Command="{Binding ZoomInCommand}"
+                                   ToolTip="Acercar lienzo"
+                                   Width="28"
+                                   Height="28"
+                                   Padding="0" />
+
+                        <Border Width="1"
+                                Height="20"
+                                Background="{DynamicResource BorderBrush}"
+                                Margin="8,0" />
+
+                        <ComboBox Style="{StaticResource PaperComboBoxStyle}"
+                                  Width="136"
+                                  MinHeight="30"
+                                  Padding="8,4"
+                                  ItemsSource="{Binding AspectRatioOptions}"
+                                  SelectedValuePath="Ratio"
+                                  DisplayMemberPath="Label"
+                                  SelectedValue="{Binding SelectedAspectRatio, Mode=TwoWay}"
+                                  ToolTip="Previsualizar posición del HUD en monitores 16:9, 16:10 y 4:3" />
+                    </StackPanel>
                 </Border>
             </Grid>
 
-            <!-- PANEL DERECHO: Elemento seleccionado -->
+            <!-- PANEL DERECHO FLOTANTE: Inspector del elemento seleccionado -->
             <Border Grid.Column="4"
-                    Background="{DynamicResource SurfaceBrush}"
-                    BorderBrush="{DynamicResource BorderBrush}"
-                    BorderThickness="1"
-                    CornerRadius="10"
-                    Padding="14">
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
-                    <Grid>
+                    Style="{StaticResource FloatingCardBorderStyle}"
+                    Padding="0">
+                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled">
+                    <Grid Margin="16,14,16,16">
                         <StackPanel Visibility="{Binding HasSelectedItem, Converter={StaticResource BoolToVisibilityConverter}}">
-                            <TextBlock Text="Elemento seleccionado"
-                                       FontSize="14.5"
-                                       FontWeight="SemiBold"
-                                       Foreground="{DynamicResource TextPrimaryBrush}" />
+                            <TextBlock Text="ELEMENTO SELECCIONADO"
+                                       Style="{StaticResource PanelHeaderEyebrowStyle}" />
                             <TextBlock Text="{Binding SelectedItem.FriendlyName}"
-                                       FontSize="13.5"
-                                       FontWeight="SemiBold"
+                                       FontSize="16"
+                                       FontWeight="Bold"
                                        Foreground="{DynamicResource AccentBrush}"
                                        Margin="0,4,0,2"
                                        TextTrimming="CharacterEllipsis" />
-                            <TextBlock Margin="0,0,0,14"
+                            <TextBlock Margin="0,0,0,10"
                                        Style="{StaticResource MutedTextStyle}"
                                        TextTrimming="CharacterEllipsis">
                                 <Run Text="{Binding SelectedItem.TechnicalId, Mode=OneWay}" />
@@ -967,14 +1028,19 @@
                                 <Run Text="{Binding SelectedItem.Model.ControlName, Mode=OneWay}" />
                             </TextBlock>
 
-                            <TextBlock Text="Color de fondo" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
-                            <Grid Margin="0,0,0,10">
+                            <Border Height="1"
+                                    Background="{DynamicResource BorderBrush}"
+                                    Margin="0,0,0,12" />
+
+                            <TextBlock Text="Color de fondo" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,5" />
+                            <Grid Margin="0,0,0,11">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="6" />
+                                    <ColumnDefinition Width="8" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <ui:TextBox Grid.Column="0"
+                                            Style="{StaticResource PaperInputTextBoxStyle}"
                                             Text="{Binding InspectorBgColor, UpdateSourceTrigger=PropertyChanged}"
                                             PlaceholderText="Ej. 46 43 42 255 o Blank" />
                                 <Button Grid.Column="2"
@@ -984,14 +1050,15 @@
                                         ToolTip="Abrir selector visual de color" />
                             </Grid>
 
-                            <TextBlock Text="Color de fuente" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
-                            <Grid Margin="0,0,0,10">
+                            <TextBlock Text="Color de fuente" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,5" />
+                            <Grid Margin="0,0,0,11">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="6" />
+                                    <ColumnDefinition Width="8" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <ui:TextBox Grid.Column="0"
+                                            Style="{StaticResource PaperInputTextBoxStyle}"
                                             Text="{Binding InspectorFgColor, UpdateSourceTrigger=PropertyChanged}"
                                             PlaceholderText="Ej. 235 226 202 255 o TanLight" />
                                 <Button Grid.Column="2"
@@ -1001,21 +1068,31 @@
                                         ToolTip="Abrir selector visual de color" />
                             </Grid>
 
-                            <TextBlock Text="Tipo de fuente" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
-                            <ComboBox ItemsSource="{Binding AvailableFonts}"
+                            <TextBlock Text="Tipo de fuente" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,5" />
+                            <ComboBox Style="{StaticResource PaperComboBoxStyle}"
+                                      ItemsSource="{Binding AvailableFonts}"
                                       Text="{Binding InspectorFont, UpdateSourceTrigger=PropertyChanged}"
                                       IsEditable="True"
-                                      Margin="0,0,0,10" />
+                                      Margin="0,0,0,11" />
 
-                            <TextBlock Text="Tamaño (Ancho / Alto)" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
-                            <Grid Margin="0,0,0,10">
+                            <Grid Margin="0,0,0,11">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="8" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <ui:TextBox Grid.Column="0" Text="{Binding InspectorWidth, UpdateSourceTrigger=LostFocus}" IsEnabled="{Binding SelectedItem.CanMoveOrResize, FallbackValue=False}" />
-                                <ui:TextBox Grid.Column="2" Text="{Binding InspectorHeight, UpdateSourceTrigger=LostFocus}" IsEnabled="{Binding SelectedItem.CanMoveOrResize, FallbackValue=False}" />
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Ancho" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,5" />
+                                    <ui:TextBox Style="{StaticResource PaperInputTextBoxStyle}"
+                                                Text="{Binding InspectorWidth, UpdateSourceTrigger=LostFocus}"
+                                                IsEnabled="{Binding SelectedItem.CanMoveOrResize, FallbackValue=False}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Alto" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,5" />
+                                    <ui:TextBox Style="{StaticResource PaperInputTextBoxStyle}"
+                                                Text="{Binding InspectorHeight, UpdateSourceTrigger=LostFocus}"
+                                                IsEnabled="{Binding SelectedItem.CanMoveOrResize, FallbackValue=False}" />
+                                </StackPanel>
                             </Grid>
 
                             <DockPanel Margin="0,0,0,4">
@@ -1029,15 +1106,24 @@
                                     Value="{Binding InspectorOpacityPercent}"
                                     Margin="0,0,0,12" />
 
-                            <TextBlock Text="Posición (X / Y)" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
-                            <Grid Margin="0,0,0,10">
+                            <Grid Margin="0,0,0,11">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="8" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <ui:TextBox Grid.Column="0" Text="{Binding InspectorX, UpdateSourceTrigger=LostFocus}" IsEnabled="{Binding SelectedItem.CanMoveOrResize, FallbackValue=False}" />
-                                <ui:TextBox Grid.Column="2" Text="{Binding InspectorY, UpdateSourceTrigger=LostFocus}" IsEnabled="{Binding SelectedItem.CanMoveOrResize, FallbackValue=False}" />
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Posición X" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,5" />
+                                    <ui:TextBox Style="{StaticResource PaperInputTextBoxStyle}"
+                                                Text="{Binding InspectorX, UpdateSourceTrigger=LostFocus}"
+                                                IsEnabled="{Binding SelectedItem.CanMoveOrResize, FallbackValue=False}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Posición Y" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,5" />
+                                    <ui:TextBox Style="{StaticResource PaperInputTextBoxStyle}"
+                                                Text="{Binding InspectorY, UpdateSourceTrigger=LostFocus}"
+                                                IsEnabled="{Binding SelectedItem.CanMoveOrResize, FallbackValue=False}" />
+                                </StackPanel>
                             </Grid>
                             <TextBlock Text="{Binding SelectedItemPositionLockedNotice}"
                                        Style="{StaticResource MutedTextStyle}"
@@ -1050,31 +1136,43 @@
                                        Margin="0,-4,0,10"
                                        Visibility="{Binding HasSelectedItemPositionSyncNotice, Converter={StaticResource BoolToVisibilityConverter}}" />
 
-                            <TextBlock Text="Texto" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
-                            <ui:TextBox Text="{Binding InspectorLabelText, UpdateSourceTrigger=PropertyChanged}"
-                                        Margin="0,0,0,10" />
+                            <TextBlock Text="Texto" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,5" />
+                            <ui:TextBox Style="{StaticResource PaperInputTextBoxStyle}"
+                                        Text="{Binding InspectorLabelText, UpdateSourceTrigger=PropertyChanged}"
+                                        Margin="0,0,0,11" />
 
                             <StackPanel Visibility="{Binding IsActionButtonSelected, Converter={StaticResource BoolToVisibilityConverter}}"
-                                        Margin="0,0,0,10">
-                                <TextBlock Text="Acción del botón (TF2)" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
-                                <ComboBox ItemsSource="{Binding AvailableMenuActions}"
+                                        Margin="0,0,0,11">
+                                <TextBlock Text="Acción del botón (TF2)" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,5" />
+                                <ComboBox Style="{StaticResource PaperComboBoxStyle}"
+                                          ItemsSource="{Binding AvailableMenuActions}"
                                           DisplayMemberPath="DisplayName"
                                           SelectedValuePath="CommandValue"
                                           SelectedValue="{Binding InspectorActionCommand, Mode=TwoWay}" />
                             </StackPanel>
 
-                            <CheckBox Content="Visible en el HUD"
-                                      IsChecked="{Binding InspectorVisible}"
-                                      Foreground="{DynamicResource TextPrimaryBrush}"
-                                      Margin="0,0,0,12" />
+                            <Grid Margin="0,2,0,14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0"
+                                           Text="Visible en el HUD"
+                                           FontSize="12.5"
+                                           FontWeight="Medium"
+                                           Foreground="{DynamicResource TextPrimaryBrush}"
+                                           VerticalAlignment="Center" />
+                                <ui:ToggleSwitch Grid.Column="1"
+                                                 IsChecked="{Binding InspectorVisible, Mode=TwoWay}" />
+                            </Grid>
 
                             <!-- Sección contextual: Killfeed (HudDeathNotice) -->
                             <Border Visibility="{Binding IsKillfeedSelected, Converter={StaticResource BoolToVisibilityConverter}}"
-                                    Background="{DynamicResource SurfaceElevatedBrush}"
+                                    Background="{DynamicResource SurfaceSubCardBrush}"
                                     BorderBrush="{DynamicResource BorderBrush}"
                                     BorderThickness="1"
-                                    CornerRadius="8"
-                                    Padding="10"
+                                    CornerRadius="12"
+                                    Padding="11"
                                     Margin="0,0,0,12">
                                 <StackPanel>
                                     <TextBlock Text="Opciones de Killfeed"
@@ -1090,12 +1188,12 @@
                                             <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Grid.Column="0">
-                                            <TextBlock Text="Máx. avisos" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,2" />
-                                            <ui:TextBox Text="{Binding KillfeedMaxNotices, UpdateSourceTrigger=PropertyChanged}" />
+                                            <TextBlock Text="Máx. avisos" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,3" />
+                                            <ui:TextBox Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding KillfeedMaxNotices, UpdateSourceTrigger=PropertyChanged}" />
                                         </StackPanel>
                                         <StackPanel Grid.Column="2">
-                                            <TextBlock Text="Alto de línea" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,2" />
-                                            <ui:TextBox Text="{Binding KillfeedLineHeight, UpdateSourceTrigger=PropertyChanged}" />
+                                            <TextBlock Text="Alto de línea" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,3" />
+                                            <ui:TextBox Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding KillfeedLineHeight, UpdateSourceTrigger=PropertyChanged}" />
                                         </StackPanel>
                                     </Grid>
 
@@ -1106,12 +1204,12 @@
                                             <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Grid.Column="0">
-                                            <TextBlock Text="Espacio líneas" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,2" />
-                                            <ui:TextBox Text="{Binding KillfeedLineSpacing, UpdateSourceTrigger=PropertyChanged}" />
+                                            <TextBlock Text="Espacio líneas" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,3" />
+                                            <ui:TextBox Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding KillfeedLineSpacing, UpdateSourceTrigger=PropertyChanged}" />
                                         </StackPanel>
                                         <StackPanel Grid.Column="2">
-                                            <TextBlock Text="Radio esquinas" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,2" />
-                                            <ui:TextBox Text="{Binding KillfeedCornerGap, UpdateSourceTrigger=PropertyChanged}" />
+                                            <TextBlock Text="Radio esquinas" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,3" />
+                                            <ui:TextBox Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding KillfeedCornerGap, UpdateSourceTrigger=PropertyChanged}" />
                                         </StackPanel>
                                     </Grid>
 
@@ -1120,11 +1218,11 @@
                                               Foreground="{DynamicResource TextPrimaryBrush}"
                                               Margin="0,0,0,8" />
 
-                                    <TextBlock Text="Fondo normal" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,2" />
-                                    <ui:TextBox Text="{Binding KillfeedBaseBgColor, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,6" />
+                                    <TextBlock Text="Fondo normal" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,3" />
+                                    <ui:TextBox Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding KillfeedBaseBgColor, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,6" />
 
-                                    <TextBlock Text="Fondo propio (tú)" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,2" />
-                                    <ui:TextBox Text="{Binding KillfeedLocalBgColor, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,6" />
+                                    <TextBlock Text="Fondo propio (tú)" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,3" />
+                                    <ui:TextBox Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding KillfeedLocalBgColor, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,6" />
 
                                     <Grid>
                                         <Grid.ColumnDefinitions>
@@ -1133,12 +1231,12 @@
                                             <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Grid.Column="0">
-                                            <TextBlock Text="Color BLU" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,2" />
-                                            <ui:TextBox Text="{Binding KillfeedTeamBlueColor, UpdateSourceTrigger=PropertyChanged}" />
+                                            <TextBlock Text="Color BLU" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,3" />
+                                            <ui:TextBox Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding KillfeedTeamBlueColor, UpdateSourceTrigger=PropertyChanged}" />
                                         </StackPanel>
                                         <StackPanel Grid.Column="2">
-                                            <TextBlock Text="Color RED" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,2" />
-                                            <ui:TextBox Text="{Binding KillfeedTeamRedColor, UpdateSourceTrigger=PropertyChanged}" />
+                                            <TextBlock Text="Color RED" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,3" />
+                                            <ui:TextBox Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding KillfeedTeamRedColor, UpdateSourceTrigger=PropertyChanged}" />
                                         </StackPanel>
                                     </Grid>
                                 </StackPanel>
@@ -1146,11 +1244,11 @@
 
                             <!-- Sección contextual: Números de daño (CDamageAccountPanel) -->
                             <Border Visibility="{Binding IsDamageAccountSelected, Converter={StaticResource BoolToVisibilityConverter}}"
-                                    Background="{DynamicResource SurfaceElevatedBrush}"
+                                    Background="{DynamicResource SurfaceSubCardBrush}"
                                     BorderBrush="{DynamicResource BorderBrush}"
                                     BorderThickness="1"
-                                    CornerRadius="8"
-                                    Padding="10"
+                                    CornerRadius="12"
+                                    Padding="11"
                                     Margin="0,0,0,12">
                                 <StackPanel>
                                     <TextBlock Text="Opciones de Números de daño"
@@ -1159,20 +1257,22 @@
                                                Foreground="{DynamicResource TextPrimaryBrush}"
                                                Margin="0,0,0,8" />
 
-                                    <TextBlock Text="Color daño (NegativeColor)" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,2" />
-                                    <ui:TextBox Text="{Binding DamageNegativeColor, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,6" />
+                                    <TextBlock Text="Color daño (NegativeColor)" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,3" />
+                                    <ui:TextBox Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding DamageNegativeColor, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,6" />
 
-                                    <TextBlock Text="Color curación (PositiveColor)" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,2" />
-                                    <ui:TextBox Text="{Binding DamagePositiveColor, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,6" />
+                                    <TextBlock Text="Color curación (PositiveColor)" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,3" />
+                                    <ui:TextBox Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding DamagePositiveColor, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,6" />
 
-                                    <TextBlock Text="Fuente normal" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,2" />
-                                    <ComboBox ItemsSource="{Binding AvailableFonts}"
+                                    <TextBlock Text="Fuente normal" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,3" />
+                                    <ComboBox Style="{StaticResource PaperComboBoxStyle}"
+                                              ItemsSource="{Binding AvailableFonts}"
                                               Text="{Binding DamageFont, UpdateSourceTrigger=PropertyChanged}"
                                               IsEditable="True"
                                               Margin="0,0,0,6" />
 
-                                    <TextBlock Text="Fuente crítico / grande" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,2" />
-                                    <ComboBox ItemsSource="{Binding AvailableFonts}"
+                                    <TextBlock Text="Fuente crítico / grande" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,3" />
+                                    <ComboBox Style="{StaticResource PaperComboBoxStyle}"
+                                              ItemsSource="{Binding AvailableFonts}"
                                               Text="{Binding DamageFontBig, UpdateSourceTrigger=PropertyChanged}"
                                               IsEditable="True"
                                               Margin="0,0,0,6" />
@@ -1186,20 +1286,24 @@
                                             <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Grid.Column="0">
-                                            <TextBlock Text="Duración" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,2" />
-                                            <ui:TextBox Text="{Binding DamageLifetime, UpdateSourceTrigger=PropertyChanged}" />
+                                            <TextBlock Text="Duración" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,3" />
+                                            <ui:TextBox Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding DamageLifetime, UpdateSourceTrigger=PropertyChanged}" />
                                         </StackPanel>
                                         <StackPanel Grid.Column="2">
-                                            <TextBlock Text="Desf. X" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,2" />
-                                            <ui:TextBox Text="{Binding DamageTextX, UpdateSourceTrigger=PropertyChanged}" />
+                                            <TextBlock Text="Desf. X" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,3" />
+                                            <ui:TextBox Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding DamageTextX, UpdateSourceTrigger=PropertyChanged}" />
                                         </StackPanel>
                                         <StackPanel Grid.Column="4">
-                                            <TextBlock Text="Desf. Y" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,2" />
-                                            <ui:TextBox Text="{Binding DamageTextY, UpdateSourceTrigger=PropertyChanged}" />
+                                            <TextBlock Text="Desf. Y" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,3" />
+                                            <ui:TextBox Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding DamageTextY, UpdateSourceTrigger=PropertyChanged}" />
                                         </StackPanel>
                                     </Grid>
                                 </StackPanel>
                             </Border>
+
+                            <Border Height="1"
+                                    Background="{DynamicResource BorderBrush}"
+                                    Margin="0,0,0,12" />
 
                             <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
                                        Content="Editar en detalle..."
@@ -1209,12 +1313,11 @@
                                        Padding="10,8"
                                        Margin="0,0,0,8" />
 
-                            <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
+                            <ui:Button Style="{StaticResource DangerOutlineButtonStyle}"
                                        Content="Eliminar elemento"
                                        Command="{Binding DeleteSelectedElementCommand}"
                                        CommandParameter="{Binding SelectedItem}"
                                        ToolTip="Quitar elemento añadido o ocultar control nativo (Supr / Delete)"
-                                       Foreground="#F87171"
                                        HorizontalAlignment="Stretch"
                                        Padding="10,8" />
                         </StackPanel>
@@ -1223,16 +1326,14 @@
                                     HorizontalAlignment="Center"
                                     Margin="12,48"
                                     Visibility="{Binding HasSelectedItem, Converter={StaticResource InverseBoolToVisibilityConverter}}">
-                            <TextBlock Text="Elemento seleccionado"
-                                       FontSize="14.5"
-                                       FontWeight="SemiBold"
-                                       Foreground="{DynamicResource TextPrimaryBrush}"
-                                       HorizontalAlignment="Center" />
+                            <TextBlock Text="ELEMENTO SELECCIONADO"
+                                       Style="{StaticResource PanelHeaderEyebrowStyle}"
+                                       HorizontalAlignment="Center"
+                                       Margin="0,0,0,6" />
                             <TextBlock Text="Selecciona un elemento del lienzo para ver y editar sus propiedades."
                                        Style="{StaticResource SecondaryTextStyle}"
                                        TextAlignment="Center"
-                                       TextWrapping="Wrap"
-                                       Margin="0,8,0,0" />
+                                       TextWrapping="Wrap" />
                         </StackPanel>
                     </Grid>
                 </ScrollViewer>

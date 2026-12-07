@@ -7,21 +7,21 @@
              xmlns:hx="http://helix-toolkit.org/wpf/SharpDX"
              xmlns:behaviors="clr-namespace:TF2Studio.App.Behaviors"
              mc:Ignorable="d"
-             Background="{DynamicResource BackgroundBrush}">
-    <Grid Background="{DynamicResource BackgroundBrush}">
+             Background="{DynamicResource WorkspaceDottedBackgroundBrush}">
+    <Grid Background="Transparent">
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
+            <RowDefinition Height="52" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- Barra superior -->
+        <!-- Barra superior unificada (52 px) -->
         <Border Grid.Row="0"
                 Background="{DynamicResource SurfaceBrush}"
                 BorderBrush="{DynamicResource BorderBrush}"
                 BorderThickness="0,0,0,1"
-                Padding="18,10">
-            <DockPanel>
+                Padding="16,0">
+            <DockPanel VerticalAlignment="Center">
                 <ui:Button DockPanel.Dock="Right"
                            Style="{StaticResource SecondaryActionButtonStyle}"
                            Icon="{ui:SymbolIcon ArrowLeft24}"
@@ -30,40 +30,64 @@
                            VerticalAlignment="Center"
                            Padding="12,6" />
 
-                <StackPanel VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Width="28"
+                            Height="28"
+                            CornerRadius="8"
+                            Background="{DynamicResource AccentBrush}"
+                            Margin="0,0,10,0">
+                        <TextBlock Text="T2"
+                                   FontSize="12"
+                                   FontWeight="Bold"
+                                   Foreground="{DynamicResource TextOnAccentBrush}"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" />
+                    </Border>
                     <TextBlock Text="{Binding Project.Name}"
-                               FontSize="16"
+                               FontSize="15"
                                FontWeight="SemiBold"
-                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                               Foreground="{DynamicResource TextPrimaryBrush}"
+                               VerticalAlignment="Center"
+                               Margin="0,0,8,0" />
+                    <Border Background="{DynamicResource SurfaceInputBrush}"
+                            BorderBrush="{DynamicResource BorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="7,2"
+                            Margin="0,0,10,0"
+                            VerticalAlignment="Center">
+                        <TextBlock Text="MODELO 3D"
+                                   FontSize="10.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" />
+                    </Border>
                     <TextBlock Text="{Binding WorkspaceSubtitle}"
-                               Style="{StaticResource MutedTextStyle}" />
+                               Style="{StaticResource MutedTextStyle}"
+                               VerticalAlignment="Center" />
                 </StackPanel>
             </DockPanel>
         </Border>
 
-        <!-- Distribución en 3 columnas fiel al boceto -->
+        <!-- Distribución flotante en 3 columnas -->
         <Grid Grid.Row="1" Margin="14,12">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="265" MinWidth="220" />
+                <ColumnDefinition Width="268" MinWidth="220" />
                 <ColumnDefinition Width="12" />
                 <ColumnDefinition Width="*" MinWidth="420" />
                 <ColumnDefinition Width="12" />
-                <ColumnDefinition Width="305" MinWidth="260" />
+                <ColumnDefinition Width="308" MinWidth="260" />
             </Grid.ColumnDefinitions>
 
-            <!-- PANEL IZQUIERDO: Lista de armas o Lista de personajes -->
+            <!-- PANEL IZQUIERDO FLOTANTE: Lista de armas o Lista de personajes -->
             <Border Grid.Column="0"
-                    Background="{DynamicResource SurfaceBrush}"
-                    BorderBrush="{DynamicResource BorderBrush}"
-                    BorderThickness="1"
-                    CornerRadius="10"
-                    Padding="12">
+                    Style="{StaticResource FloatingCardBorderStyle}"
+                    Padding="14">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
-                        <RowDefinition Height="8" />
+                        <RowDefinition Height="10" />
                         <RowDefinition Height="Auto" />
-                        <RowDefinition Height="8" />
+                        <RowDefinition Height="10" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
 
@@ -74,6 +98,7 @@
                                Foreground="{DynamicResource TextPrimaryBrush}" />
 
                     <ui:TextBox Grid.Row="2"
+                                Style="{StaticResource PaperInputTextBoxStyle}"
                                 Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}"
                                 PlaceholderText="Buscar modelo..." />
 
@@ -102,10 +127,10 @@
                                             </Border>
                                             <ControlTemplate.Triggers>
                                                 <Trigger Property="IsMouseOver" Value="True">
-                                                    <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource SurfaceSecondaryBrush}" />
+                                                    <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource SurfaceSubCardBrush}" />
                                                 </Trigger>
                                                 <Trigger Property="IsSelected" Value="True">
-                                                    <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource SurfaceSecondaryBrush}" />
+                                                    <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource HudCardBackgroundBrush}" />
                                                     <Setter TargetName="ItemBorder" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                                                 </Trigger>
                                             </ControlTemplate.Triggers>
@@ -131,13 +156,10 @@
                 </Grid>
             </Border>
 
-            <!-- ZONA CENTRAL: Visor 3D interactivo (HelixToolkit.Wpf.SharpDX) -->
+            <!-- ZONA CENTRAL FLOTANTE: Visor 3D interactivo (HelixToolkit.Wpf.SharpDX) -->
             <Border Grid.Column="2"
-                    Background="{DynamicResource SurfaceBrush}"
-                    BorderBrush="{DynamicResource BorderBrush}"
-                    BorderThickness="1"
-                    CornerRadius="10"
-                    Padding="12">
+                    Style="{StaticResource FloatingCardBorderStyle}"
+                    Padding="14">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -166,14 +188,14 @@
                     </DockPanel>
 
                     <Border Grid.Row="2"
-                            Background="#151820"
+                            Background="#14171F"
                             BorderBrush="{DynamicResource BorderStrongBrush}"
                             BorderThickness="1"
-                            CornerRadius="8"
+                            CornerRadius="12"
                             ClipToBounds="True">
                         <hx:Viewport3DX EffectsManager="{Binding EffectsManager}"
                                         Camera="{Binding Camera}"
-                                        BackgroundColor="#151820"
+                                        BackgroundColor="#14171F"
                                         ZoomExtentsWhenLoaded="False"
                                         ShowCoordinateSystem="True"
                                         CoordinateSystemLabelForeground="#CBD5E1">
@@ -202,13 +224,10 @@
                 </Grid>
             </Border>
 
-            <!-- PANEL DERECHO: Importar modelo, Validación TF2, Descargar e Incrustar en TF2 -->
+            <!-- PANEL DERECHO FLOTANTE: Importar modelo, Validación TF2, Descargar e Incrustar en TF2 -->
             <Border Grid.Column="4"
-                    Background="{DynamicResource SurfaceBrush}"
-                    BorderBrush="{DynamicResource BorderBrush}"
-                    BorderThickness="1"
-                    CornerRadius="10"
-                    Padding="14">
+                    Style="{StaticResource FloatingCardBorderStyle}"
+                    Padding="16">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -218,10 +237,8 @@
 
                     <!-- Cabecera + Botón IMPORTAR -->
                     <StackPanel Grid.Row="0">
-                        <TextBlock Text="Importar modelo"
-                                   FontSize="15"
-                                   FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextPrimaryBrush}"
+                        <TextBlock Text="IMPORTAR MODELO"
+                                   Style="{StaticResource PanelHeaderEyebrowStyle}"
                                    Margin="0,0,0,10" />
 
                         <ui:Button Style="{StaticResource PrimaryActionButtonStyle}"
@@ -248,11 +265,11 @@
                     <!-- Validación automática de requisitos TF2 -->
                     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
                         <StackPanel>
-                            <Border Background="{DynamicResource SurfaceSecondaryBrush}"
+                            <Border Background="{DynamicResource SurfaceSubCardBrush}"
                                     BorderBrush="{DynamicResource BorderBrush}"
                                     BorderThickness="1"
-                                    CornerRadius="8"
-                                    Padding="10"
+                                    CornerRadius="12"
+                                    Padding="11"
                                     Margin="0,0,0,10">
                                 <StackPanel>
                                     <TextBlock Text="Validación para TF2"
@@ -266,13 +283,13 @@
                                                FontWeight="SemiBold">
                                         <TextBlock.Style>
                                             <Style TargetType="TextBlock">
-                                                <Setter Property="Foreground" Value="#FBBF24" />
+                                                <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
                                                 <Style.Triggers>
                                                     <DataTrigger Binding="{Binding IsValidationReady}" Value="True">
-                                                        <Setter Property="Foreground" Value="#4ADE80" />
+                                                        <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}" />
                                                     </DataTrigger>
                                                     <DataTrigger Binding="{Binding IsValidationIncomplete}" Value="True">
-                                                        <Setter Property="Foreground" Value="#F87171" />
+                                                        <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
                                                     </DataTrigger>
                                                 </Style.Triggers>
                                             </Style>
@@ -285,7 +302,7 @@
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
                                         <TextBlock Text="{Binding StringFormat='✓ {0}'}"
-                                                   Foreground="#4ADE80"
+                                                   Foreground="{DynamicResource SuccessBrush}"
                                                    FontSize="12"
                                                    TextWrapping="Wrap"
                                                    Margin="0,0,0,4" />
@@ -297,7 +314,7 @@
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
                                         <TextBlock Text="{Binding StringFormat='⚠ {0}'}"
-                                                   Foreground="#FBBF24"
+                                                   Foreground="{DynamicResource WarningBrush}"
                                                    FontSize="12"
                                                    TextWrapping="Wrap"
                                                    Margin="0,0,0,4" />
@@ -309,7 +326,7 @@
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
                                         <TextBlock Text="{Binding StringFormat='• {0}'}"
-                                                   Foreground="#FCA5A5"
+                                                   Foreground="{DynamicResource DangerBrush}"
                                                    FontSize="12"
                                                    TextWrapping="Wrap"
                                                    Margin="0,0,0,4" />

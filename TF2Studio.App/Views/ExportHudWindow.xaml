@@ -45,10 +45,8 @@
 
             <!-- Validación previa -->
             <Border Grid.Row="0"
-                    Background="{DynamicResource SurfaceBrush}"
-                    BorderBrush="{DynamicResource BorderBrush}"
-                    BorderThickness="1"
-                    CornerRadius="10"
+                    Style="{StaticResource FloatingCardBorderStyle}"
+                    CornerRadius="14"
                     Padding="14">
                 <StackPanel>
                     <TextBlock Text="{Binding ProjectName}"
@@ -68,10 +66,8 @@
 
             <!-- Carpeta de TF2 (tf / tf/custom) -->
             <Border Grid.Row="2"
-                    Background="{DynamicResource SurfaceBrush}"
-                    BorderBrush="{DynamicResource BorderBrush}"
-                    BorderThickness="1"
-                    CornerRadius="10"
+                    Style="{StaticResource FloatingCardBorderStyle}"
+                    CornerRadius="14"
                     Padding="14">
                 <StackPanel>
                     <DockPanel Margin="0,0,0,6">
@@ -94,6 +90,7 @@
                         </Grid.ColumnDefinitions>
 
                         <ui:TextBox Grid.Column="0"
+                                    Style="{StaticResource PaperInputTextBoxStyle}"
                                     Text="{Binding CustomDirectoryText, UpdateSourceTrigger=PropertyChanged}"
                                     PlaceholderText="Ej. C:\Program Files (x86)\Steam\steamapps\common\Team Fortress 2\tf\custom" />
                         <ui:Button Grid.Column="2"

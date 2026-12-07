@@ -36,10 +36,9 @@
         </Border>
 
         <TabControl Grid.Row="1"
+                    Style="{StaticResource PillTabControlStyle}"
                     SelectedIndex="{Binding SelectedTabIndex, Mode=TwoWay}"
-                    Margin="18,14,18,10"
-                    Background="Transparent"
-                    BorderThickness="0">
+                    Margin="18,14,18,10">
             <!-- PESTAÑA 1: SONIDOS -->
             <TabItem Header="Sonidos">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="4,12,8,4">

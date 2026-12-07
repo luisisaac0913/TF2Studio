@@ -58,7 +58,8 @@
                                Style="{StaticResource BodyTextStyle}"
                                FontWeight="SemiBold"
                                Margin="0,0,0,6" />
-                    <ui:TextBox PlaceholderText="Ej. MIHUDTF2"
+                    <ui:TextBox Style="{StaticResource PaperInputTextBoxStyle}"
+                                PlaceholderText="Ej. MIHUDTF2"
                                 Text="{Binding ProjectName, UpdateSourceTrigger=PropertyChanged}"
                                 Margin="0,0,0,16" />
 
@@ -74,6 +75,7 @@
                         </Grid.ColumnDefinitions>
 
                         <ui:TextBox Grid.Column="0"
+                                    Style="{StaticResource PaperInputTextBoxStyle}"
                                     Text="{Binding ProjectLocation, UpdateSourceTrigger=PropertyChanged}" />
                         <ui:Button Grid.Column="2"
                                    Style="{StaticResource SecondaryActionButtonStyle}"
