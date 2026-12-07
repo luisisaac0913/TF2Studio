@@ -48,7 +48,17 @@ public sealed partial class Tf2LocalizationService
         ["nemesisname"] = "Némesis",
         ["nemesisadvice"] = "Te ha dominado",
         ["movekey"] = "Mouse2",
-        ["text"] = "Pulsa F5 para capturar"
+        ["text"] = "Pulsa F5 para capturar",
+        ["maplabel"] = "2FORT",
+        ["maptype"] = "CAPTURA LA BANDERA",
+        ["gametype"] = "CAPTURA LA BANDERA",
+        ["tip"] = "Consejo de clase...",
+        ["tiptext"] = "Consejo de clase...",
+        ["chat"] = "[Equipo] Medic: ¡Listo!",
+        ["title"] = "2FORT",
+        ["bluecount"] = "6",
+        ["redcount"] = "6",
+        ["authors"] = "Equipo TF2"
     };
 
     [GeneratedRegex(@"%([A-Za-z0-9_]+)%")]

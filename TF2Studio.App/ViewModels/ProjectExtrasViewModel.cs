@@ -1,10 +1,12 @@
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using TF2Studio.Application.Interfaces;
 using TF2Studio.Core.Entities;
+using TF2Studio.HUD.Materials;
 using TF2Studio.HUD.Models;
 using TF2Studio.HUD.Services;
 using TF2Studio.HUD.Vdf;
@@ -37,14 +39,23 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
     private readonly Tf2AudioAssetService _audioAssetService;
     private readonly TransparentViewmodelService _transparentViewmodelService;
     private readonly HudCrosshairService _hudCrosshairService;
+    private readonly MenuBackgroundService _menuBackgroundService;
+    private readonly StartupAndMusicService _startupAndMusicService;
+    private readonly IImageDecodeService _imageDecodeService;
     private readonly Tf2CfgGeneratorService _cfgGeneratorService;
     private readonly IAudioPreviewService _audioPreviewService;
     private readonly IFilePickerService _filePickerService;
     private readonly IDialogService _dialogService;
     private readonly VdfDocument? _openHudLayoutDocument;
+    private readonly HudScreenDocument? _openMainMenuScreen;
 
     private readonly ProjectExtrasConfig _workingConfig;
     private IReadOnlyDictionary<string, string> _generatedPreviewFiles = new Dictionary<string, string>();
+    private DecodedRgbaImage? _pendingBackgroundImage;
+    private bool _clearBackgroundRequested;
+    private string? _pendingStartupVideoSourcePath;
+    private string? _pendingMenuMusicSourcePath;
+    private string? _pendingMenuMusicWarning;
     private bool _isBusy;
 
     [ObservableProperty]
@@ -182,7 +193,41 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
     [ObservableProperty]
     private Brush _gameCrosshairSwatchBrush = Brushes.Lime;
 
-    // --- Pestaña 5: Resumen CFG ---
+    // --- Pestaña 5: Fondos y Entrada ---
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(BackgroundDisplayName))]
+    [NotifyPropertyChangedFor(nameof(HasCustomBackground))]
+    private string _customBackgroundPath = string.Empty;
+
+    [ObservableProperty]
+    private bool _overrideSeasonalBackgrounds = true;
+
+    [ObservableProperty]
+    private string _backgroundStatusText = "Fondo clásico de TF2 (sin archivos personalizados)";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasBackgroundPreview))]
+    private ImageSource? _backgroundPreviewImageSource;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanSelectCustomStartupVideo))]
+    private bool _skipStartupVideo;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StartupVideoDisplayName))]
+    private string _customStartupVideoPath = string.Empty;
+
+    [ObservableProperty]
+    private string _startupVideoStatusText = "Intro original de Valve activada";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(MenuMusicDisplayName))]
+    private string _customMenuMusicPath = string.Empty;
+
+    [ObservableProperty]
+    private string _menuMusicStatusText = "Música original de TF2";
+
+    // --- Pestaña 6: Resumen CFG ---
     [ObservableProperty]
     private string _selectedCfgFileName = "cfg/tf2studio_base.cfg";
 
@@ -195,11 +240,15 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
         Tf2AudioAssetService audioAssetService,
         TransparentViewmodelService transparentViewmodelService,
         HudCrosshairService hudCrosshairService,
+        MenuBackgroundService menuBackgroundService,
+        StartupAndMusicService startupAndMusicService,
+        IImageDecodeService imageDecodeService,
         Tf2CfgGeneratorService cfgGeneratorService,
         IAudioPreviewService audioPreviewService,
         IFilePickerService filePickerService,
         IDialogService dialogService,
         VdfDocument? openHudLayoutDocument = null,
+        HudScreenDocument? openMainMenuScreen = null,
         int initialTabIndex = 0)
     {
         _project = project;
@@ -207,18 +256,23 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
         _audioAssetService = audioAssetService;
         _transparentViewmodelService = transparentViewmodelService;
         _hudCrosshairService = hudCrosshairService;
+        _menuBackgroundService = menuBackgroundService;
+        _startupAndMusicService = startupAndMusicService;
+        _imageDecodeService = imageDecodeService;
         _cfgGeneratorService = cfgGeneratorService;
         _audioPreviewService = audioPreviewService;
         _filePickerService = filePickerService;
         _dialogService = dialogService;
         _openHudLayoutDocument = openHudLayoutDocument;
+        _openMainMenuScreen = openMainMenuScreen;
 
         _workingConfig = (project.Extras ?? new ProjectExtrasConfig()).Clone();
         _workingConfig.Controls.EnsureAllClassesPresent();
-        _selectedTabIndex = Math.Clamp(initialTabIndex, 0, 4);
+        _selectedTabIndex = Math.Clamp(initialTabIndex, 0, 5);
 
         LoadFieldsFromWorkingConfig();
         RefreshAudioStatus();
+        RefreshMenuMediaStatus();
         RefreshCrosshairSwatches();
         RefreshCfgPreview();
     }
@@ -228,6 +282,18 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
     public string WindowTitle => $"Proyecto — {_project.Name}";
     public string HitsoundDisplayName => string.IsNullOrWhiteSpace(HitsoundWavPath) ? "Predeterminado" : Path.GetFileName(HitsoundWavPath);
     public string KillsoundDisplayName => string.IsNullOrWhiteSpace(KillsoundWavPath) ? "Predeterminado" : Path.GetFileName(KillsoundWavPath);
+    public string BackgroundDisplayName => string.IsNullOrWhiteSpace(CustomBackgroundPath) ? "Fondo clásico de TF2" : Path.GetFileName(CustomBackgroundPath);
+    public bool HasCustomBackground => !string.IsNullOrWhiteSpace(CustomBackgroundPath);
+    public bool HasBackgroundPreview => BackgroundPreviewImageSource is not null;
+    public bool CanSelectCustomStartupVideo => !SkipStartupVideo;
+    public string StartupVideoDisplayName => SkipStartupVideo
+        ? "Omitido (arranque rápido)"
+        : string.IsNullOrWhiteSpace(CustomStartupVideoPath)
+            ? "Intro original de Valve"
+            : Path.GetFileName(CustomStartupVideoPath);
+    public string MenuMusicDisplayName => string.IsNullOrWhiteSpace(CustomMenuMusicPath)
+        ? "Música original de TF2"
+        : Path.GetFileName(CustomMenuMusicPath);
     public ObservableCollection<ClassOverrideItemViewModel> ClassItems { get; } = [];
     public ObservableCollection<string> CfgFileNames { get; } = [];
 
@@ -401,6 +467,186 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
     [RelayCommand]
     private void StopPreview() => _audioPreviewService.Stop();
 
+    partial void OnSkipStartupVideoChanged(bool value)
+    {
+        if (value)
+        {
+            _pendingStartupVideoSourcePath = null;
+        }
+
+        OnPropertyChanged(nameof(StartupVideoDisplayName));
+        RefreshMenuMediaStatus();
+    }
+
+    [RelayCommand]
+    private async Task BrowseBackgroundImageAsync()
+    {
+        var picked = _filePickerService.PickBackgroundImageFile();
+        if (string.IsNullOrWhiteSpace(picked))
+        {
+            return;
+        }
+
+        try
+        {
+            var decoded = _imageDecodeService.DecodeToRgba(picked);
+            _pendingBackgroundImage = decoded;
+            _clearBackgroundRequested = false;
+            CustomBackgroundPath = Path.GetFileName(picked);
+            BackgroundPreviewImageSource = CreateFrozenPreviewBitmap(decoded.Width, decoded.Height, decoded.RgbaPixels);
+            BackgroundStatusText = $"Imagen lista ({decoded.Width}×{decoded.Height} px) — se exportará en 1024×1024 y 2048×1024 al guardar.";
+            StatusMessage = "Imagen de fondo cargada. Pulsa Aplicar y Guardar para generar las texturas del menú.";
+        }
+        catch (Exception ex)
+        {
+            await _dialogService.ShowMessageAsync("No se pudo cargar la imagen", ex.Message, isError: true);
+        }
+    }
+
+    [RelayCommand]
+    private void RestoreClassicBackground()
+    {
+        _pendingBackgroundImage = null;
+        _clearBackgroundRequested = true;
+        CustomBackgroundPath = string.Empty;
+        BackgroundPreviewImageSource = null;
+        BackgroundStatusText = "Se restaurará el fondo clásico de TF2 al guardar.";
+        StatusMessage = "Fondo clásico seleccionado.";
+    }
+
+    [RelayCommand]
+    private void BrowseStartupVideo()
+    {
+        var picked = _filePickerService.PickStartupVideoFile();
+        if (string.IsNullOrWhiteSpace(picked))
+        {
+            return;
+        }
+
+        SkipStartupVideo = false;
+        _pendingStartupVideoSourcePath = picked;
+        CustomStartupVideoPath = Path.GetFileName(picked);
+        RefreshMenuMediaStatus();
+        StatusMessage = $"Video de inicio '{Path.GetFileName(picked)}' listo para aplicarse al guardar.";
+    }
+
+    [RelayCommand]
+    private void ClearStartupVideo()
+    {
+        SkipStartupVideo = false;
+        _pendingStartupVideoSourcePath = null;
+        CustomStartupVideoPath = string.Empty;
+        RefreshMenuMediaStatus();
+        StatusMessage = "Se restaurará la intro original de Valve al guardar.";
+    }
+
+    [RelayCommand]
+    private async Task BrowseMenuMusicAsync()
+    {
+        var picked = _filePickerService.PickMenuMusicFile();
+        if (string.IsNullOrWhiteSpace(picked))
+        {
+            return;
+        }
+
+        var ext = Path.GetExtension(picked).ToLowerInvariant();
+        string? mp3ConversionNote = null;
+        if (ext == ".mp3")
+        {
+            var bytes = await File.ReadAllBytesAsync(picked);
+            var mp3Inspection = StartupAndMusicService.InspectMp3Bytes(bytes);
+            if (!mp3Inspection.IsValidMp3)
+            {
+                await _dialogService.ShowMessageAsync(
+                    "Archivo MP3 no válido",
+                    mp3Inspection.WarningMessage ?? "El archivo seleccionado no tiene una cabecera MP3/ID3 válida.",
+                    isError: true);
+                return;
+            }
+
+            if (mp3Inspection.SampleRate > 0 && !mp3Inspection.IsTf2Compatible)
+            {
+                mp3ConversionNote = $"Pista MP3 a {mp3Inspection.SampleRate} Hz — se convertirá automáticamente a MP3 44100 Hz compatible con TF2 al guardar.";
+            }
+        }
+        else if (ext == ".wav")
+        {
+            var inspection = _audioAssetService.InspectFile(picked);
+            if (!inspection.IsValidWave)
+            {
+                await _dialogService.ShowMessageAsync(
+                    "Archivo WAV no válido",
+                    inspection.IssueMessage ?? "El archivo WAV seleccionado no es compatible.",
+                    isError: true);
+                return;
+            }
+
+            mp3ConversionNote = "Pista WAV lista — se convertirá automáticamente a MP3 44100 Hz (33 slots de TF2) al guardar.";
+        }
+        else
+        {
+            await _dialogService.ShowMessageAsync(
+                "Formato no compatible",
+                "Selecciona una pista .mp3 o .wav para la música del menú.",
+                isError: true);
+            return;
+        }
+
+        _pendingMenuMusicSourcePath = picked;
+        _pendingMenuMusicWarning = mp3ConversionNote;
+        CustomMenuMusicPath = Path.GetFileName(picked);
+        RefreshMenuMediaStatus();
+        StatusMessage = mp3ConversionNote ??
+            $"Pista '{Path.GetFileName(picked)}' lista para copiar en los {StartupAndMusicService.AllMenuMusicBasePaths.Count} slots de TF2 al guardar.";
+    }
+
+    [RelayCommand]
+    private async Task PlayMenuMusicPreviewAsync()
+    {
+        try
+        {
+            string? pathToPlay = null;
+            if (!string.IsNullOrWhiteSpace(_pendingMenuMusicSourcePath) && File.Exists(_pendingMenuMusicSourcePath))
+            {
+                pathToPlay = _pendingMenuMusicSourcePath;
+            }
+            else if (!string.IsNullOrWhiteSpace(CustomMenuMusicPath) && !string.IsNullOrWhiteSpace(_project.RootDirectory))
+            {
+                var relPath = CustomMenuMusicPath.Replace('/', Path.DirectorySeparatorChar);
+                var candidate = Path.Combine(_project.RootDirectory, relPath);
+                if (File.Exists(candidate))
+                {
+                    pathToPlay = candidate;
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(pathToPlay))
+            {
+                await _dialogService.ShowMessageAsync(
+                    "Sin pista personalizada",
+                    "Primero elige un archivo .mp3 o .wav para escuchar la vista previa.");
+                return;
+            }
+
+            _audioPreviewService.PlayMediaFilePreview(pathToPlay, 0.85);
+        }
+        catch (Exception ex)
+        {
+            await _dialogService.ShowMessageAsync("Error al reproducir música", ex.Message, isError: true);
+        }
+    }
+
+    [RelayCommand]
+    private void ClearMenuMusic()
+    {
+        _audioPreviewService.Stop();
+        _pendingMenuMusicSourcePath = null;
+        _pendingMenuMusicWarning = null;
+        CustomMenuMusicPath = string.Empty;
+        RefreshMenuMediaStatus();
+        StatusMessage = "Se restaurará la música original de TF2 al guardar.";
+    }
+
     [RelayCommand]
     private async Task ApplyAndSaveAsync()
     {
@@ -454,6 +700,62 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
                 await _dialogService.ShowMessageAsync("Error en Mira del HUD", crosshairResult.ErrorMessage!, isError: true);
                 return;
             }
+
+            RgbaImage? bgRgba = _pendingBackgroundImage is not null
+                ? new RgbaImage(_pendingBackgroundImage.Width, _pendingBackgroundImage.Height, _pendingBackgroundImage.RgbaPixels)
+                : null;
+            if (_clearBackgroundRequested)
+            {
+                _project.Extras.MenuMedia.CustomBackgroundImagePath = null;
+                bgRgba = null;
+            }
+
+            var bgResult = await _menuBackgroundService.ApplyAsync(
+                _project,
+                _project.Extras.MenuMedia,
+                bgRgba,
+                _openMainMenuScreen);
+            if (bgResult.IsFailure)
+            {
+                await _dialogService.ShowMessageAsync("Error en fondo del menú", bgResult.ErrorMessage!, isError: true);
+                return;
+            }
+
+            var videoResult = await _startupAndMusicService.ApplyStartupVideoAsync(
+                _project,
+                _project.Extras.MenuMedia,
+                _pendingStartupVideoSourcePath);
+            if (videoResult.IsFailure)
+            {
+                await _dialogService.ShowMessageAsync("Error en video de inicio", videoResult.ErrorMessage!, isError: true);
+                return;
+            }
+
+            if (!string.IsNullOrWhiteSpace(_pendingMenuMusicSourcePath))
+            {
+                var musicImport = await _startupAndMusicService.ImportMenuMusicAsync(_project, _pendingMenuMusicSourcePath);
+                if (musicImport.IsFailure)
+                {
+                    await _dialogService.ShowMessageAsync("Error en música del menú", musicImport.ErrorMessage!, isError: true);
+                    return;
+                }
+
+                _project.Extras.MenuMedia.CustomMenuMusicPath = musicImport.Value!.PrimaryRelativePath;
+                if (!string.IsNullOrWhiteSpace(musicImport.Value.WarningMessage))
+                {
+                    await _dialogService.ShowMessageAsync(
+                        "Aviso de compatibilidad de música",
+                        musicImport.Value.WarningMessage);
+                }
+            }
+            else if (string.IsNullOrWhiteSpace(_project.Extras.MenuMedia.CustomMenuMusicPath))
+            {
+                _startupAndMusicService.DeleteMenuMusicFiles(_project);
+            }
+
+            // Persistir posibles rutas normalizadas generadas en MenuMedia (materials/console/, media/, sound/ui/)
+            _project.UpdatedAtUtc = DateTimeOffset.UtcNow;
+            await _projectRepository.SaveAsync(_project);
 
             var cfgResult = await _cfgGeneratorService.GenerateAllAsync(_project, _project.Extras);
             if (cfgResult.IsFailure)
@@ -632,6 +934,14 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
         GameCrosshairFile = crosshair.GameCrosshairFile;
         GameCrosshairColor = crosshair.GameCrosshairColor;
 
+        var menuMedia = _workingConfig.MenuMedia ?? new MenuMediaSettings();
+        CustomBackgroundPath = menuMedia.CustomBackgroundImagePath ?? string.Empty;
+        OverrideSeasonalBackgrounds = menuMedia.OverrideSeasonalBackgrounds;
+        SkipStartupVideo = menuMedia.SkipStartupVideo;
+        CustomStartupVideoPath = menuMedia.CustomStartupVideoPath ?? string.Empty;
+        CustomMenuMusicPath = menuMedia.CustomMenuMusicPath ?? string.Empty;
+        LoadExistingBackgroundPreview();
+
         ClassItems.Clear();
         foreach (var classKey in ClassConfigSettings.AllTf2Classes)
         {
@@ -700,6 +1010,121 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
             GameCrosshairFile = GameCrosshairFile?.Trim() ?? string.Empty,
             GameCrosshairColor = string.IsNullOrWhiteSpace(GameCrosshairColor) ? "0 255 0 255" : GameCrosshairColor.Trim()
         };
+
+        _workingConfig.MenuMedia = new MenuMediaSettings
+        {
+            CustomBackgroundImagePath = _clearBackgroundRequested || string.IsNullOrWhiteSpace(CustomBackgroundPath)
+                ? null
+                : CustomBackgroundPath.Trim(),
+            OverrideSeasonalBackgrounds = OverrideSeasonalBackgrounds,
+            SkipStartupVideo = SkipStartupVideo,
+            CustomStartupVideoPath = SkipStartupVideo || string.IsNullOrWhiteSpace(CustomStartupVideoPath)
+                ? null
+                : CustomStartupVideoPath.Trim(),
+            CustomMenuMusicPath = string.IsNullOrWhiteSpace(CustomMenuMusicPath)
+                ? null
+                : CustomMenuMusicPath.Trim()
+        };
+    }
+
+    private void LoadExistingBackgroundPreview()
+    {
+        var existingRgba = _menuBackgroundService.TryLoadCurrentBackgroundPreview(_project);
+        if (existingRgba is not null)
+        {
+            BackgroundPreviewImageSource = CreateFrozenPreviewBitmap(existingRgba.Width, existingRgba.Height, existingRgba.Pixels);
+            if (string.IsNullOrWhiteSpace(CustomBackgroundPath))
+            {
+                CustomBackgroundPath = MenuBackgroundService.DefaultSavedBackgroundRelativePath;
+            }
+        }
+    }
+
+    private void RefreshMenuMediaStatus()
+    {
+        if (_pendingBackgroundImage is not null)
+        {
+            BackgroundStatusText = $"Imagen lista ({_pendingBackgroundImage.Width}×{_pendingBackgroundImage.Height} px) — pendiente de guardar.";
+        }
+        else if (!string.IsNullOrWhiteSpace(CustomBackgroundPath) && _menuBackgroundService.HasCustomBackgroundFiles(_project))
+        {
+            BackgroundStatusText = "Activo en materials/console/ (6 pares estándar + widescreen).";
+        }
+        else
+        {
+            BackgroundStatusText = "Fondo clásico de TF2 (sin archivos personalizados).";
+        }
+
+        if (SkipStartupVideo)
+        {
+            StartupVideoStatusText = "Se escribirá media/startupvids.txt vacío para abrir el juego sin intro.";
+        }
+        else if (!string.IsNullOrWhiteSpace(_pendingStartupVideoSourcePath))
+        {
+            StartupVideoStatusText = $"Video propio listo para copiar: {Path.GetFileName(_pendingStartupVideoSourcePath)}";
+        }
+        else if (!string.IsNullOrWhiteSpace(CustomStartupVideoPath))
+        {
+            StartupVideoStatusText = $"Video personalizado activo: {CustomStartupVideoPath}";
+        }
+        else
+        {
+            StartupVideoStatusText = "Intro original de Valve activada.";
+        }
+
+        if (!string.IsNullOrWhiteSpace(_pendingMenuMusicSourcePath))
+        {
+            MenuMusicStatusText = _pendingMenuMusicWarning is not null
+                ? _pendingMenuMusicWarning
+                : $"Pista lista para replicar en {StartupAndMusicService.AllMenuMusicBasePaths.Count} slots: {Path.GetFileName(_pendingMenuMusicSourcePath)}";
+        }
+        else if (!string.IsNullOrWhiteSpace(CustomMenuMusicPath))
+        {
+            var warning = GetSavedMenuMp3Warning();
+            MenuMusicStatusText = warning is not null
+                ? $"⚠ {warning}"
+                : $"Pista activa replicada en {StartupAndMusicService.AllMenuMusicBasePaths.Count} slots ({CustomMenuMusicPath})";
+        }
+        else
+        {
+            MenuMusicStatusText = "Música original de TF2.";
+        }
+    }
+
+    private string? GetSavedMenuMp3Warning()
+    {
+        if (string.IsNullOrWhiteSpace(_project.RootDirectory) ||
+            !CustomMenuMusicPath.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var full = Path.Combine(_project.RootDirectory, CustomMenuMusicPath.Replace('/', Path.DirectorySeparatorChar));
+        if (!File.Exists(full))
+        {
+            return null;
+        }
+
+        var inspection = StartupAndMusicService.InspectMp3File(full);
+        return inspection.IsValidMp3 && inspection.SampleRate > 0 && !inspection.IsTf2Compatible
+            ? inspection.WarningMessage
+            : null;
+    }
+
+    private static BitmapSource CreateFrozenPreviewBitmap(int width, int height, byte[] rgbaPixels)
+    {
+        var bgra = new byte[rgbaPixels.Length];
+        for (var i = 0; i < rgbaPixels.Length; i += 4)
+        {
+            bgra[i] = rgbaPixels[i + 2];
+            bgra[i + 1] = rgbaPixels[i + 1];
+            bgra[i + 2] = rgbaPixels[i];
+            bgra[i + 3] = rgbaPixels[i + 3];
+        }
+
+        var bitmap = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, bgra, width * 4);
+        bitmap.Freeze();
+        return bitmap;
     }
 
     private void RefreshCrosshairSwatches()

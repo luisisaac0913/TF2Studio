@@ -34,6 +34,45 @@ public sealed class WpfFilePickerService : IFilePickerService
         return ShowOpenDialog(dialog, initialDirectory);
     }
 
+    public string? PickBackgroundImageFile(string? initialDirectory = null)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Seleccionar imagen para el menú principal",
+            Filter = "Imágenes compatibles (*.png;*.jpg;*.jpeg;*.bmp)|*.png;*.jpg;*.jpeg;*.bmp|Imágenes PNG (*.png)|*.png|Imágenes JPG (*.jpg;*.jpeg)|*.jpg;*.jpeg|Mapas de bits (*.bmp)|*.bmp",
+            CheckFileExists = true,
+            Multiselect = false
+        };
+
+        return ShowOpenDialog(dialog, initialDirectory);
+    }
+
+    public string? PickStartupVideoFile(string? initialDirectory = null)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Seleccionar video de inicio Bink (.bik)",
+            Filter = "Videos Bink TF2 (*.bik)|*.bik",
+            CheckFileExists = true,
+            Multiselect = false
+        };
+
+        return ShowOpenDialog(dialog, initialDirectory);
+    }
+
+    public string? PickMenuMusicFile(string? initialDirectory = null)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Seleccionar música del menú principal (.mp3 o .wav)",
+            Filter = "Música TF2 (*.mp3;*.wav)|*.mp3;*.wav|Archivos MP3 (*.mp3)|*.mp3|Archivos WAV (*.wav)|*.wav",
+            CheckFileExists = true,
+            Multiselect = false
+        };
+
+        return ShowOpenDialog(dialog, initialDirectory);
+    }
+
     public string? PickAudioFile(string? initialDirectory = null)
     {
         var dialog = new OpenFileDialog

@@ -10,7 +10,8 @@ public enum HudElementKind
     Rectangle = 2,
     Circle = 3,
     Image = 4,
-    Gif = 5
+    Gif = 5,
+    ActionButton = 6
 }
 
 public readonly record struct HudColor(byte R, byte G, byte B, byte A = 255)
@@ -160,6 +161,7 @@ public sealed class HudSubElementPreview
     public bool Visible { get; set; } = true;
     public string? Font { get; set; }
     public string? LabelText { get; set; }
+    public string? CommandRaw { get; set; }
     public string? TextAlignmentRaw { get; set; }
     public string? Image { get; set; }
     public bool ScaleImage { get; set; }
@@ -206,6 +208,7 @@ public sealed class HudVisualElement
     public string? FillColorRaw { get; set; }
     public string? Font { get; set; }
     public string? LabelText { get; set; }
+    public string? CommandRaw { get; set; }
     public string? TextAlignmentRaw { get; set; }
     public string? Image { get; set; }
     public string? ImageDrawColorRaw { get; set; }
@@ -229,6 +232,7 @@ public sealed class HudVisualElement
     public bool IsParentContainer { get; set; }
     public bool IsHudLayoutContainer { get; set; }
     public bool IsRootScreenLocked { get; set; }
+    public bool IsPositionLocked { get; set; }
     public string? ParentContainerId { get; set; }
     public double ParentOffsetX { get; set; }
     public double ParentOffsetY { get; set; }

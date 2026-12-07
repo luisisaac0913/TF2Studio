@@ -512,3 +512,94 @@ Implementación completa de la Rama 2 de `docs/PLAN_SIGUIENTE_NIVEL.md`:
 - `TF2Studio.App/Views/HudWorkspaceView.xaml` y `ProjectExtrasWindow.xaml`: UTF-8 con BOM verificado (`BOM=True`) y recursos `{StaticResource ...}` validados contra `App.xaml` y `Controls.xaml`.
 - `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **Correcta** — **0 advertencias, 0 errores**.
 - `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **180/180 pruebas superadas** (`0` fallidas, `0` omitidas), incluyendo los 4 tests nuevos de `TF2Studio.Tests/Phase21MultiSelectAspectAndCrosshairTests.cs`.
+
+---
+
+## Fase 22 — Fondos de Menú, Video de Inicio y Música (`feat/fondos-intro-y-musica`, Rama 4)
+
+### Cambios realizados
+
+- [x] **Modelos y decodificación de imágenes (`ProjectExtrasConfig`, `IImageDecodeService`, `WpfImageDecodeService`, `VtfGenerator`):**
+  - Añadida `MenuMediaSettings` (`CustomBackgroundImagePath`, `OverrideSeasonalBackgrounds`, `SkipStartupVideo`, `CustomStartupVideoPath`, `CustomMenuMusicPath`) en `ProjectExtrasConfig.cs`.
+  - Creado `IImageDecodeService` con `DecodedRgbaImage` en `TF2Studio.Application/Interfaces/` (sin dependencias circulares) y su implementación `WpfImageDecodeService` con `BitmapDecoder` + `FormatConvertedBitmap` para `.png`, `.jpg`, `.jpeg` y `.bmp`.
+  - Ampliado `VtfGenerator.cs` para generar texturas de `1024×1024` y `2048×1024` (`ToPowerOfTwo` hasta `2048`).
+- [x] **Fondos del menú principal y eventos de temporada (`MenuBackgroundService`, `Tf2TextureCacheService`, `HudWorkspaceViewModel`):**
+  - Creado `MenuBackgroundService.cs` que genera los 6 pares estándar (`background01`, `background_2fort`, `background_upward`, `background_gravelpit`, `background_mvm`, `background_xmas2011`) en versiones normal y `*_widescreen.vtf` + `.vmt` dentro de `materials/console/`.
+  - Actualiza de forma sin pérdida el bloque `"Background"` y las secciones `if_halloween_*` / `if_fullmoon` / `if_christmas_*` en `resource/ui/mainmenuoverride.res`, sincroniza el `HudScreenDocument` activo en memoria si **Menú principal** está abierto en el lienzo (evitando que un `Guardar` posterior pise los cambios) e invalida la caché de materiales (`Tf2TextureCacheService.InvalidateMaterialCache`). Incluye restauración completa al puente clásico de TF2.
+- [x] **Video de inicio y música del menú (`StartupAndMusicService`, `WaveAudioPreviewService`, `HudScreenService`):**
+  - Creado `StartupAndMusicService.cs` para escribir `media/startupvids.txt` vacío al saltar intro, copiar un `.bik` propio referenciado en `media/startupvids.txt`, o importar música `.mp3` / `.wav` (con autoconversión PCM 16-bit vía `Tf2AudioAssetService`) hacia `sound/ui/gamestartup1.*`.
+  - Ampliado `IAudioPreviewService` y `WaveAudioPreviewService` con `PlayMediaFilePreview` basado en WPF `MediaPlayer` (`Stop()` + `Close()` al detener o cerrar `ProjectExtrasWindow`).
+  - Ampliada la validación y limpieza de huérfanos (`media/`, `materials/console/`, `sound/ui/gamestartup1.*`) en `HudScreenService.cs` para `ExportHudAsync` e `InstallToCustomAsync`.
+- [x] **UI en español natural (`ProjectExtrasWindow.xaml`, `ProjectExtrasViewModel.cs`, `WpfFilePickerService.cs`):**
+  - Nueva pestaña **Fondos y Entrada** (índice `4`, desplazando **Resumen CFG** al `5`) con vista previa inmediata, check de eventos de temporada, restauración del fondo clásico, salto o selección de `.bik` y reproducción **▶ Escuchar** / restauración de música.
+
+### Verificación
+
+- `TF2Studio.App/Views/ProjectExtrasWindow.xaml`, `HudWorkspaceView.xaml` y `ElementDetailWindow.xaml`: UTF-8 con BOM verificado (`BOM=True`).
+- `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1` y `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **0 advertencias, 0 errores**; **187/187 pruebas superadas** (`0` fallidas, `0` omitidas), incluyendo `Phase22BackgroundIntroAndMusicTests.cs`, `Phase17LockHideAndTopBarTests.cs` y `Phase19UxLayersAndGuidesTests.cs`.
+- [x] **Ajustes post-prueba en TF2 (Música del menú, anclaje `TopBar`/`FindAGameButton` y menú `Ver`):**
+  - Verificados `tf2_misc_dir.vpk` y `tf2_sound_misc_dir.vpk`: `scripts/game_sounds_ui.txt` no existe en el VPK (únicamente la entrada de mezcla `"MainMenuMusic" "ui/gamestartup"` en `scripts/soundmixers.txt`), y todas las pistas de inicio del juego son **`.mp3`** (`sound/ui/gamestartup1.mp3`..`gamestartup29.mp3` + `sound/ui/holiday/gamestartup_soldier.mp3`, `gamestartup_saxxy.mp3`, `gamestartup_halloween.mp3`, `gamestartup_halloween1.mp3`).
+  - Creado `WindowsMediaFoundationMp3Converter` (Media Foundation nativo de Windows sin paquetes NuGet) e integrado en `StartupAndMusicService.ImportMenuMusicAsync` + `ProjectExtrasViewModel`: transcodifica automáticamente `.wav` o `.mp3` con frecuencia distinta de `44100 Hz` a **MP3 MPEG-1 Layer III a `44100 Hz`** y replica la pista en los **33 slots `.mp3`** exactos del VPK, limpiando huérfanos en `sound/ui/` y `sound/ui/holiday/`.
+  - En `HudScreenParser.cs`:
+    - `ClearAnchoringOnManualMove` limpia `pin_to_sibling`, `pin_to_sibling_corner` y `pin_corner_to_sibling`, y restablece únicamente `"pinCorner" "0"` y `"autoResize" "0"` al mover controles manualmente (incluidos los botones de `TopBar` como `FindAGameButton`, sin agregar `pin_to_sibling "Gradient"`, evitando coordenadas negativas en Source VGUI).
+    - Añadido `"TopBar"` a `AutoExpandableParentContainerNames` (`ComputeTopBarEnclosingRect`, `FreezeTopBarProportionalChildrenHeights`, `SyncMatchmakingDashboardBounds`): al mover un hijo debajo de `y = 35`, `TopBar` y `MMDashboard` (`tall` y `expanded_height`) crecen para no recortarlo, fijan en píxeles las alturas relativas (`f5`, `f6`, `f0`, `p1`) de `BGPanel`, `Gradient`, `OuterShadow` y botones, fijan `"pinCorner" "0"` y `"autoResize" "0"` en `TopBar` y desactivan `"mouseinputenabled" "0"` en `TopBar` y `MMDashboard` para no bloquear clics debajo.
+  - En `HudPreviewVisibilityPolicy`, `HudCanvasItemViewModel`, `HudWorkspaceViewModel` y `HudWorkspaceView.xaml`: separado el menú `Ver` en **Elementos ocultos de TF2** (`ShowHiddenElements`, borde ámbar) y **Ocultados por mí** (`ShowUserHiddenElements`, apagado por defecto, borde coral, siempre accesible desde **Capas**).
+  - En `HudVisualElement.IsPositionLocked`, `HudScreenParser`, `HudCanvasItemViewModel`, `ElementDetailViewModel`, `HudWorkspaceViewModel`, `HudWorkspaceView.xaml` y `ElementDetailWindow.xaml`: marcados los controles dinámicos de `TopBar` (`FindAGameButton`, `ResumeButton`, `DisconnectButton`, `QueueContainer` y `PartySlot0`..`PartySlot5`) como no arrastrables/no redimensionables en el lienzo (`CanMoveOrResize == false`), manteniendo 100 % editables su color, fuente, texto, imagen y visibilidad tanto en el inspector como en **Editar en detalle...**, mientras `QuitButton`, `BGPanel` y `Gradient` permanecen libres.
+
+---
+
+## Fase 23 — Pantallas de Carga, Selector de Equipo, Chat y Botón de Acción TF2 (`feat/pantallas-carga-equipo-y-chat`, Rama 5)
+
+### Cambios realizados
+
+- [x] **Plantillas oficiales y ruta real en `Templates/DefaultTF2/` (`TF2Studio.App.csproj`):**
+  - Verificados `resource/ui/statsummary.res` y `resource/ui/teammenu.res`, y extraídos desde VPK hacia `Templates/DefaultTF2/`:
+    - `resource/loadingdialog.res` y `resource/loadingdialognobanner.res` desde `tf2_misc_dir.vpk` (rutas reales de Source/TF2, no `resource/ui/`).
+    - `resource/ui/basechat.res` desde `hl2_misc_dir.vpk`.
+  - Elevado el conjunto de plantilla base a `308` archivos y verificada la copia automática al directorio de salida de `TF2Studio.App` (`Templates/DefaultTF2/resource/loadingdialog.res`, `resource/loadingdialognobanner.res` y `resource/ui/basechat.res`).
+- [x] **Catálogo, parser y localización (`HudScreenCatalog`, `HudScreenParser`, `HudScreenService`, `HudControlDisplayNames`, `Tf2LocalizationService`):**
+  - Registradas en `HudScreenCatalog`: `loading_stats` (*Pantalla de carga y estadísticas*, `resource/ui/statsummary.res`), `loading_dialog` (*Barra de carga*, `resource/loadingdialog.res`) y `team_menu` (*Selector de equipo*, `resource/ui/teammenu.res`) bajo **Menú**, e `in_game_chat` (*Chat en partida*, `resource/ui/basechat.res`) bajo **En partida**.
+  - Bloqueados como contenedores raíz de pantalla completa `TFStatsSummary` y `team` en `RootLockedContainerNames`.
+  - Añadidos `LoadingDialog` (`380×220`) y `HudChat` (`280×120`) a `SiblingParentContainerNames` (preservando `ChatInputLine` en coordenadas globales `ypos 395`), junto con sincronización automática de `resource/loadingdialognobanner.res` en `HudScreenService.SaveScreenAsync` al guardar `loading_dialog` (para compatibilidad con servidores Casual/Valve sin banner).
+  - Añadidos nombres amigables en español en `HudControlDisplayNames` y tokens de vista previa en `Tf2LocalizationService` (`%maplabel%` → `"2FORT"`, `%gametype%` → `"CAPTURA LA BANDERA"`, `%tip%`/`%tiptext%` → `"Consejo de clase..."`, `%chat%` → `"[Equipo] Medic: ¡Listo!"`).
+- [x] **Botón de acción TF2 para Menú principal (`HudVisualElement`, `Tf2MenuActionCatalog`, `HudScreenParser`, `HudCanvasItemViewModel`, `HudWorkspaceViewModel`, `ElementDetailViewModel`, `HudWorkspaceView.xaml`, `ElementDetailWindow.xaml`):**
+  - Añadido `HudElementKind.ActionButton` y `CommandRaw` en `HudVisualElement` / `HudElementSnapshot` para insertar un `CExButton` real movible y estilizable en `resource/ui/mainmenuoverride.res` (`Agregar elementos → Botón de acción TF2`, visible en **Menú principal**).
+  - Creado `Tf2MenuActionCatalog` con las 7 acciones reales en español expuestas en un `ComboBox` del Inspector y **Editar en detalle...**: `Buscar partida / Jugar` (`OpenMatchmakingLobby`), `Inventario` (`OpenCharacterLoadoutDialog`), `Tienda` (`OpenGeneralStoreDialog`), `Servidores comunitarios` (`OpenServerBrowser`), `Opciones` (`OpenOptionsDialog`), `Desconectar` (`disconnect`) y `Salir del juego` (`quit`).
+
+- [x] **Corrección final de comandos del Botón de acción TF2 (`Tf2MenuActionCatalog`, `HudScreenParser`, `HudWorkspaceViewModel`):**
+  - Inspeccionados `resource/ui/mainmenuplaylistentry.res`, `resource/ui/matchmakingplaylist.res` y los binarios x64 reales (`tf/bin/x64/client.dll` y `bin/x64/GameUI.dll`):
+    - `find_game` solo existe dentro de `CTFMatchmakingDashboard::OnCommand` (`matchmakingdashboard.res`).
+    - `play_casual` y `play_competitive` solo existen dentro de `CTFPlaylistPanel::OnCommand` (`mainmenuplaylistentry.res` con `"actionsignallevel" "2"`), y `open_casual` solo dentro de `CCompAccessSlidePanel::OnCommand`; `toggle_play_menu` no existe en `client.dll`/`GameUI.dll`.
+    - `CHudMainMenuOverride::OnCommand` (`mainmenuoverride.res`) no maneja ninguno de esos ni existe un `ConCommand` para abrir Casual/Competitivo desde `MainMenuOverride` (para eso TF2 usa `FindAGameButton` dentro de **Selector de modo / `matchmakingdashboard.res`**).
+  - Actualizado `Tf2MenuActionCatalog` para incluir exclusivamente acciones reales verificadas en `mainmenuoverride.res` (`CHudMainMenuOverride::OnCommand`, `GameUI.dll` y `ConCommands` de `client.dll`): Inventario (`engine open_charinfo`), Tienda (`engine open_store`), Servidores comunitarios (`OpenServerBrowser`), Crear servidor local (`engine gamemenucommand OpenCreateMultiplayerGameDialog`), Contratos / Misiones (`questlog`), Opciones (`OpenOptionsDialog`), Opciones avanzadas (`engine opentf2options`), Desconectar (`engine disconnect`) y Salir del juego (`engine quit`).
+  - `Tf2MenuActionCatalog.NormalizeCommand` migra automáticamente tanto los comandos antiguos inventados como `"find_game"` / `"OpenMatchmakingLobby"` hacia comandos funcionales en `mainmenuoverride.res` (`OpenServerBrowser`), y `AddActionButton` usa `InventoryCommand` como acción inicial.
+
+### Verificación
+
+- `TF2Studio.App/Views/HudWorkspaceView.xaml` y `ElementDetailWindow.xaml`: UTF-8 con BOM verificado (`BOM=True`).
+- Copia al directorio de salida (`TF2Studio.App\bin\Debug\net10.0-windows\Templates\DefaultTF2\`): `loadingdialog.res`, `loadingdialognobanner.res` y `basechat.res` verificados (`OutExists=True`).
+- `dotnet build TF2Studio.App\TF2Studio.App.csproj --no-restore --disable-build-servers -m:1 "-p:OutDir=<temporal>"` (usado para sortear el bloqueo `MSB3021` sobre `TF2Studio.App\bin\Debug\net10.0-windows\TF2Studio.HUD.dll` mientras `TF2Studio.App.exe` estaba en ejecución): **0 advertencias, 0 errores**.
+- `dotnet test TF2Studio.Tests\TF2Studio.Tests.csproj --no-restore --disable-build-servers -m:1`: **193/193 pruebas superadas** (`0` con error, `0` omitidas), incluyendo `Phase23LoadingTeamAndChatTests.cs` y la actualización a `308` archivos de plantilla en `HudEditorServicesTests.cs`.
+
+---
+
+## Mejora de Selector de modo (`TopBar` + `FindAGameButton` + `QuitButton` sincronizados)
+
+### Cambios realizados
+
+- [x] **Desbloqueo y sincronización automática en par (`MatchmakingTopBarSync`, `HudScreenParser`, `HudCanvasItemViewModel`, `HudWorkspaceViewModel`, `ElementDetailViewModel`):**
+  - Verificado en `jullxhud` (`resource/ui/matchmakingdashboard.res` y `resource/ui/mainmenuoverride.res`) que TF2 coloca el botón **Jugar / Buscar partida (`FindAGameButton`)** horizontalmente relativo a `QuitButton` (`QuitButton.X - FindAGameButton.Wide`) y verticalmente fijo en `ypos = "0"` dentro de `TopBar` dentro de `MMDashboard`.
+  - Desbloqueado `FindAGameButton` de `PositionLockedTopBarChildNames` (`ResumeButton`, `DisconnectButton`, `QueueContainer` y `PartySlot0`..`PartySlot5` permanecen con `IsPositionLocked = true`), y mantenidos libres `TopBar` y `QuitButton`.
+  - Implementado movimiento sincronizado en par automático (`MatchmakingTopBarSync.ApplyFindAGamePairBounds` y vista previa en vivo en `HudWorkspaceViewModel`): al arrastrar o editar `FindAGameButton` en `(X, Y)`, mueve `TopBar` en `Y`, aplica el esquema compacto (`MMDashboard` con `ypos = Y`, `tall`/`expanded_height = 35`, `zpos "2"` por encima de `MainMenuOverride`, `resize_time "0"` y `TopBar` en `ypos "0"`, `"pinCorner" "0"`, `"autoResize" "0"`, manteniendo `"mouseinputenabled" "1"` en ambos para recibir clics en `FindAGameButton` sin cubrir los botones de `mainmenuoverride.res`), deja `FindAGameButton` visible en `ypos = "0"` local, mueve `QuitButton` en `X` a `X + FindAGameButton.Width`, y actualiza en vivo a `ResumeButton` (`Undo`/`Redo` atómico mediante `BatchMoveElementsAction`).
+  - Al recargar un `matchmakingdashboard.res` con `MMDashboard` movido en `ypos` (estilo `jullxhud`), `HudScreenParser` hereda automáticamente ese offset vertical hacia `TopBar` y sus controles.
+  - Al mover `TopBar` o `QuitButton` directamente (incluyendo si `QuitButton` está oculto por el usuario, conservando su `xpos` en lugar de escribir `"9999"`), `FindAGameButton` y `ResumeButton` reflejan su nueva posición en vivo en el lienzo y al recargar.
+  - Excluido `TopBar` de `ElementDetailViewModel.IsActionButton` para no alterar el `"Command" "find_game"` nativo de `FindAGameButton`.
+- [x] **Avisos claros en español natural (`HudWorkspaceView.xaml`, `ElementDetailWindow.xaml`, `MatchmakingTopBarSync`):**
+  - En controles bloqueados de `TopBar` (`ResumeButton`, `DisconnectButton`, `QueueContainer`, `PartySlot0`..`PartySlot5`), explica en lenguaje natural sin jerga técnica que para mover *Buscar partida / Jugar* arriba o abajo se mueve *Barra superior (`TopBar`)*, y para moverlo a izquierda o derecha se mueve *Salir (`QuitButton`)*.
+  - En `FindAGameButton`, `QuitButton` y `TopBar`, muestra un aviso natural indicando que *Buscar partida* y *Salir* se mueven sincronizados (y *Barra superior* acompaña en vertical) para que TF2 respete la posición en todo momento.
+
+### Verificación
+
+- `TF2Studio.App/Views/HudWorkspaceView.xaml` y `ElementDetailWindow.xaml`: UTF-8 con BOM verificado (`BOM=True`).
+- `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **0 advertencias, 0 errores**.
+- `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **195/195 pruebas superadas** (`0` con error, `0` omitidas), incluyendo las nuevas pruebas en `Phase17LockHideAndTopBarTests.cs`.

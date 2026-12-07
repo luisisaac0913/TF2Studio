@@ -33,6 +33,23 @@ public static class HudPreviewVisibilityPolicy
         "ChargeMeter4"
     };
 
+    public static bool ShouldShowHiddenElement(
+        HudVisualElement element,
+        bool showStockHiddenElements,
+        bool showUserHiddenElements)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+
+        if (element.Visible)
+        {
+            return true;
+        }
+
+        return element.IsHiddenByUser
+            ? showUserHiddenElements
+            : showStockHiddenElements;
+    }
+
     public static bool ShouldAutoPreview(
         IReadOnlyCollection<HudVisualElement> screenElements,
         HudVisualElement element)

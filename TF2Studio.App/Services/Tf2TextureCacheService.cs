@@ -48,6 +48,13 @@ public sealed class Tf2TextureCacheService
         _logger = logger;
     }
 
+    public void InvalidateMaterialCache()
+    {
+        _vmtCache.Clear();
+        _rgbaCache.Clear();
+        _bitmapCache.Clear();
+    }
+
     public async Task EnsureInitializedAsync(CancellationToken cancellationToken = default)
     {
         await _initGate.WaitAsync(cancellationToken);

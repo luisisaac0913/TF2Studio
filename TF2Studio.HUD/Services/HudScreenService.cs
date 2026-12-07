@@ -196,6 +196,11 @@ public sealed class HudScreenService : IHudScreenService
             var serialized = _vdfSerializer.Serialize(screenDocument.VdfDocument);
             await WriteTextAtomicallyAsync(screenDocument.FilePath, serialized, createBackup: true, cancellationToken);
 
+            if (string.Equals(screenDocument.ScreenId, "loading_dialog", StringComparison.OrdinalIgnoreCase))
+            {
+                await SyncLoadingDialogNoBannerAsync(screenDocument, serialized, cancellationToken);
+            }
+
             if (screenDocument.HudLayoutDocument is not null &&
                 !string.IsNullOrWhiteSpace(screenDocument.HudLayoutFilePath) &&
                 (hudLayoutUpdated ||
@@ -252,6 +257,106 @@ public sealed class HudScreenService : IHudScreenService
 
         var layoutSerialized = _vdfSerializer.Serialize(documentToWrite);
         await WriteTextAtomicallyAsync(hudLayoutPath, layoutSerialized, createBackup: true, cancellationToken);
+    }
+
+    private async Task SyncLoadingDialogNoBannerAsync(
+        HudScreenDocument screenDocument,
+        string serializedLoadingDialog,
+        CancellationToken cancellationToken)
+    {
+        var dir = Path.GetDirectoryName(screenDocument.FilePath);
+        if (string.IsNullOrWhiteSpace(dir))
+        {
+            return;
+        }
+
+        var noBannerPath = Path.Combine(dir, "loadingdialognobanner.res");
+        if (!File.Exists(noBannerPath))
+        {
+            TryCopyFromBundledTemplate("resource/loadingdialognobanner.res", noBannerPath);
+        }
+
+        if (!File.Exists(noBannerPath))
+        {
+            return;
+        }
+
+        var sourceCloneDoc = _vdfParser.Parse(serializedLoadingDialog);
+        var sourceRoot = sourceCloneDoc.FirstRootBlock;
+        var noBannerDoc = _vdfParser.Parse(await File.ReadAllTextAsync(noBannerPath, cancellationToken));
+        var noBannerRoot = noBannerDoc.FirstRootBlock;
+        if (sourceRoot is null || noBannerRoot is null)
+        {
+            return;
+        }
+
+        string[] sharedBlockNames = ["InfoLabel", "progress", "CancelButton"];
+        foreach (var blockName in sharedBlockNames)
+        {
+            var src = sourceRoot.FindBlock(blockName);
+            if (src is not null)
+            {
+                HudScreenParser.MergeBlockIntoDocument(noBannerDoc, src);
+            }
+        }
+
+        // Sincronizar propiedades visuales del contenedor LoadingDialog conservando alto compacto sin banner
+        var srcDialog = sourceRoot.FindBlock("LoadingDialog");
+        var dstDialog = noBannerRoot.FindBlock("LoadingDialog");
+        if (srcDialog is not null && dstDialog is not null)
+        {
+            var originalNoBannerTall = dstDialog.GetPropertyValue("tall") ?? "112";
+            foreach (var prop in srcDialog.Properties)
+            {
+                if (string.Equals(prop.Key, "tall", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                dstDialog.SetProperty(prop.Key, prop.Value);
+            }
+
+            var resolver = new VguiLayoutResolver();
+            var minCompactTall = resolver.ResolveSize(originalNoBannerTall, VguiLayoutResolver.DefaultCanvasHeight, 112);
+            var requiredBottom = minCompactTall;
+            foreach (var blockName in sharedBlockNames)
+            {
+                var childBlock = noBannerRoot.FindBlock(blockName);
+                if (childBlock is null)
+                {
+                    continue;
+                }
+
+                var childY = resolver.ResolveCoordinate(childBlock.GetPropertyValue("ypos"), minCompactTall, 24);
+                var childH = resolver.ResolveSize(childBlock.GetPropertyValue("tall"), minCompactTall, 24);
+                requiredBottom = Math.Max(requiredBottom, childY + childH + 16);
+            }
+
+            dstDialog.SetProperty(
+                "tall",
+                ((int)Math.Ceiling(requiredBottom)).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        // Sincronizar elementos agregados por el usuario (TF2Studio_*) y remover huérfanos en no-banner
+        var sourceCustomBlocks = sourceRoot.Blocks
+            .Where(b => b.Key.StartsWith("TF2Studio_", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        var sourceCustomKeys = sourceCustomBlocks
+            .Select(b => b.Key)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        noBannerRoot.Children.RemoveAll(n =>
+            n is VdfBlockNode b &&
+            b.Key.StartsWith("TF2Studio_", StringComparison.OrdinalIgnoreCase) &&
+            !sourceCustomKeys.Contains(b.Key));
+
+        foreach (var customBlock in sourceCustomBlocks)
+        {
+            HudScreenParser.MergeBlockIntoDocument(noBannerDoc, customBlock);
+        }
+
+        var noBannerSerialized = _vdfSerializer.Serialize(noBannerDoc);
+        await WriteTextAtomicallyAsync(noBannerPath, noBannerSerialized, createBackup: true, cancellationToken);
     }
 
     public async Task<Result<VdfDocument>> LoadClientSchemeAsync(
@@ -424,13 +529,15 @@ public sealed class HudScreenService : IHudScreenService
         var hasResources =
             Directory.Exists(Path.Combine(project.RootDirectory, "resource")) ||
             Directory.Exists(Path.Combine(project.RootDirectory, "scripts")) ||
-            Directory.Exists(Path.Combine(project.RootDirectory, "materials"));
+            Directory.Exists(Path.Combine(project.RootDirectory, "materials")) ||
+            Directory.Exists(Path.Combine(project.RootDirectory, "media")) ||
+            Directory.Exists(Path.Combine(project.RootDirectory, "sound"));
 
         if (!hasResources)
         {
             return new HudExportValidationResult(
                 false,
-                "El proyecto no contiene carpetas de recursos HUD (resource/, scripts/ o materials/).",
+                "El proyecto no contiene carpetas de recursos HUD (resource/, scripts/, materials/, media/ o sound/).",
                 []);
         }
 
@@ -472,7 +579,12 @@ public sealed class HudScreenService : IHudScreenService
         }
 
         var audioValidator = new Tf2AudioAssetService();
-        foreach (var audioRelPath in new[] { Tf2AudioAssetService.HitsoundRelativePath, Tf2AudioAssetService.KillsoundRelativePath })
+        foreach (var audioRelPath in new[]
+                 {
+                     Tf2AudioAssetService.HitsoundRelativePath,
+                     Tf2AudioAssetService.KillsoundRelativePath,
+                     StartupAndMusicService.GameStartupWavRelativePath
+                 })
         {
             var audioFullPath = Path.Combine(project.RootDirectory, audioRelPath.Replace('/', Path.DirectorySeparatorChar));
             if (!File.Exists(audioFullPath))
@@ -485,6 +597,19 @@ public sealed class HudScreenService : IHudScreenService
             {
                 warnings.Add(
                     $"Audio '{audioRelPath}' podría no reproducirse en TF2: {inspection.IssueMessage ?? inspection.FormatSummary}");
+            }
+        }
+
+        var menuMp3FullPath = Path.Combine(
+            project.RootDirectory,
+            StartupAndMusicService.GameStartupMp3RelativePath.Replace('/', Path.DirectorySeparatorChar));
+        if (File.Exists(menuMp3FullPath))
+        {
+            var mp3Inspection = StartupAndMusicService.InspectMp3File(menuMp3FullPath);
+            if (mp3Inspection.IsValidMp3 && mp3Inspection.SampleRate > 0 && !mp3Inspection.IsTf2Compatible)
+            {
+                warnings.Add(mp3Inspection.WarningMessage ??
+                    $"Música del menú a {mp3Inspection.SampleRate} Hz: TF2 requiere MP3 a 44100 Hz.");
             }
         }
 
@@ -681,7 +806,7 @@ public sealed class HudScreenService : IHudScreenService
                 skipEditorMetadata: true,
                 cancellationToken);
 
-            CleanOrphanedAudioFiles(project.RootDirectory, installTarget);
+            CleanOrphanedMediaAndAudioFiles(project.RootDirectory, installTarget);
             await MigrateLegacyCustomTexturesForSvPureAsync(installTarget, cancellationToken);
 
             var warnings = validation.Warnings.ToList();
@@ -859,12 +984,15 @@ public sealed class HudScreenService : IHudScreenService
         return string.IsNullOrEmpty(cleaned) ? "imagen" : cleaned;
     }
 
-    private static void CleanOrphanedAudioFiles(string projectRoot, string installTarget)
+    private static void CleanOrphanedMediaAndAudioFiles(string projectRoot, string installTarget)
     {
         foreach (var relativeAudio in new[]
                  {
                      Tf2AudioAssetService.HitsoundRelativePath,
-                     Tf2AudioAssetService.KillsoundRelativePath
+                     Tf2AudioAssetService.KillsoundRelativePath,
+                     StartupAndMusicService.GameStartupMp3RelativePath,
+                     StartupAndMusicService.GameStartupWavRelativePath,
+                     StartupAndMusicService.StartupVidsRelativePath
                  })
         {
             var relOs = relativeAudio.Replace('/', Path.DirectorySeparatorChar);
@@ -877,15 +1005,51 @@ public sealed class HudScreenService : IHudScreenService
             }
         }
 
-        var targetUiDir = Path.Combine(installTarget, "sound", "ui");
-        if (Directory.Exists(targetUiDir) && !Directory.EnumerateFileSystemEntries(targetUiDir).Any())
+        DeleteOrphanedFilesInDirectory(projectRoot, installTarget, "media", "*.bik");
+        DeleteOrphanedFilesInDirectory(projectRoot, installTarget, Path.Combine("sound", "ui"), "gamestartup*.mp3");
+        DeleteOrphanedFilesInDirectory(projectRoot, installTarget, Path.Combine("sound", "ui"), "gamestartup*.wav");
+        DeleteOrphanedFilesInDirectory(projectRoot, installTarget, Path.Combine("sound", "ui", "holiday"), "gamestartup*.mp3");
+        DeleteOrphanedFilesInDirectory(projectRoot, installTarget, Path.Combine("sound", "ui", "holiday"), "gamestartup*.wav");
+        DeleteOrphanedFilesInDirectory(projectRoot, installTarget, Path.Combine("materials", "console"), "background*.vtf");
+        DeleteOrphanedFilesInDirectory(projectRoot, installTarget, Path.Combine("materials", "console"), "background*.vmt");
+
+        DeleteDirectoryIfEmpty(Path.Combine(installTarget, "sound", "ui", "holiday"));
+        DeleteDirectoryIfEmpty(Path.Combine(installTarget, "sound", "ui"));
+        DeleteDirectoryIfEmpty(Path.Combine(installTarget, "sound"));
+        DeleteDirectoryIfEmpty(Path.Combine(installTarget, "media"));
+        DeleteDirectoryIfEmpty(Path.Combine(installTarget, "materials", "console"));
+        DeleteDirectoryIfEmpty(Path.Combine(installTarget, "materials"));
+    }
+
+    private static void DeleteOrphanedFilesInDirectory(
+        string projectRoot,
+        string installTarget,
+        string relativeDir,
+        string searchPattern)
+    {
+        var targetSubDir = Path.Combine(installTarget, relativeDir);
+        if (!Directory.Exists(targetSubDir))
         {
-            Directory.Delete(targetUiDir);
-            var targetSoundDir = Path.Combine(installTarget, "sound");
-            if (Directory.Exists(targetSoundDir) && !Directory.EnumerateFileSystemEntries(targetSoundDir).Any())
+            return;
+        }
+
+        var sourceSubDir = Path.Combine(projectRoot, relativeDir);
+        foreach (var targetFile in Directory.EnumerateFiles(targetSubDir, searchPattern, SearchOption.TopDirectoryOnly))
+        {
+            var fileName = Path.GetFileName(targetFile);
+            var sourceFile = Path.Combine(sourceSubDir, fileName);
+            if (!File.Exists(sourceFile))
             {
-                Directory.Delete(targetSoundDir);
+                File.Delete(targetFile);
             }
+        }
+    }
+
+    private static void DeleteDirectoryIfEmpty(string directoryPath)
+    {
+        if (Directory.Exists(directoryPath) && !Directory.EnumerateFileSystemEntries(directoryPath).Any())
+        {
+            Directory.Delete(directoryPath);
         }
     }
 

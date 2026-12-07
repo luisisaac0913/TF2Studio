@@ -785,7 +785,205 @@
                 </ScrollViewer>
             </TabItem>
 
-            <!-- PESTAÑA 5: RESUMEN CFG -->
+            <!-- PESTAÑA 5: FONDOS Y ENTRADA -->
+            <TabItem Header="Fondos y Entrada">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="4,12,8,4">
+                    <StackPanel>
+                        <!-- Tarjeta Fondo del Menú Principal -->
+                        <Border Background="{DynamicResource SurfaceBrush}"
+                                BorderBrush="{DynamicResource BorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="16"
+                                Margin="0,0,0,12">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="16" />
+                                    <ColumnDefinition Width="260" />
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Fondo del Menú Principal y Pantalla Inicial"
+                                               FontSize="15"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                               Margin="0,0,0,4" />
+                                    <TextBlock Text="Reemplaza las pantallas de inicio y los fondos del menú (2Fort, Upward, Gravelpit, MvM y Smissmas) con una imagen .png, .jpg o .bmp."
+                                               Style="{StaticResource MutedTextStyle}"
+                                               TextWrapping="Wrap"
+                                               Margin="0,0,0,10" />
+
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="8" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="6" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <ui:TextBox Grid.Column="0"
+                                                    Text="{Binding BackgroundDisplayName, Mode=OneWay}"
+                                                    IsReadOnly="True"
+                                                    PlaceholderText="Fondo clásico de TF2" />
+                                        <ui:Button Grid.Column="2"
+                                                   Style="{StaticResource SecondaryActionButtonStyle}"
+                                                   Content="Elegir imagen..."
+                                                   Command="{Binding BrowseBackgroundImageCommand}"
+                                                   Padding="12,7" />
+                                        <ui:Button Grid.Column="4"
+                                                   Style="{StaticResource SecondaryActionButtonStyle}"
+                                                   Content="Restaurar clásico"
+                                                   Command="{Binding RestoreClassicBackgroundCommand}"
+                                                   ToolTip="Restaurar el puente clásico de TF2"
+                                                   Padding="10,7" />
+                                    </Grid>
+
+                                    <TextBlock Text="{Binding BackgroundStatusText}"
+                                               Style="{StaticResource MutedTextStyle}"
+                                               TextWrapping="Wrap"
+                                               Margin="0,0,0,10" />
+
+                                    <CheckBox Content="Usar mi fondo también en eventos (Navidad / Halloween)"
+                                              IsChecked="{Binding OverrideSeasonalBackgrounds}"
+                                              IsEnabled="{Binding HasCustomBackground}"
+                                              Foreground="{DynamicResource TextPrimaryBrush}" />
+                                </StackPanel>
+
+                                <Border Grid.Column="2"
+                                        Height="146"
+                                        Background="#1A202C"
+                                        BorderBrush="{DynamicResource BorderStrongBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="6"
+                                        ClipToBounds="True">
+                                    <Grid>
+                                        <TextBlock Text="Fondo clásico de TF2"
+                                                   Style="{StaticResource MutedTextStyle}"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center"
+                                                   Visibility="{Binding HasBackgroundPreview, Converter={StaticResource InverseBoolToVisibilityConverter}}" />
+                                        <Image Source="{Binding BackgroundPreviewImageSource}"
+                                               Stretch="UniformToFill"
+                                               Visibility="{Binding HasBackgroundPreview, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                    </Grid>
+                                </Border>
+                            </Grid>
+                        </Border>
+
+                        <!-- Tarjeta Video de Inicio -->
+                        <Border Background="{DynamicResource SurfaceBrush}"
+                                BorderBrush="{DynamicResource BorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="16"
+                                Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock Text="Video de Inicio (Intro de Valve)"
+                                           FontSize="15"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextPrimaryBrush}"
+                                           Margin="0,0,0,8" />
+
+                                <CheckBox Content="Saltar video de inicio al abrir TF2"
+                                          IsChecked="{Binding SkipStartupVideo}"
+                                          Foreground="{DynamicResource TextPrimaryBrush}"
+                                          Margin="0,0,0,10" />
+
+                                <Grid Margin="0,0,0,8"
+                                      IsEnabled="{Binding CanSelectCustomStartupVideo}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="6" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ui:TextBox Grid.Column="0"
+                                                Text="{Binding StartupVideoDisplayName, Mode=OneWay}"
+                                                IsReadOnly="True"
+                                                PlaceholderText="Intro original de Valve" />
+                                    <ui:Button Grid.Column="2"
+                                               Style="{StaticResource SecondaryActionButtonStyle}"
+                                               Content="Elegir .bik..."
+                                               Command="{Binding BrowseStartupVideoCommand}"
+                                               Padding="12,7" />
+                                    <ui:Button Grid.Column="4"
+                                               Style="{StaticResource SecondaryActionButtonStyle}"
+                                               Content="Quitar"
+                                               Command="{Binding ClearStartupVideoCommand}"
+                                               Padding="10,7" />
+                                </Grid>
+
+                                <TextBlock Text="{Binding StartupVideoStatusText}"
+                                           Style="{StaticResource MutedTextStyle}" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Tarjeta Música del Menú Principal -->
+                        <Border Background="{DynamicResource SurfaceBrush}"
+                                BorderBrush="{DynamicResource BorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="16">
+                            <StackPanel>
+                                <TextBlock Text="Música del Menú Principal"
+                                           FontSize="15"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextPrimaryBrush}"
+                                           Margin="0,0,0,4" />
+                                <TextBlock Text="Elige una pista .mp3 o .wav propia para que suene al abrir el menú de TF2."
+                                           Style="{StaticResource MutedTextStyle}"
+                                           Margin="0,0,0,10" />
+
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="6" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="6" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="6" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ui:TextBox Grid.Column="0"
+                                                Text="{Binding MenuMusicDisplayName, Mode=OneWay}"
+                                                IsReadOnly="True"
+                                                PlaceholderText="Música original de TF2" />
+                                    <ui:Button Grid.Column="2"
+                                               Style="{StaticResource SecondaryActionButtonStyle}"
+                                               Content="Elegir .mp3 / .wav..."
+                                               Command="{Binding BrowseMenuMusicCommand}"
+                                               Padding="12,7" />
+                                    <ui:Button Grid.Column="4"
+                                               Style="{StaticResource SecondaryActionButtonStyle}"
+                                               Content="▶ Escuchar"
+                                               Command="{Binding PlayMenuMusicPreviewCommand}"
+                                               Padding="12,7" />
+                                    <ui:Button Grid.Column="6"
+                                               Style="{StaticResource SecondaryActionButtonStyle}"
+                                               Content="Detener"
+                                               Command="{Binding StopPreviewCommand}"
+                                               Padding="10,7" />
+                                    <ui:Button Grid.Column="8"
+                                               Style="{StaticResource SecondaryActionButtonStyle}"
+                                               Content="Restaurar original"
+                                               Command="{Binding ClearMenuMusicCommand}"
+                                               Padding="10,7" />
+                                </Grid>
+
+                                <TextBlock Text="{Binding MenuMusicStatusText}"
+                                           Style="{StaticResource MutedTextStyle}"
+                                           TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- PESTAÑA 6: RESUMEN CFG -->
             <TabItem Header="Resumen CFG">
                 <Grid Margin="0,10,0,0">
                     <Grid.RowDefinitions>
