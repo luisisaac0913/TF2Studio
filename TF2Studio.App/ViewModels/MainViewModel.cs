@@ -43,10 +43,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly ILoggerFactory _loggerFactory;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsHudWorkspaceActive))]
+    [NotifyPropertyChangedFor(nameof(IsNotHudWorkspace))]
     private ObservableObject _currentViewModel;
 
     [ObservableProperty]
     private string _activeThemeLabel = string.Empty;
+
+    public bool IsHudWorkspaceActive => CurrentViewModel is HudWorkspaceViewModel;
+    public bool IsNotHudWorkspace => CurrentViewModel is not HudWorkspaceViewModel;
 
     public MainViewModel(
         INavigationService navigationService,

@@ -11,6 +11,7 @@ using TF2Studio.App.Behaviors;
 using TF2Studio.App.Services;
 using TF2Studio.Core.DTOs;
 using TF2Studio.Core.Entities;
+using TF2Studio.Core.Enums;
 using TF2Studio.HUD.Layout;
 using TF2Studio.HUD.Localization;
 using TF2Studio.HUD.Models;
@@ -27,7 +28,7 @@ public sealed record HudAspectRatioOption(string Label, HudAspectRatio Ratio);
 /// <summary>
 /// ViewModel principal de la Pantalla 2 — Editor Visual de HUD.
 /// </summary>
-public sealed partial class HudWorkspaceViewModel : ObservableObject
+public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposable
 {
     private readonly IHudScreenService _hudScreenService;
     private readonly ClientSchemeService _schemeService;
@@ -297,9 +298,21 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
             RedoCommand.NotifyCanExecuteChanged();
         };
 
+        UpdateThemeProperties(_themeService.CurrentTheme);
+        _themeService.ThemeChanged += OnThemeChanged;
+
         BuildProjectTree();
         _ = InitializeEditorAsync();
     }
+
+    public string ActiveThemeLabel => IsLightTheme ? "Tema claro" : "Tema oscuro";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ActiveThemeLabel))]
+    private bool _isLightTheme;
+
+    [ObservableProperty]
+    private bool _isSelectionToolActive = true;
 
     public StudioProject Project { get; }
     public ObservableCollection<HudTreeNodeViewModel> ProjectTreeRoots { get; } = [];
@@ -1858,6 +1871,21 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
     private void ToggleTheme() => _themeService.ToggleTheme();
 
     [RelayCommand]
+    private void ActivateSelectionTool()
+    {
+        IsSelectionToolActive = true;
+        IsMarqueeVisible = false;
+        StatusMessage = "Herramienta Seleccionar activa.";
+    }
+
+    private void OnThemeChanged(object? sender, AppTheme theme) => UpdateThemeProperties(theme);
+
+    private void UpdateThemeProperties(AppTheme theme)
+    {
+        IsLightTheme = theme == AppTheme.Light;
+    }
+
+    [RelayCommand]
     private async Task BackToHomeAsync()
     {
         if (HasUnsavedChanges)
@@ -3051,5 +3079,10 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject
         await Task.Run(() => _localizationService.LoadFromTf2Directory(
             tfDir,
             rel => File.Exists(miscVpk) ? VpkDirectoryReader.ReadEntryBytes(miscVpk, rel) : null));
+    }
+
+    public void Dispose()
+    {
+        _themeService.ThemeChanged -= OnThemeChanged;
     }
 }

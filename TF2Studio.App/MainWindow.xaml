@@ -27,18 +27,29 @@
                 BorderBrush="{DynamicResource BorderBrush}"
                 BorderThickness="0,0,0,1">
             <ui:TitleBar Title="TF2 Studio"
-                         Height="40"
+                         Height="36"
                          ShowMaximize="True"
                          ShowMinimize="True">
                 <ui:TitleBar.TrailingContent>
-                    <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
-                               Icon="{ui:SymbolIcon Color24}"
-                               Content="{Binding ActiveThemeLabel}"
+                    <ui:Button Style="{StaticResource ThemePillButtonStyle}"
                                Command="{Binding ToggleThemeCommand}"
+                               Visibility="{Binding IsNotHudWorkspace, Converter={StaticResource BoolToVisibilityConverter}}"
                                Margin="0,0,10,0"
                                Padding="10,4"
-                               FontSize="12"
-                               ToolTip="Alternar entre Tema Oscuro y Tema Claro" />
+                               ToolTip="Alternar entre Tema Oscuro y Tema Claro">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse Width="8"
+                                     Height="8"
+                                     Fill="{DynamicResource ThemePillDotBrush}"
+                                     Margin="0,0,6,0"
+                                     VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding ActiveThemeLabel}"
+                                       FontSize="12"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+                    </ui:Button>
                 </ui:TitleBar.TrailingContent>
             </ui:TitleBar>
         </Border>

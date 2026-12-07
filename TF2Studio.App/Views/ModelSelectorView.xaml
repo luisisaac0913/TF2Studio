@@ -5,8 +5,8 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
              mc:Ignorable="d"
-             Background="{DynamicResource BackgroundBrush}">
-    <Grid Background="{DynamicResource BackgroundBrush}" Margin="32,24">
+             Background="{DynamicResource WorkspaceDottedBackgroundBrush}">
+    <Grid Background="Transparent" Margin="32,24">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -53,8 +53,9 @@
                         <Border x:Name="WeaponCard"
                                 Background="{DynamicResource ModelCardBackgroundBrush}"
                                 BorderBrush="{DynamicResource ModelCardBorderBrush}"
-                                BorderThickness="2"
-                                CornerRadius="14"
+                                BorderThickness="1.5"
+                                CornerRadius="16"
+                                Effect="{StaticResource FloatingCardShadow}"
                                 Padding="24">
                             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
                                 <Border Height="156"
@@ -98,8 +99,9 @@
                         <Border x:Name="CharacterCard"
                                 Background="{DynamicResource HudCardBackgroundBrush}"
                                 BorderBrush="{DynamicResource HudCardBorderBrush}"
-                                BorderThickness="2"
-                                CornerRadius="14"
+                                BorderThickness="1.5"
+                                CornerRadius="16"
+                                Effect="{StaticResource FloatingCardShadow}"
                                 Padding="24">
                             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
                                 <Border Height="156"

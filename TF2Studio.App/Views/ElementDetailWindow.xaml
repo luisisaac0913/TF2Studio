@@ -52,10 +52,11 @@
 
                 <!-- Vista fiel del elemento en solitario -->
                 <Border Grid.Row="0"
-                        Background="#181B22"
+                        Background="#14171F"
                         BorderBrush="{DynamicResource BorderStrongBrush}"
                         BorderThickness="1"
-                        CornerRadius="10"
+                        CornerRadius="14"
+                        Effect="{StaticResource FloatingCardShadow}"
                         Padding="16">
                     <Grid>
                         <Grid.RowDefinitions>
@@ -532,7 +533,7 @@
                         <ListBox Grid.Row="2"
                                  ItemsSource="{Binding Layers}"
                                  Height="128"
-                                 Background="{DynamicResource BackgroundBrush}"
+                                 Background="{DynamicResource SurfaceSubCardBrush}"
                                  BorderBrush="{DynamicResource BorderBrush}"
                                  BorderThickness="1"
                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled">
@@ -576,7 +577,7 @@
                                 <ColumnDefinition Width="8" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <ui:TextBox Grid.Column="0" Text="{Binding BgColorText, UpdateSourceTrigger=PropertyChanged}" />
+                            <ui:TextBox Grid.Column="0" Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding BgColorText, UpdateSourceTrigger=PropertyChanged}" />
                             <Button Grid.Column="2"
                                     Style="{StaticResource ColorSwatchButtonStyle}"
                                     Background="{Binding BgSwatchBrush}"
@@ -591,7 +592,7 @@
                                 <ColumnDefinition Width="8" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <ui:TextBox Grid.Column="0" Text="{Binding FgColorText, UpdateSourceTrigger=PropertyChanged}" />
+                            <ui:TextBox Grid.Column="0" Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding FgColorText, UpdateSourceTrigger=PropertyChanged}" />
                             <Button Grid.Column="2"
                                     Style="{StaticResource ColorSwatchButtonStyle}"
                                     Background="{Binding FgSwatchBrush}"
@@ -600,7 +601,8 @@
                         </Grid>
 
                         <TextBlock Text="Tipo de fuente" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
-                        <ComboBox ItemsSource="{Binding AvailableFonts}"
+                        <ComboBox Style="{StaticResource PaperComboBoxStyle}"
+                                  ItemsSource="{Binding AvailableFonts}"
                                   Text="{Binding Font, UpdateSourceTrigger=PropertyChanged}"
                                   IsEditable="True"
                                   Margin="0,0,0,10" />
@@ -612,8 +614,8 @@
                                 <ColumnDefinition Width="8" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <ui:TextBox Grid.Column="0" Text="{Binding WidthValue, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanMoveOrResize}" />
-                            <ui:TextBox Grid.Column="2" Text="{Binding HeightValue, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanMoveOrResize}" />
+                            <ui:TextBox Grid.Column="0" Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding WidthValue, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanMoveOrResize}" />
+                            <ui:TextBox Grid.Column="2" Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding HeightValue, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{Binding CanMoveOrResize}" />
                         </Grid>
 
                         <DockPanel Margin="0,0,0,4">
@@ -633,9 +635,9 @@
                                 <ColumnDefinition Width="8" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <ui:TextBox Grid.Column="0" Text="{Binding XValue, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="X" IsEnabled="{Binding CanMoveOrResize}" />
-                            <ui:TextBox Grid.Column="2" Text="{Binding YValue, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="Y" IsEnabled="{Binding CanMoveOrResize}" />
-                            <ui:TextBox Grid.Column="4" Text="{Binding ZPosValue, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="zpos" />
+                            <ui:TextBox Grid.Column="0" Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding XValue, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="X" IsEnabled="{Binding CanMoveOrResize}" />
+                            <ui:TextBox Grid.Column="2" Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding YValue, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="Y" IsEnabled="{Binding CanMoveOrResize}" />
+                            <ui:TextBox Grid.Column="4" Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding ZPosValue, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="zpos" />
                         </Grid>
                         <TextBlock Text="{Binding PositionLockedNoticeText}"
                                    Style="{StaticResource MutedTextStyle}"
@@ -649,12 +651,13 @@
                                    Visibility="{Binding HasPositionSyncNotice, Converter={StaticResource BoolToVisibilityConverter}}" />
 
                         <TextBlock Text="Texto" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
-                        <ui:TextBox Text="{Binding LabelText, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,10" />
+                        <ui:TextBox Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding LabelText, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,10" />
 
                         <StackPanel Visibility="{Binding IsActionButton, Converter={StaticResource BoolToVisibilityConverter}}"
                                     Margin="0,0,0,10">
                             <TextBlock Text="Acción del botón (TF2)" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
-                            <ComboBox ItemsSource="{Binding AvailableMenuActions}"
+                            <ComboBox Style="{StaticResource PaperComboBoxStyle}"
+                                      ItemsSource="{Binding AvailableMenuActions}"
                                       DisplayMemberPath="DisplayName"
                                       SelectedValuePath="CommandValue"
                                       SelectedValue="{Binding ActionCommand, Mode=TwoWay}" />
@@ -670,6 +673,7 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <ui:TextBox Grid.Column="0"
+                                        Style="{StaticResource PaperInputTextBoxStyle}"
                                         Text="{Binding ElementImagePath, UpdateSourceTrigger=PropertyChanged}"
                                         PlaceholderText="Ej. ../hud/team_red o tf2studio/logo" />
                             <ui:Button Grid.Column="2"
@@ -686,17 +690,28 @@
                                        Padding="10,6" />
                         </Grid>
 
-                        <CheckBox Content="Visible en el HUD"
-                                  IsChecked="{Binding Visible}"
-                                  Foreground="{DynamicResource TextPrimaryBrush}"
-                                  Margin="0,0,0,14" />
+                        <Grid Margin="0,2,0,14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0"
+                                       Text="Visible en el HUD"
+                                       FontSize="12.5"
+                                       FontWeight="Medium"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                       VerticalAlignment="Center" />
+                            <ui:ToggleSwitch Grid.Column="1"
+                                             IsChecked="{Binding Visible, Mode=TwoWay}" />
+                        </Grid>
 
                         <!-- Sección: Bordes personalizados -->
                         <Border Background="{DynamicResource SurfaceBrush}"
                                 BorderBrush="{DynamicResource BorderBrush}"
                                 BorderThickness="1"
-                                CornerRadius="8"
-                                Padding="12">
+                                CornerRadius="14"
+                                Effect="{StaticResource FloatingCardShadow}"
+                                Padding="14">
                             <StackPanel>
                                 <DockPanel Margin="0,0,0,6">
                                     <ui:Button DockPanel.Dock="Right"
@@ -722,7 +737,7 @@
                                         <ColumnDefinition Width="8" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <ui:TextBox Grid.Column="0" Text="{Binding BorderColorText, UpdateSourceTrigger=PropertyChanged}" />
+                                    <ui:TextBox Grid.Column="0" Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding BorderColorText, UpdateSourceTrigger=PropertyChanged}" />
                                     <Button Grid.Column="2"
                                             Style="{StaticResource ColorSwatchButtonStyle}"
                                             Background="{Binding BorderSwatchBrush}"
@@ -753,6 +768,7 @@
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <ui:TextBox Grid.Column="0"
+                                                Style="{StaticResource PaperInputTextBoxStyle}"
                                                 Text="{Binding BorderImagePath, UpdateSourceTrigger=PropertyChanged}"
                                                 PlaceholderText="Sin imagen PNG" />
                                     <ui:Button Grid.Column="2"

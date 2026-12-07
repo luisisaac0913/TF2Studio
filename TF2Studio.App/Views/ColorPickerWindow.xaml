@@ -53,22 +53,24 @@
 
                     <Border Grid.Column="0"
                             Height="62"
-                            CornerRadius="8"
+                            CornerRadius="10"
                             BorderBrush="{DynamicResource BorderStrongBrush}"
                             BorderThickness="1"
-                            Background="#1E2430">
-                        <Border Background="{Binding PreviewBrush}" CornerRadius="7" />
+                            Background="#14171F">
+                        <Border Background="{Binding PreviewBrush}" CornerRadius="9" />
                     </Border>
 
                     <StackPanel Grid.Column="2" VerticalAlignment="Center">
                         <TextBlock Text="Formato TF2 (R G B A)" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
-                        <ui:TextBox Text="{Binding RgbaText, UpdateSourceTrigger=PropertyChanged}"
+                        <ui:TextBox Style="{StaticResource PaperInputTextBoxStyle}"
+                                    Text="{Binding RgbaText, UpdateSourceTrigger=PropertyChanged}"
                                     PlaceholderText="235 226 202 255" />
                     </StackPanel>
 
                     <StackPanel Grid.Column="4" VerticalAlignment="Center">
                         <TextBlock Text="Hexadecimal (#AARRGGBB)" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
-                        <ui:TextBox Text="{Binding HexText, UpdateSourceTrigger=PropertyChanged}"
+                        <ui:TextBox Style="{StaticResource PaperInputTextBoxStyle}"
+                                    Text="{Binding HexText, UpdateSourceTrigger=PropertyChanged}"
                                     PlaceholderText="#FFEBE2CA" />
                     </StackPanel>
                 </Grid>
@@ -83,10 +85,8 @@
 
                     <!-- Paleta rápida TF2 sin texto, solo cuadros con ToolTip -->
                     <Border Grid.Column="0"
-                            Background="{DynamicResource SurfaceBrush}"
-                            BorderBrush="{DynamicResource BorderBrush}"
-                            BorderThickness="1"
-                            CornerRadius="8"
+                            Style="{StaticResource FloatingCardBorderStyle}"
+                            CornerRadius="12"
                             Padding="12">
                         <StackPanel>
                             <TextBlock Text="Paleta rápida de TF2"

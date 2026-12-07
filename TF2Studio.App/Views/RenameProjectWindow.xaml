@@ -44,7 +44,8 @@
                            Style="{StaticResource BodyTextStyle}"
                            FontWeight="SemiBold"
                            Margin="0,0,0,6" />
-                <ui:TextBox Text="{Binding NewName, UpdateSourceTrigger=PropertyChanged}" />
+                <ui:TextBox Style="{StaticResource PaperInputTextBoxStyle}"
+                            Text="{Binding NewName, UpdateSourceTrigger=PropertyChanged}" />
                 <TextBlock Text="{Binding ValidationMessage}"
                            Foreground="{DynamicResource DangerBrush}"
                            FontSize="12"
