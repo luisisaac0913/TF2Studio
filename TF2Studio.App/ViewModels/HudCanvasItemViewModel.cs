@@ -107,6 +107,7 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
     private bool _isAutoPreviewVisible;
     private bool _isSyncingFromModel;
     private bool _isCommittingBounds;
+    private bool _lastUseMinmode;
     private double _lastSubElementsWidth;
     private double _lastSubElementsHeight;
 
@@ -391,6 +392,7 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
     public void SyncFromModel(bool useMinmode)
     {
         _isSyncingFromModel = true;
+        _lastUseMinmode = useMinmode;
         try
         {
             var isHiddenShown = IsVisibleOnCanvas && (!Model.Visible || Model.IsHiddenByUser || Model.Alpha == 0);
@@ -839,9 +841,15 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
 
     private void RecalculateSubElementsForSize(double targetWidth, double targetHeight)
     {
+        if (Model.PreviewTemplateBlock is { } previewBlock)
+        {
+            HudScreenParser.PopulateSubElements(_layoutResolver, Model, previewBlock, targetWidth, targetHeight, _lastUseMinmode);
+            return;
+        }
+
         if (Model.SourceBlock is not null)
         {
-            HudScreenParser.PopulateSubElements(_layoutResolver, Model, Model.SourceBlock, targetWidth, targetHeight);
+            HudScreenParser.PopulateSubElements(_layoutResolver, Model, Model.SourceBlock, targetWidth, targetHeight, _lastUseMinmode);
             return;
         }
 

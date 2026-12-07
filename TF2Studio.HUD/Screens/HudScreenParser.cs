@@ -32,7 +32,8 @@ public sealed class HudScreenParser
         "HudPlayerHealth",
         "scores",
         "LoadingDialog",
-        "HudChat"
+        "HudChat",
+        "ObjectiveStatusEscort"
     };
 
     private static readonly HashSet<string> PromotedParentContainerNames = new(StringComparer.OrdinalIgnoreCase)
@@ -47,7 +48,12 @@ public sealed class HudScreenParser
         "HudWeaponAmmo",
         "HudMedicCharge",
         "HudItemEffectMeter",
-        "TopBar"
+        "TopBar",
+        "HudMenuEngyBuild",
+        "HudMenuEngyDestroy",
+        "HudMenuSpyDisguise",
+        "HudKothTimeStatus",
+        "ObjectiveStatusEscort"
     };
 
     private static readonly HashSet<string> RootLockedContainerNames = new(StringComparer.OrdinalIgnoreCase)
@@ -83,7 +89,11 @@ public sealed class HudScreenParser
         ["hudammoweapons.res"] = "HudWeaponAmmo",
         ["hudmediccharge.res"] = "HudMedicCharge",
         ["huditemeffectmeter.res"] = "HudItemEffectMeter",
-        ["targetid.res"] = "CMainTargetID"
+        ["targetid.res"] = "CMainTargetID",
+        ["hudmenuengybuild.res"] = "HudMenuEngyBuild",
+        ["hudmenuengydestroy.res"] = "HudMenuEngyDestroy",
+        ["hudmenuspydisguise.res"] = "HudMenuSpyDisguise",
+        ["hudobjectivekothtimepanel.res"] = "HudKothTimeStatus"
     };
 
     private static readonly Dictionary<string, (string XPos, string YPos, string Wide, string Tall)> DefaultContainerBounds =
@@ -97,7 +107,12 @@ public sealed class HudScreenParser
             ["TopBar"] = ("0", "0", "f0", "35"),
             ["scores"] = ("c-300", "17", "600", "426"),
             ["LoadingDialog"] = ("322", "249", "380", "220"),
-            ["HudChat"] = ("10", "275", "280", "120")
+            ["HudChat"] = ("10", "275", "280", "120"),
+            ["HudMenuEngyBuild"] = ("c-225", "c-55", "450", "195"),
+            ["HudMenuEngyDestroy"] = ("c-225", "c-59", "450", "200"),
+            ["HudMenuSpyDisguise"] = ("c-235", "c-52", "470", "200"),
+            ["HudKothTimeStatus"] = ("c-100", "0", "200", "160"),
+            ["ObjectiveStatusEscort"] = ("c-200", "r150", "400", "150")
         };
 
     private const double CorruptedContainerMaxWidth = 2000.0;
@@ -424,12 +439,21 @@ public sealed class HudScreenParser
         ResolvePinnedChainsTopologically(screenDoc.Elements, elementsByKey, useMinmode: false);
         MatchmakingTopBarSync.ApplyDynamicPreviewFollow(screenDoc);
 
-        // Resolver subelementos respecto al tamaño final del elemento padre
+        // Resolver subelementos respecto al tamaño final del elemento padre (incluyendo tarjetas Engineer/Spy externas)
+        var cardTemplateCache = new Dictionary<string, VdfBlockNode>(StringComparer.OrdinalIgnoreCase);
         foreach (var element in screenDoc.Elements)
         {
             if (element.SourceBlock is not null && !PromotedParentContainerNames.Contains(element.Id))
             {
-                PopulateSubElements(_layoutResolver, element, element.SourceBlock);
+                if (!element.SourceBlock.Blocks.Any(IsVisualElementBlock))
+                {
+                    element.PreviewTemplateBlock = TryResolveClassMenuCardTemplateBlock(
+                        fullPath,
+                        element.Id,
+                        cardTemplateCache);
+                }
+
+                PopulateSubElements(_layoutResolver, element, element.PreviewTemplateBlock ?? element.SourceBlock);
             }
         }
 
@@ -585,12 +609,13 @@ public sealed class HudScreenParser
         ResolvePinnedChainsTopologically(screenDoc.Elements, elementsByKey, useMinmode);
         MatchmakingTopBarSync.ApplyDynamicPreviewFollow(screenDoc);
 
-        // 5. Actualizar subelementos con el tamaño actual
+        // 5. Actualizar subelementos con el tamaño actual y el estado normal / *_minmode
         foreach (var el in screenDoc.Elements)
         {
-            if (el.SourceBlock is not null && !PromotedParentContainerNames.Contains(el.Id))
+            var effectiveBlock = el.PreviewTemplateBlock ?? el.SourceBlock;
+            if (effectiveBlock is not null && !PromotedParentContainerNames.Contains(el.Id))
             {
-                PopulateSubElements(_layoutResolver, el, el.SourceBlock);
+                PopulateSubElements(_layoutResolver, el, effectiveBlock, useMinmode: useMinmode);
             }
             else if (el.IsKillfeedPanel || el.IsDamageAccountPanel)
             {
@@ -1480,8 +1505,18 @@ public sealed class HudScreenParser
                     minCanvasX < 9000 &&
                     minRect.Width <= CorruptedContainerMaxWidth)
                 {
-                    minX = Math.Min(minX, minCanvasX);
-                    minY = Math.Min(minY, minCanvasY);
+                    // No expandir hacia arriba/izquierda por desplazamientos negativos nativos de *_minmode (p. ej. KOTH -14)
+                    // salvo cuando el usuario haya movido explícitamente el hijo.
+                    if (child.BoundsModifiedByUser || minRect.X >= 0)
+                    {
+                        minX = Math.Min(minX, minCanvasX);
+                    }
+
+                    if (child.BoundsModifiedByUser || minRect.Y >= 0)
+                    {
+                        minY = Math.Min(minY, minCanvasY);
+                    }
+
                     maxX = Math.Max(maxX, minCanvasX + minRect.Width);
                     maxY = Math.Max(maxY, minCanvasY + minRect.Height);
                 }
@@ -1896,6 +1931,7 @@ public sealed class HudScreenParser
     private static bool IsVisualElementBlock(VdfBlockNode block)
     {
         if (string.IsNullOrWhiteSpace(block.Key) ||
+            block.Key.StartsWith("if_", StringComparison.OrdinalIgnoreCase) ||
             NonVisualBlockNames.Contains(block.Key) ||
             block.Key.EndsWith("_kv", StringComparison.OrdinalIgnoreCase))
         {
@@ -2182,7 +2218,8 @@ public sealed class HudScreenParser
         HudVisualElement parent,
         VdfBlockNode block,
         double? containerWidth = null,
-        double? containerHeight = null)
+        double? containerHeight = null,
+        bool useMinmode = false)
     {
         ArgumentNullException.ThrowIfNull(layoutResolver);
         ArgumentNullException.ThrowIfNull(parent);
@@ -2195,15 +2232,20 @@ public sealed class HudScreenParser
             return;
         }
 
+        var effectiveBlock = block.Blocks.Any(IsVisualElementBlock)
+            ? block
+            : parent.PreviewTemplateBlock ?? block;
+
         CollectSubElementsRecursive(
             layoutResolver,
             parent,
-            block,
+            effectiveBlock,
             offsetX: 0,
             offsetY: 0,
             containerWidth: containerWidth ?? parent.CanvasWidth,
             containerHeight: containerHeight ?? parent.CanvasHeight,
             inheritedDrawColor: parent.ImageDrawColorRaw,
+            useMinmode: useMinmode,
             depth: 0);
     }
 
@@ -2216,6 +2258,7 @@ public sealed class HudScreenParser
         double containerWidth,
         double containerHeight,
         string? inheritedDrawColor,
+        bool useMinmode,
         int depth)
     {
         if (depth > 3)
@@ -2236,11 +2279,17 @@ public sealed class HudScreenParser
                 subBlock.GetPropertyValue("ypos") ?? "0",
                 subBlock.GetPropertyValue("wide") ?? "16",
                 subBlock.GetPropertyValue("tall") ?? "16",
+                subBlock.GetPropertyValue("xpos_minmode"),
+                subBlock.GetPropertyValue("ypos_minmode"),
+                subBlock.GetPropertyValue("wide_minmode"),
+                subBlock.GetPropertyValue("tall_minmode"),
+                useMinmode,
                 Math.Max(16, containerWidth),
                 Math.Max(16, containerHeight));
 
             var subDrawColor = subBlock.GetPropertyValue("drawColor")
                 ?? subBlock.GetPropertyValue("image_drawcolor")
+                ?? subBlock.GetPropertyValue("iconColor")
                 ?? (string.Equals(subBlock.Key, "SubImage", StringComparison.OrdinalIgnoreCase)
                     ? inheritedDrawColor
                     : null);
@@ -2263,10 +2312,12 @@ public sealed class HudScreenParser
                 Height = subRect.Height,
                 ZPos = subZPos,
                 Visible = subVisible,
-                Font = subBlock.GetPropertyValue("font"),
+                Font = useMinmode
+                    ? subBlock.GetPropertyValue("font_minmode") ?? subBlock.GetPropertyValue("font")
+                    : subBlock.GetPropertyValue("font"),
                 LabelText = subBlock.GetPropertyValue("labelText"),
                 TextAlignmentRaw = subBlock.GetPropertyValue("textAlignment"),
-                Image = subBlock.GetPropertyValue("image"),
+                Image = subBlock.GetPropertyValue("image") ?? subBlock.GetPropertyValue("icon"),
                 ScaleImage = ParseBoolFlag(subBlock.GetPropertyValue("scaleImage"), defaultValue: true),
                 ImageDrawColorRaw = subDrawColor,
                 BorderName = subBlock.GetPropertyValue("border")
@@ -2292,7 +2343,173 @@ public sealed class HudScreenParser
                     subRect.Width,
                     subRect.Height,
                     subDrawColor,
+                    useMinmode,
                     depth + 1);
+            }
+        }
+    }
+
+    private static readonly string[] EngineerSlotPrefixes = ["sentry", "dispenser", "tele_entrance", "tele_exit"];
+    private static readonly string[] SpyClassPrefixes = ["scout", "soldier", "pyro", "demoman", "heavy", "engineer", "medic", "sniper", "spy"];
+
+    private VdfBlockNode? TryResolveClassMenuCardTemplateBlock(
+        string screenFilePath,
+        string elementId,
+        Dictionary<string, VdfBlockNode> cache)
+    {
+        var dir = Path.GetDirectoryName(screenFilePath);
+        if (string.IsNullOrWhiteSpace(dir))
+        {
+            return null;
+        }
+
+        var screenFileName = Path.GetFileName(screenFilePath);
+        var cardFileName = ResolveClassMenuCardFileName(screenFileName, elementId);
+        if (string.IsNullOrWhiteSpace(cardFileName))
+        {
+            return null;
+        }
+
+        var candidatePath = Path.GetFullPath(Path.Combine(dir, cardFileName));
+        if (!File.Exists(candidatePath))
+        {
+            return null;
+        }
+
+        if (cache.TryGetValue(candidatePath, out var cached))
+        {
+            return cached;
+        }
+
+        var merged = LoadMergedCardTemplateRoot(candidatePath, depth: 0);
+        if (merged is not null)
+        {
+            cache[candidatePath] = merged;
+        }
+
+        return merged;
+    }
+
+    private static string? ResolveClassMenuCardFileName(string screenFileName, string elementId)
+    {
+        if (string.Equals(screenFileName, "hudmenuengybuild.res", StringComparison.OrdinalIgnoreCase))
+        {
+            return ResolveIndexedSlotFile(elementId,
+                ("active_item_", "_active.res"),
+                ("already_built_item_", "_already_built.res"),
+                ("cant_afford_item_", "_cant_afford.res"),
+                ("unavailable_item_", "_unavailable.res"));
+        }
+
+        if (string.Equals(screenFileName, "hudmenuengydestroy.res", StringComparison.OrdinalIgnoreCase))
+        {
+            return ResolveIndexedSlotFile(elementId,
+                ("active_item_", "_active.res"),
+                ("inactive_item_", "_inactive.res"),
+                ("unavailable_item_", "_inactive.res"));
+        }
+
+        if (string.Equals(screenFileName, "hudmenuspydisguise.res", StringComparison.OrdinalIgnoreCase))
+        {
+            return ResolveIndexedClassFile(elementId,
+                ("class_item_red_", "_red.res"),
+                ("class_item_blue_", "_blue.res"));
+        }
+
+        return null;
+    }
+
+    private static string? ResolveIndexedSlotFile(string elementId, params (string Prefix, string Suffix)[] mappings)
+    {
+        foreach (var (prefix, suffix) in mappings)
+        {
+            if (elementId.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&
+                int.TryParse(elementId[prefix.Length..], NumberStyles.Integer, CultureInfo.InvariantCulture, out var index) &&
+                index >= 1 && index <= EngineerSlotPrefixes.Length)
+            {
+                return $"{EngineerSlotPrefixes[index - 1]}{suffix}";
+            }
+        }
+
+        return null;
+    }
+
+    private static string? ResolveIndexedClassFile(string elementId, params (string Prefix, string Suffix)[] mappings)
+    {
+        foreach (var (prefix, suffix) in mappings)
+        {
+            if (elementId.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&
+                int.TryParse(elementId[prefix.Length..], NumberStyles.Integer, CultureInfo.InvariantCulture, out var index) &&
+                index >= 1 && index <= SpyClassPrefixes.Length)
+            {
+                return $"{SpyClassPrefixes[index - 1]}{suffix}";
+            }
+        }
+
+        return null;
+    }
+
+    private VdfBlockNode? LoadMergedCardTemplateRoot(string cardPath, int depth)
+    {
+        if (depth >= MaxBaseDepth || !File.Exists(cardPath))
+        {
+            return null;
+        }
+
+        var doc = _parser.Parse(File.ReadAllText(cardPath));
+        var merged = new VdfBlockNode("CardPreview");
+        var dir = Path.GetDirectoryName(cardPath);
+
+        if (!string.IsNullOrEmpty(dir))
+        {
+            foreach (var directive in doc.Children.OfType<VdfDirectiveNode>())
+            {
+                var baseRel = ExtractBaseDirectivePath(directive.RawDirective);
+                if (string.IsNullOrWhiteSpace(baseRel))
+                {
+                    continue;
+                }
+
+                var basePath = Path.GetFullPath(Path.Combine(dir, baseRel));
+                if (LoadMergedCardTemplateRoot(basePath, depth + 1) is { } baseRoot)
+                {
+                    MergeCardChildBlocks(merged, baseRoot);
+                }
+            }
+        }
+
+        var root = ResolveElementsRootBlock(doc.FirstRootBlock);
+        if (root is not null)
+        {
+            MergeCardChildBlocks(merged, root);
+        }
+
+        return merged;
+    }
+
+    private static void MergeCardChildBlocks(VdfBlockNode targetRoot, VdfBlockNode sourceRoot)
+    {
+        foreach (var child in sourceRoot.Blocks)
+        {
+            var existing = targetRoot.FindBlock(child.Key);
+            if (existing is null)
+            {
+                var clone = new VdfBlockNode(child.Key, child.Condition);
+                foreach (var prop in child.Properties)
+                {
+                    clone.Children.Add(new VdfPropertyNode(prop.Key, prop.Value, prop.Condition));
+                }
+
+                targetRoot.AddBlock(clone);
+                continue;
+            }
+
+            foreach (var prop in child.Properties)
+            {
+                if (string.IsNullOrWhiteSpace(prop.Condition))
+                {
+                    existing.SetProperty(prop.Key, prop.Value);
+                }
             }
         }
     }
