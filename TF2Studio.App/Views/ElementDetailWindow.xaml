@@ -637,9 +637,28 @@
                             <ui:TextBox Grid.Column="2" Text="{Binding YValue, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="Y" IsEnabled="{Binding CanMoveOrResize}" />
                             <ui:TextBox Grid.Column="4" Text="{Binding ZPosValue, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="zpos" />
                         </Grid>
+                        <TextBlock Text="{Binding PositionLockedNoticeText}"
+                                   Style="{StaticResource MutedTextStyle}"
+                                   TextWrapping="Wrap"
+                                   Margin="0,-4,0,10"
+                                   Visibility="{Binding IsPositionLocked, Converter={StaticResource BoolToVisibilityConverter}}" />
+                        <TextBlock Text="{Binding PositionSyncNoticeText}"
+                                   Style="{StaticResource MutedTextStyle}"
+                                   TextWrapping="Wrap"
+                                   Margin="0,-4,0,10"
+                                   Visibility="{Binding HasPositionSyncNotice, Converter={StaticResource BoolToVisibilityConverter}}" />
 
                         <TextBlock Text="Texto" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
                         <ui:TextBox Text="{Binding LabelText, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,10" />
+
+                        <StackPanel Visibility="{Binding IsActionButton, Converter={StaticResource BoolToVisibilityConverter}}"
+                                    Margin="0,0,0,10">
+                            <TextBlock Text="Acción del botón (TF2)" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
+                            <ComboBox ItemsSource="{Binding AvailableMenuActions}"
+                                      DisplayMemberPath="DisplayName"
+                                      SelectedValuePath="CommandValue"
+                                      SelectedValue="{Binding ActionCommand, Mode=TwoWay}" />
+                        </StackPanel>
 
                         <TextBlock Text="Imagen del elemento (PNG → .vtf)" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
                         <Grid Margin="0,0,0,10">

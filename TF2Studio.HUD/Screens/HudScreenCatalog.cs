@@ -22,8 +22,11 @@ public static class HudScreenCatalog
         new("store", MenuCategory, "Tienda", "resource/ui/econ/store/v2/storepanel.res"),
         new("mode_selector", MenuCategory, "Selector de modo", "resource/ui/matchmakingdashboard.res"),
         new("class_select", MenuCategory, "Clase", "resource/ui/classselection.res"),
+        new("team_menu", MenuCategory, "Selector de equipo", "resource/ui/teammenu.res"),
         new("loadout", MenuCategory, "Equipamiento", "resource/ui/classloadoutpanel.res"),
         new("main_menu", MenuCategory, "Menú principal", "resource/ui/mainmenuoverride.res"),
+        new("loading_stats", MenuCategory, "Pantalla de carga y estadísticas", "resource/ui/statsummary.res"),
+        new("loading_dialog", MenuCategory, "Barra de carga", "resource/loadingdialog.res"),
 
         // En partida
         new("health", InGameCategory, "Salud", "resource/ui/hudplayerhealth.res"),
@@ -35,6 +38,7 @@ public static class HudScreenCatalog
         new("item_effect_meter", InGameCategory, "Medidor de ítem / clase", "resource/ui/huditemeffectmeter.res"),
         new("target_id", InGameCategory, "Target ID (Al apuntar)", "resource/ui/targetid.res"),
         new("killfeed", InGameCategory, "Killfeed (Registro de bajas)", "scripts/hudlayout.res", TargetBlockName: "HudDeathNotice"),
+        new("in_game_chat", InGameCategory, "Chat en partida", "resource/ui/basechat.res"),
         new("freeze_panel", InGameCategory, "Panel de muerte", "resource/ui/freezepanel_basic.res"),
         new("spectator_health", InGameCategory, "Salud de espectador", "resource/ui/spectatorguihealth.res")
     ];

@@ -50,7 +50,8 @@ public sealed record HudElementSnapshot(
     string? YPosMinmodeRaw = null,
     string? WideMinmodeRaw = null,
     string? TallMinmodeRaw = null,
-    bool MinmodeBoundsModifiedByUser = false);
+    bool MinmodeBoundsModifiedByUser = false,
+    string? CommandRaw = null);
 
 public sealed partial class HudSubElementRenderItem : ObservableObject
 {
@@ -230,7 +231,9 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
     public bool IsRectangleKind => Kind == HudElementKind.Rectangle;
     public bool IsCircleKind => Kind == HudElementKind.Circle;
     public bool IsImageOrGifKind => Kind is HudElementKind.Image or HudElementKind.Gif;
-    public bool IsGenericControlKind => Kind == HudElementKind.Control;
+    public bool IsActionButtonKind => Kind == HudElementKind.ActionButton;
+    public bool IsGenericControlKind => Kind is HudElementKind.Control or HudElementKind.ActionButton;
+    public double PreviewFallbackFontSize => IsActionButtonKind ? PreviewFontSize : 11.0;
     public bool IsListPanelControl => Model.ControlName.Contains("ListPanel", StringComparison.OrdinalIgnoreCase);
     public bool IsButtonWithLabel => Model.ControlName.Contains("Button", StringComparison.OrdinalIgnoreCase) &&
                                      !string.IsNullOrWhiteSpace(LabelText);
@@ -238,7 +241,9 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
     public bool HasResolvedBorderImage => !string.IsNullOrWhiteSpace(PreviewBorderImagePath) || PreviewBorderImageSource is not null;
     public bool HasVisibleSubElements => PreviewSubElements.Count > 0;
     public bool HasParentContainer => !string.IsNullOrWhiteSpace(Model.ParentContainerId);
-    public bool CanMoveOrResize => !Model.IsRootScreenLocked;
+    public bool IsPositionLocked => Model.IsPositionLocked;
+    public bool CanMoveOrResize => !Model.IsRootScreenLocked && !Model.IsPositionLocked;
+    internal bool IsProgrammaticBoundsSync => _isSyncingFromModel || _isCommittingBounds;
     public int CanvasZPos => HudPreviewVisibilityPolicy.ResolveCanvasZPos(Model, ZPos);
     public bool ShowHiddenOutline => IsVisibleOnCanvas && (!Model.Visible || Model.IsHiddenByUser || Model.Alpha == 0);
     public Brush HiddenOutlineBrush => Model.IsHiddenByUser ? UserHiddenOutlineBrush : StockHiddenOutlineBrush;
@@ -252,6 +257,7 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
             HudElementKind.Circle => "Círculo",
             HudElementKind.Image => "Imagen",
             HudElementKind.Gif => "GIF",
+            HudElementKind.ActionButton => "Botón",
             _ => "Control"
         };
     public bool CanToggleLayerVisibility => !Model.IsRootScreenLocked && !Model.IsHudLayoutContainer;
@@ -312,11 +318,16 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
         bool showHiddenElements,
         bool isAutoPreviewVisible = false,
         bool isSuppressedByOverlap = false,
-        bool isContextualVisible = true)
+        bool isContextualVisible = true,
+        bool showUserHiddenElements = false)
     {
         _isAutoPreviewVisible = isAutoPreviewVisible;
+        var showHiddenMatch = HudPreviewVisibilityPolicy.ShouldShowHiddenElement(
+            Model,
+            showHiddenElements,
+            showUserHiddenElements);
         IsVisibleOnCanvas = isContextualVisible &&
-                            ((Visible && !isSuppressedByOverlap) || showHiddenElements || _isAutoPreviewVisible);
+                            ((Visible && !isSuppressedByOverlap) || showHiddenMatch || _isAutoPreviewVisible);
         ShowHiddenPreviewBadge = ShowHiddenOutline;
         RefreshHiddenHitboxMinimumSize();
         RefreshPreviewOpacity();
@@ -453,18 +464,44 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
 
     public void UpdateParentContainerOffset(double parentX, double parentY, double parentW, double parentH)
     {
-        var localX = CanvasX - Model.ParentOffsetX;
-        var localY = CanvasY - Model.ParentOffsetY;
+        var prevSync = _isSyncingFromModel;
+        _isSyncingFromModel = true;
+        try
+        {
+            var localX = CanvasX - Model.ParentOffsetX;
+            var localY = CanvasY - Model.ParentOffsetY;
 
-        Model.ParentOffsetX = parentX;
-        Model.ParentOffsetY = parentY;
-        Model.ParentContainerWidth = parentW;
-        Model.ParentContainerHeight = parentH;
+            Model.ParentOffsetX = parentX;
+            Model.ParentOffsetY = parentY;
+            Model.ParentContainerWidth = parentW;
+            Model.ParentContainerHeight = parentH;
 
-        CanvasX = Math.Round(parentX + localX, 1);
-        CanvasY = Math.Round(parentY + localY, 1);
-        Model.CanvasX = CanvasX;
-        Model.CanvasY = CanvasY;
+            CanvasX = Math.Round(parentX + localX, 1);
+            CanvasY = Math.Round(parentY + localY, 1);
+            Model.CanvasX = CanvasX;
+            Model.CanvasY = CanvasY;
+        }
+        finally
+        {
+            _isSyncingFromModel = prevSync;
+        }
+    }
+
+    internal void ApplyLiveDynamicPreviewPosition(double x, double y)
+    {
+        var prevSync = _isSyncingFromModel;
+        _isSyncingFromModel = true;
+        try
+        {
+            CanvasX = Math.Round(x, 1);
+            CanvasY = Math.Round(y, 1);
+            Model.CanvasX = CanvasX;
+            Model.CanvasY = CanvasY;
+        }
+        finally
+        {
+            _isSyncingFromModel = prevSync;
+        }
     }
 
     public void CommitBoundsToModel() => CommitBoundsToModel(isMinmode: false);
@@ -591,7 +628,8 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
         Model.YPosMinmodeRaw,
         Model.WideMinmodeRaw,
         Model.TallMinmodeRaw,
-        Model.MinmodeBoundsModifiedByUser);
+        Model.MinmodeBoundsModifiedByUser,
+        Model.CommandRaw);
 
     public void ApplySnapshot(HudElementSnapshot snapshot)
     {
@@ -615,6 +653,7 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
         Model.FillColorRaw = snapshot.FillColorRaw;
         Model.Font = snapshot.Font;
         Model.LabelText = snapshot.LabelText;
+        Model.CommandRaw = snapshot.CommandRaw;
         Model.Image = snapshot.Image;
         Model.ImageModifiedByUser = snapshot.ImageModifiedByUser;
         Model.ScaleImage = snapshot.ScaleImage;

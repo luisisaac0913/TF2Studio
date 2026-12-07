@@ -570,5 +570,455 @@ public sealed class Phase17LockHideAndTopBarTests : IDisposable
         Assert.Equal("250", savedContainer.GetPropertyValue("wide"));
         Assert.Equal("120", savedContainer.GetPropertyValue("tall"));
     }
+
+    [Fact]
+    public async Task MovingTopBarChildAndPinnedControl_ClearsPinCornerAndPinToSiblingAnchors()
+    {
+        var projectDir = Path.Combine(_tempRoot, "TopBarMoveHud");
+        var uiDir = Path.Combine(projectDir, "resource", "ui");
+        Directory.CreateDirectory(uiDir);
+
+        var dashPath = Path.Combine(uiDir, "matchmakingdashboard.res");
+        File.Copy(ResolveTemplateFile(Path.Combine("resource", "ui", "matchmakingdashboard.res")), dashPath, overwrite: true);
+
+        var vdfParser = new VdfParser();
+        var hudService = new HudScreenService(
+            vdfParser,
+            new VdfSerializer(),
+            new HudScreenParser(vdfParser, new VguiLayoutResolver()));
+
+        var project = new StudioProject
+        {
+            Id = Guid.NewGuid(),
+            Name = "TopBarMoveHud",
+            Type = ProjectType.Hud,
+            RootDirectory = projectDir,
+            ProjectFilePath = Path.Combine(projectDir, "TopBarMoveHud.tf2studio.json")
+        };
+
+        var dashDoc = (await hudService.LoadScreenAsync(project, HudScreenCatalog.FindById("mode_selector")!)).Value!;
+        var findButton = dashDoc.Elements.Single(e => e.Id == "FindAGameButton");
+        findButton.CanvasX = findButton.ParentOffsetX + 420;
+        findButton.XPosRaw = "420";
+        findButton.BoundsModifiedByUser = true;
+
+        Assert.True((await hudService.SaveScreenAsync(dashDoc)).IsSuccess);
+
+        var savedDash = vdfParser.Parse(await File.ReadAllTextAsync(dashPath));
+        var topBarBlock = savedDash.FirstRootBlock!.FindBlock("TopBar")!;
+        var savedFind = topBarBlock.FindBlock("FindAGameButton")!;
+        var savedQuit = topBarBlock.FindBlock("QuitButton")!;
+
+        Assert.Equal("420", savedFind.GetPropertyValue("xpos"));
+        Assert.Equal("0", savedFind.GetPropertyValue("pinCorner"));
+        Assert.Equal("0", savedFind.GetPropertyValue("autoResize"));
+        Assert.Null(savedFind.FindProperty("pin_to_sibling"));
+        Assert.Null(savedFind.FindProperty("pin_corner_to_sibling"));
+        Assert.Null(savedFind.FindProperty("pin_to_sibling_corner"));
+        Assert.Equal("0", topBarBlock.GetPropertyValue("pinCorner"));
+        Assert.Equal("0", topBarBlock.GetPropertyValue("autoResize"));
+        Assert.Equal("3", savedQuit.GetPropertyValue("pinCorner"));
+
+        // También probar limpieza de pin_to_sibling / pin_to_sibling_corner / pin_corner_to_sibling al mover manualmente
+        var pinnedResPath = Path.Combine(uiDir, "pinnedtest.res");
+        await File.WriteAllTextAsync(pinnedResPath, """
+            "Resource/UI/PinnedTest.res"
+            {
+                "AnchorBtn"
+                {
+                    "ControlName" "CExButton"
+                    "fieldName" "AnchorBtn"
+                    "xpos" "100"
+                    "ypos" "100"
+                    "wide" "80"
+                    "tall" "24"
+                    "visible" "1"
+                }
+                "FollowerBtn"
+                {
+                    "ControlName" "CExButton"
+                    "fieldName" "FollowerBtn"
+                    "xpos" "10"
+                    "ypos" "0"
+                    "wide" "80"
+                    "tall" "24"
+                    "visible" "1"
+                    "pin_to_sibling" "AnchorBtn"
+                    "pin_to_sibling_corner" "1"
+                    "pin_corner_to_sibling" "0"
+                }
+            }
+            """, Encoding.UTF8);
+
+        var customDef = new HudScreenDefinition("pinned_test", "Menú", "Prueba", "resource/ui/pinnedtest.res");
+        var pinnedDoc = (await hudService.LoadScreenAsync(project, customDef)).Value!;
+        var follower = pinnedDoc.Elements.Single(e => e.Id == "FollowerBtn");
+        follower.XPosRaw = "260";
+        follower.YPosRaw = "180";
+        follower.BoundsModifiedByUser = true;
+
+        Assert.True((await hudService.SaveScreenAsync(pinnedDoc)).IsSuccess);
+
+        var reparsedPinned = vdfParser.Parse(await File.ReadAllTextAsync(pinnedResPath));
+        var savedFollower = reparsedPinned.FirstRootBlock!.FindBlock("FollowerBtn")!;
+        Assert.Equal("260", savedFollower.GetPropertyValue("xpos"));
+        Assert.Equal("180", savedFollower.GetPropertyValue("ypos"));
+        Assert.Null(savedFollower.FindProperty("pin_to_sibling"));
+        Assert.Null(savedFollower.FindProperty("pin_to_sibling_corner"));
+        Assert.Null(savedFollower.FindProperty("pin_corner_to_sibling"));
+    }
+
+    [Fact]
+    public async Task MovingTopBarChildBelowOriginalHeight_ExpandsTopBarAndDashboard_PreservesBackdropSizes_AndKeepsMouseInputEnabled()
+    {
+        var projectDir = Path.Combine(_tempRoot, "TopBarExpandHud");
+        var uiDir = Path.Combine(projectDir, "resource", "ui");
+        Directory.CreateDirectory(uiDir);
+
+        var dashPath = Path.Combine(uiDir, "matchmakingdashboard.res");
+        File.Copy(ResolveTemplateFile(Path.Combine("resource", "ui", "matchmakingdashboard.res")), dashPath, overwrite: true);
+
+        var vdfParser = new VdfParser();
+        var hudService = new HudScreenService(
+            vdfParser,
+            new VdfSerializer(),
+            new HudScreenParser(vdfParser, new VguiLayoutResolver()));
+
+        var project = new StudioProject
+        {
+            Id = Guid.NewGuid(),
+            Name = "TopBarExpandHud",
+            Type = ProjectType.Hud,
+            RootDirectory = projectDir,
+            ProjectFilePath = Path.Combine(projectDir, "TopBarExpandHud.tf2studio.json")
+        };
+
+        var dashDoc = (await hudService.LoadScreenAsync(project, HudScreenCatalog.FindById("mode_selector")!)).Value!;
+        var findButton = dashDoc.Elements.Single(e => e.Id == "FindAGameButton");
+
+        // Mover FindAGameButton por debajo de y = 35 (y = 120, altura = 29 -> fondo = 149)
+        findButton.CanvasY = 120;
+        findButton.YPosRaw = "120";
+        findButton.BoundsModifiedByUser = true;
+
+        hudService.SyncContainerLayout(dashDoc);
+        Assert.True((await hudService.SaveScreenAsync(dashDoc)).IsSuccess);
+
+        var savedDash = vdfParser.Parse(await File.ReadAllTextAsync(dashPath));
+        var root = savedDash.FirstRootBlock!;
+        var mmBlock = root.FindBlock("MMDashboard")!;
+        var topBarBlock = root.FindBlock("TopBar")!;
+
+        Assert.Equal("149", topBarBlock.GetPropertyValue("tall"));
+        Assert.Equal("f0", topBarBlock.GetPropertyValue("wide"));
+        Assert.Equal("1", topBarBlock.GetPropertyValue("mouseinputenabled"));
+        Assert.Equal("0", topBarBlock.GetPropertyValue("pinCorner"));
+        Assert.Equal("0", topBarBlock.GetPropertyValue("autoResize"));
+
+        Assert.Equal("149", mmBlock.GetPropertyValue("tall"));
+        Assert.Equal("149", mmBlock.GetPropertyValue("expanded_height"));
+        Assert.Equal("1", mmBlock.GetPropertyValue("mouseinputenabled"));
+
+        // BGPanel, Gradient y OuterShadow conservan su altura original (~35 px) y no se estiran con TopBar
+        Assert.Equal("29", topBarBlock.FindBlock("Gradient")!.GetPropertyValue("tall"));
+        Assert.Equal("30", topBarBlock.FindBlock("BGPanel")!.GetPropertyValue("tall"));
+        Assert.Equal("35", topBarBlock.FindBlock("OuterShadow")!.GetPropertyValue("tall"));
+        Assert.Equal("0", topBarBlock.FindBlock("OuterShadow")!.GetPropertyValue("ypos"));
+
+        // FindAGameButton mantiene su alto de 29 px, queda en ypos=120 sin pin_to_sibling y con pinCorner/autoResize en 0
+        var savedFind = topBarBlock.FindBlock("FindAGameButton")!;
+        Assert.Equal("120", savedFind.GetPropertyValue("ypos"));
+        Assert.Equal("29", savedFind.GetPropertyValue("tall"));
+        Assert.Equal("1", savedFind.GetPropertyValue("mouseinputenabled"));
+        Assert.Equal("0", savedFind.GetPropertyValue("pinCorner"));
+        Assert.Equal("0", savedFind.GetPropertyValue("autoResize"));
+        Assert.Null(savedFind.FindProperty("pin_to_sibling"));
+        Assert.Null(savedFind.FindProperty("pin_corner_to_sibling"));
+        Assert.Null(savedFind.FindProperty("pin_to_sibling_corner"));
+
+        // Al recargar matchmakingdashboard.res, FindAGameButton conserva su posición exacta
+        var reloadedDash = (await hudService.LoadScreenAsync(project, HudScreenCatalog.FindById("mode_selector")!)).Value!;
+        var reloadedFind = reloadedDash.Elements.Single(e => e.Id == "FindAGameButton");
+        Assert.Equal(120, reloadedFind.CanvasY, precision: 1);
+        Assert.Equal(29, reloadedFind.CanvasHeight, precision: 1);
+
+        // Anclajes horizontales en otros hijos de TopBar se conservan intactos
+        Assert.Equal("cs-0.5", topBarBlock.FindBlock("QueueContainer")!.GetPropertyValue("xpos"));
+        Assert.Equal("rs1", topBarBlock.FindBlock("QuitButton")!.GetPropertyValue("xpos"));
+
+        // Al devolver el botón a y = 0, TopBar y MMDashboard regresan a tall = 35
+        findButton.CanvasY = 0;
+        findButton.YPosRaw = "0";
+        findButton.BoundsModifiedByUser = true;
+        hudService.SyncContainerLayout(dashDoc);
+        Assert.True((await hudService.SaveScreenAsync(dashDoc)).IsSuccess);
+
+        var shrunkDash = vdfParser.Parse(await File.ReadAllTextAsync(dashPath));
+        Assert.Equal("35", shrunkDash.FirstRootBlock!.FindBlock("TopBar")!.GetPropertyValue("tall"));
+        Assert.Equal("35", shrunkDash.FirstRootBlock!.FindBlock("MMDashboard")!.GetPropertyValue("tall"));
+        Assert.Equal("35", shrunkDash.FirstRootBlock!.FindBlock("MMDashboard")!.GetPropertyValue("expanded_height"));
+    }
+
+    [Fact]
+    public async Task DynamicTopBarControls_ArePositionLockedOnCanvas_WhileRemainingVisuallyEditable_AndQuitBgGradientStayFree()
+    {
+        var projectDir = Path.Combine(_tempRoot, "TopBarDynamicLockHud");
+        var uiDir = Path.Combine(projectDir, "resource", "ui");
+        Directory.CreateDirectory(uiDir);
+
+        var dashPath = Path.Combine(uiDir, "matchmakingdashboard.res");
+        File.Copy(ResolveTemplateFile(Path.Combine("resource", "ui", "matchmakingdashboard.res")), dashPath, overwrite: true);
+
+        var vdfParser = new VdfParser();
+        var hudService = new HudScreenService(
+            vdfParser,
+            new VdfSerializer(),
+            new HudScreenParser(vdfParser, new VguiLayoutResolver()));
+
+        var project = new StudioProject
+        {
+            Id = Guid.NewGuid(),
+            Name = "TopBarDynamicLockHud",
+            Type = ProjectType.Hud,
+            RootDirectory = projectDir,
+            ProjectFilePath = Path.Combine(projectDir, "TopBarDynamicLockHud.tf2studio.json")
+        };
+
+        var dashDoc = (await hudService.LoadScreenAsync(project, HudScreenCatalog.FindById("mode_selector")!)).Value!;
+
+        string[] lockedIds =
+        [
+            "ResumeButton",
+            "DisconnectButton",
+            "QueueContainer",
+            "PartySlot0",
+            "PartySlot1",
+            "PartySlot2",
+            "PartySlot3",
+            "PartySlot4",
+            "PartySlot5"
+        ];
+
+        foreach (var id in lockedIds)
+        {
+            var el = dashDoc.Elements.Single(e => e.Id == id);
+            Assert.True(el.IsPositionLocked, $"Se esperaba '{id}' con posición bloqueada.");
+            Assert.False(el.IsRootScreenLocked, $"'{id}' debe seguir seleccionable en el lienzo.");
+            Assert.True(HudPreviewVisibilityPolicy.ShouldIncludeInEditorCanvas(el));
+        }
+
+        string[] freeIds = ["FindAGameButton", "QuitButton", "BGPanel", "Gradient", "TopBar"];
+        foreach (var id in freeIds)
+        {
+            var el = dashDoc.Elements.Single(e => e.Id == id);
+            Assert.False(el.IsPositionLocked, $"Se esperaba '{id}' libre para arrastrar.");
+        }
+
+        // Las propiedades visuales (color, fuente, texto, imagen y visibilidad) siguen 100% editables en FindAGameButton
+        var findButton = dashDoc.Elements.Single(e => e.Id == "FindAGameButton");
+        var originalXRaw = findButton.XPosRaw;
+        var originalYRaw = findButton.YPosRaw;
+
+        findButton.BgColorRaw = "34 197 94 255";
+        findButton.BgColorModifiedByUser = true;
+        findButton.FgColorRaw = "255 255 255 255";
+        findButton.Font = "HudFontMediumBold";
+        findButton.LabelText = "JUGAR";
+        findButton.Image = "replay/thumbnails/custom_btn";
+        findButton.ImageModifiedByUser = true;
+
+        Assert.True((await hudService.SaveScreenAsync(dashDoc)).IsSuccess);
+
+        var savedDash = vdfParser.Parse(await File.ReadAllTextAsync(dashPath));
+        var savedFind = savedDash.FirstRootBlock!.FindBlock("TopBar")!.FindBlock("FindAGameButton")!;
+        Assert.Equal("34 197 94 255", savedFind.GetPropertyValue("bgcolor_override"));
+        Assert.Equal("255 255 255 255", savedFind.GetPropertyValue("fgcolor_override"));
+        Assert.Equal("HudFontMediumBold", savedFind.GetPropertyValue("font"));
+        Assert.Equal("JUGAR", savedFind.GetPropertyValue("labeltext"));
+        Assert.Equal("replay/thumbnails/custom_btn", savedFind.GetPropertyValue("image"));
+        Assert.Equal(originalXRaw, savedFind.GetPropertyValue("xpos"));
+        Assert.Equal(originalYRaw, savedFind.GetPropertyValue("ypos"));
+
+        // La visibilidad también sigue editable (ocultar y volver a mostrar)
+        findButton.Visible = false;
+        findButton.IsHiddenByUser = true;
+        Assert.True((await hudService.SaveScreenAsync(dashDoc)).IsSuccess);
+        var hiddenDash = vdfParser.Parse(await File.ReadAllTextAsync(dashPath));
+        var hiddenFind = hiddenDash.FirstRootBlock!.FindBlock("TopBar")!.FindBlock("FindAGameButton")!;
+        Assert.Equal("0", hiddenFind.GetPropertyValue("visible"));
+        Assert.Equal("1", hiddenFind.GetPropertyValue("tf2studio_hidden"));
+    }
+
+    [Fact]
+    public async Task MovingTopBarAndQuitButton_ExpandsDashboardSafely_AndPreviewsFindAndResumeFollowing()
+    {
+        var projectDir = Path.Combine(_tempRoot, "TopBarAndQuitPreviewHud");
+        var uiDir = Path.Combine(projectDir, "resource", "ui");
+        Directory.CreateDirectory(uiDir);
+
+        var dashPath = Path.Combine(uiDir, "matchmakingdashboard.res");
+        File.Copy(ResolveTemplateFile(Path.Combine("resource", "ui", "matchmakingdashboard.res")), dashPath, overwrite: true);
+
+        var vdfParser = new VdfParser();
+        var hudService = new HudScreenService(
+            vdfParser,
+            new VdfSerializer(),
+            new HudScreenParser(vdfParser, new VguiLayoutResolver()));
+
+        var project = new StudioProject
+        {
+            Id = Guid.NewGuid(),
+            Name = "TopBarAndQuitPreviewHud",
+            Type = ProjectType.Hud,
+            RootDirectory = projectDir,
+            ProjectFilePath = Path.Combine(projectDir, "TopBarAndQuitPreviewHud.tf2studio.json")
+        };
+
+        var dashDoc = (await hudService.LoadScreenAsync(project, HudScreenCatalog.FindById("mode_selector")!)).Value!;
+        var topBar = dashDoc.Elements.Single(e => e.Id == "TopBar");
+        var quitBtn = dashDoc.Elements.Single(e => e.Id == "QuitButton");
+
+        // Mover TopBar abajo (Y = 188) y QuitButton en X = 239 (incluso ocultando QuitButton, TF2 conserva su xpos)
+        topBar.CanvasY = 188;
+        topBar.YPosRaw = "188";
+        topBar.BoundsModifiedByUser = true;
+
+        quitBtn.CanvasX = 239;
+        quitBtn.XPosRaw = "239";
+        quitBtn.BoundsModifiedByUser = true;
+        quitBtn.Visible = false;
+        quitBtn.IsHiddenByUser = true;
+
+        hudService.SyncContainerLayout(dashDoc);
+        Assert.True((await hudService.SaveScreenAsync(dashDoc)).IsSuccess);
+
+        var savedDash = vdfParser.Parse(await File.ReadAllTextAsync(dashPath));
+        var root = savedDash.FirstRootBlock!;
+        var mmBlock = root.FindBlock("MMDashboard")!;
+        var topBarBlock = root.FindBlock("TopBar")!;
+        var quitBlock = topBarBlock.FindBlock("QuitButton")!;
+
+        Assert.Equal("0", topBarBlock.GetPropertyValue("ypos"));
+        Assert.Equal("35", topBarBlock.GetPropertyValue("tall"));
+        Assert.Equal("0", topBarBlock.GetPropertyValue("pinCorner"));
+        Assert.Equal("0", topBarBlock.GetPropertyValue("autoResize"));
+        Assert.Equal("1", topBarBlock.GetPropertyValue("mouseinputenabled"));
+        Assert.Equal("188", mmBlock.GetPropertyValue("ypos"));
+        Assert.Equal("35", mmBlock.GetPropertyValue("tall"));
+        Assert.Equal("35", mmBlock.GetPropertyValue("expanded_height"));
+        Assert.Equal("2", mmBlock.GetPropertyValue("zpos"));
+        Assert.Equal("0", mmBlock.GetPropertyValue("resize_time"));
+        Assert.Equal("1", mmBlock.GetPropertyValue("mouseinputenabled"));
+        Assert.Equal("239", quitBlock.GetPropertyValue("xpos"));
+        Assert.Equal("0", quitBlock.GetPropertyValue("visible"));
+        Assert.Equal("1", quitBlock.GetPropertyValue("tf2studio_hidden"));
+
+        // Al recargar, TopBar, FindAGameButton y ResumeButton heredan MMDashboard (Y=188) y QuitButton (X=239)
+        var reloadedDoc = (await hudService.LoadScreenAsync(project, HudScreenCatalog.FindById("mode_selector")!)).Value!;
+        var reloadedTopBar = reloadedDoc.Elements.Single(e => e.Id == "TopBar");
+        var reloadedFind = reloadedDoc.Elements.Single(e => e.Id == "FindAGameButton");
+        var reloadedResume = reloadedDoc.Elements.Single(e => e.Id == "ResumeButton");
+
+        Assert.Equal(188, reloadedTopBar.CanvasY, precision: 1);
+        Assert.Equal(124, reloadedFind.CanvasX, precision: 1);
+        Assert.Equal(188, reloadedFind.CanvasY, precision: 1);
+        Assert.Equal(34, reloadedResume.CanvasX, precision: 1);
+        Assert.Equal(188, reloadedResume.CanvasY, precision: 1);
+    }
+
+    [Fact]
+    public async Task MovingFindAGameButtonInPairedSync_MovesTopBarInY_MovesQuitButtonInX_ExpandsDashboard_AndUpdatesNotices()
+    {
+        var projectDir = Path.Combine(_tempRoot, "FindAGamePairedHud");
+        var uiDir = Path.Combine(projectDir, "resource", "ui");
+        Directory.CreateDirectory(uiDir);
+
+        var dashPath = Path.Combine(uiDir, "matchmakingdashboard.res");
+        File.Copy(ResolveTemplateFile(Path.Combine("resource", "ui", "matchmakingdashboard.res")), dashPath, overwrite: true);
+
+        var resolver = new VguiLayoutResolver();
+        var vdfParser = new VdfParser();
+        var hudService = new HudScreenService(
+            vdfParser,
+            new VdfSerializer(),
+            new HudScreenParser(vdfParser, resolver));
+
+        var project = new StudioProject
+        {
+            Id = Guid.NewGuid(),
+            Name = "FindAGamePairedHud",
+            Type = ProjectType.Hud,
+            RootDirectory = projectDir,
+            ProjectFilePath = Path.Combine(projectDir, "FindAGamePairedHud.tf2studio.json")
+        };
+
+        var dashDoc = (await hudService.LoadScreenAsync(project, HudScreenCatalog.FindById("mode_selector")!)).Value!;
+        var topBar = dashDoc.Elements.Single(e => e.Id == "TopBar");
+        var findButton = dashDoc.Elements.Single(e => e.Id == "FindAGameButton");
+        var quitButton = dashDoc.Elements.Single(e => e.Id == "QuitButton");
+        var resumeButton = dashDoc.Elements.Single(e => e.Id == "ResumeButton");
+
+        // Simular que FindAGameButton estaba oculto antes: al moverlo sincronizado debe permanecer visible
+        findButton.Visible = false;
+        findButton.IsHiddenByUser = true;
+
+        var synced = MatchmakingTopBarSync.ApplyFindAGamePairBounds(dashDoc, resolver, targetX: 139, targetY: 188);
+        Assert.True(synced);
+        hudService.SyncContainerLayout(dashDoc);
+        Assert.True((await hudService.SaveScreenAsync(dashDoc)).IsSuccess);
+
+        Assert.True(findButton.Visible);
+        Assert.False(findButton.IsHiddenByUser);
+        Assert.Equal(139, findButton.CanvasX, precision: 1);
+        Assert.Equal(188, findButton.CanvasY, precision: 1);
+        Assert.Equal("0", findButton.YPosRaw);
+
+        Assert.Equal(188, topBar.CanvasY, precision: 1);
+        Assert.Equal(254, quitButton.CanvasX, precision: 1);
+        Assert.Equal(188, quitButton.CanvasY, precision: 1);
+        Assert.Equal(49, resumeButton.CanvasX, precision: 1);
+        Assert.Equal(188, resumeButton.CanvasY, precision: 1);
+
+        var savedDash = vdfParser.Parse(await File.ReadAllTextAsync(dashPath));
+        var root = savedDash.FirstRootBlock!;
+        var mmBlock = root.FindBlock("MMDashboard")!;
+        var topBarBlock = root.FindBlock("TopBar")!;
+        var savedFind = topBarBlock.FindBlock("FindAGameButton")!;
+        var savedQuit = topBarBlock.FindBlock("QuitButton")!;
+
+        Assert.Equal("0", topBarBlock.GetPropertyValue("ypos"));
+        Assert.Equal("35", topBarBlock.GetPropertyValue("tall"));
+        Assert.Equal("1", topBarBlock.GetPropertyValue("mouseinputenabled"));
+        Assert.Equal("0", topBarBlock.GetPropertyValue("pinCorner"));
+        Assert.Equal("0", topBarBlock.GetPropertyValue("autoResize"));
+        Assert.Equal("188", mmBlock.GetPropertyValue("ypos"));
+        Assert.Equal("35", mmBlock.GetPropertyValue("tall"));
+        Assert.Equal("35", mmBlock.GetPropertyValue("expanded_height"));
+        Assert.Equal("2", mmBlock.GetPropertyValue("zpos"));
+        Assert.Equal("0", mmBlock.GetPropertyValue("resize_time"));
+        Assert.Equal("1", mmBlock.GetPropertyValue("mouseinputenabled"));
+        Assert.Equal("0", savedFind.GetPropertyValue("ypos"));
+        Assert.Equal("1", savedFind.GetPropertyValue("visible"));
+        Assert.Equal("1", savedFind.GetPropertyValue("mouseinputenabled"));
+        Assert.Equal("254", savedQuit.GetPropertyValue("xpos"));
+
+        // Al recargar el archivo guardado (esquema jullxhud), FindAGameButton sigue en (139, 188) y clicable
+        var reloadedPairedDoc = (await hudService.LoadScreenAsync(project, HudScreenCatalog.FindById("mode_selector")!)).Value!;
+        var reloadedPairedFind = reloadedPairedDoc.Elements.Single(e => e.Id == "FindAGameButton");
+        Assert.Equal(139, reloadedPairedFind.CanvasX, precision: 1);
+        Assert.Equal(188, reloadedPairedFind.CanvasY, precision: 1);
+
+        // Avisos en español claro sin jerga de C++
+        var findNotice = MatchmakingTopBarSync.GetSyncNotice(findButton);
+        Assert.Contains("Buscar partida", findNotice);
+        Assert.Contains("Salir", findNotice);
+        Assert.Contains("sincronizados", findNotice);
+
+        var lockedNotice = MatchmakingTopBarSync.GetLockedNotice(resumeButton);
+        Assert.Contains("Barra superior (TopBar)", lockedNotice);
+        Assert.Contains("Salir (QuitButton)", lockedNotice);
+        Assert.DoesNotContain("PerformLayout", lockedNotice, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("C++", lockedNotice, StringComparison.OrdinalIgnoreCase);
+    }
 }
 

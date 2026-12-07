@@ -93,6 +93,9 @@ public partial class App : System.Windows.Application
         services.AddSingleton<Tf2AudioAssetService>();
         services.AddSingleton<TransparentViewmodelService>();
         services.AddSingleton<HudCrosshairService>();
+        services.AddSingleton<MenuBackgroundService>();
+        services.AddSingleton<StartupAndMusicService>();
+        services.AddSingleton<IImageDecodeService, WpfImageDecodeService>();
         services.AddSingleton<Tf2CfgGeneratorService>();
         services.AddSingleton<IAudioPreviewService, WaveAudioPreviewService>();
         services.AddSingleton<IHudScreenService, HudScreenService>();

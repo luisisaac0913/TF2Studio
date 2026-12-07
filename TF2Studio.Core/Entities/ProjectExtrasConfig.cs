@@ -13,6 +13,7 @@ public sealed class ProjectExtrasConfig
     public ClassConfigSettings Controls { get; set; } = new();
     public GameplayExtrasSettings Gameplay { get; set; } = new();
     public CrosshairSettings Crosshair { get; set; } = new();
+    public MenuMediaSettings MenuMedia { get; set; } = new();
 
     public ProjectExtrasConfig Clone() => new()
     {
@@ -20,7 +21,8 @@ public sealed class ProjectExtrasConfig
         Visual = Visual.Clone(),
         Controls = Controls.Clone(),
         Gameplay = Gameplay.Clone(),
-        Crosshair = Crosshair.Clone()
+        Crosshair = Crosshair.Clone(),
+        MenuMedia = MenuMedia.Clone()
     };
 }
 
@@ -213,6 +215,24 @@ public sealed class GameplayExtrasSettings
         DamageBatching = DamageBatching,
         FastWeaponSwitch = FastWeaponSwitch,
         AutoReload = AutoReload
+    };
+}
+
+public sealed class MenuMediaSettings
+{
+    public string? CustomBackgroundImagePath { get; set; }
+    public bool OverrideSeasonalBackgrounds { get; set; } = true;
+    public bool SkipStartupVideo { get; set; }
+    public string? CustomStartupVideoPath { get; set; }
+    public string? CustomMenuMusicPath { get; set; }
+
+    public MenuMediaSettings Clone() => new()
+    {
+        CustomBackgroundImagePath = CustomBackgroundImagePath,
+        OverrideSeasonalBackgrounds = OverrideSeasonalBackgrounds,
+        SkipStartupVideo = SkipStartupVideo,
+        CustomStartupVideoPath = CustomStartupVideoPath,
+        CustomMenuMusicPath = CustomMenuMusicPath
     };
 }
 

@@ -34,6 +34,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly Tf2AudioAssetService _audioAssetService;
     private readonly TransparentViewmodelService _transparentViewmodelService;
     private readonly HudCrosshairService _hudCrosshairService;
+    private readonly MenuBackgroundService _menuBackgroundService;
+    private readonly StartupAndMusicService _startupAndMusicService;
+    private readonly IImageDecodeService _imageDecodeService;
     private readonly Tf2CfgGeneratorService _cfgGeneratorService;
     private readonly IAudioPreviewService _audioPreviewService;
     private readonly LoadProjectUseCase _loadProjectUseCase;
@@ -65,6 +68,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Tf2AudioAssetService audioAssetService,
         TransparentViewmodelService transparentViewmodelService,
         HudCrosshairService hudCrosshairService,
+        MenuBackgroundService menuBackgroundService,
+        StartupAndMusicService startupAndMusicService,
+        IImageDecodeService imageDecodeService,
         Tf2CfgGeneratorService cfgGeneratorService,
         IAudioPreviewService audioPreviewService,
         LoadProjectUseCase loadProjectUseCase,
@@ -89,6 +95,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _audioAssetService = audioAssetService;
         _transparentViewmodelService = transparentViewmodelService;
         _hudCrosshairService = hudCrosshairService;
+        _menuBackgroundService = menuBackgroundService;
+        _startupAndMusicService = startupAndMusicService;
+        _imageDecodeService = imageDecodeService;
         _cfgGeneratorService = cfgGeneratorService;
         _audioPreviewService = audioPreviewService;
         _loadProjectUseCase = loadProjectUseCase;
@@ -137,6 +146,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     _audioAssetService,
                     _transparentViewmodelService,
                     _hudCrosshairService,
+                    _menuBackgroundService,
+                    _startupAndMusicService,
+                    _imageDecodeService,
                     _cfgGeneratorService,
                     _audioPreviewService,
                     _fontRegistry,

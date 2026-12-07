@@ -30,7 +30,9 @@ public sealed class HudScreenParser
     private static readonly HashSet<string> SiblingParentContainerNames = new(StringComparer.OrdinalIgnoreCase)
     {
         "HudPlayerHealth",
-        "scores"
+        "scores",
+        "LoadingDialog",
+        "HudChat"
     };
 
     private static readonly HashSet<string> PromotedParentContainerNames = new(StringComparer.OrdinalIgnoreCase)
@@ -44,13 +46,16 @@ public sealed class HudScreenParser
         "HudPlayerHealth",
         "HudWeaponAmmo",
         "HudMedicCharge",
-        "HudItemEffectMeter"
+        "HudItemEffectMeter",
+        "TopBar"
     };
 
     private static readonly HashSet<string> RootLockedContainerNames = new(StringComparer.OrdinalIgnoreCase)
     {
         "MainMenuOverride",
         "class",
+        "team",
+        "TFStatsSummary",
         "store_panel",
         "backpack_panel",
         "class_loadout_panel",
@@ -58,6 +63,19 @@ public sealed class HudScreenParser
         "ClientScoreBoard",
         "HudPlayerStatus",
         "FreezePanel"
+    };
+
+    private static readonly HashSet<string> PositionLockedTopBarChildNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "ResumeButton",
+        "DisconnectButton",
+        "QueueContainer",
+        "PartySlot0",
+        "PartySlot1",
+        "PartySlot2",
+        "PartySlot3",
+        "PartySlot4",
+        "PartySlot5"
     };
 
     private static readonly Dictionary<string, string> HudLayoutContainersByFileName = new(StringComparer.OrdinalIgnoreCase)
@@ -77,7 +95,9 @@ public sealed class HudScreenParser
             ["HudItemEffectMeter"] = ("r162", "r52", "100", "50"),
             ["CMainTargetID"] = ("c-126", "285", "252", "35"),
             ["TopBar"] = ("0", "0", "f0", "35"),
-            ["scores"] = ("c-300", "17", "600", "426")
+            ["scores"] = ("c-300", "17", "600", "426"),
+            ["LoadingDialog"] = ("322", "249", "380", "220"),
+            ["HudChat"] = ("10", "275", "280", "120")
         };
 
     private const double CorruptedContainerMaxWidth = 2000.0;
@@ -258,8 +278,21 @@ public sealed class HudScreenParser
                 element.CanvasY = rect.Y;
                 element.CanvasWidth = rect.Width;
                 element.CanvasHeight = rect.Height;
+
+                if (isPromotedContainer &&
+                    string.Equals(element.Id, "TopBar", StringComparison.OrdinalIgnoreCase) &&
+                    elementsByKey.TryGetValue("MMDashboard", out var mmDashboard) &&
+                    mmDashboard.CanvasY > 0)
+                {
+                    // En TF2, TopBar vive dentro de MMDashboard; si MMDashboard se movió abajo (p. ej. estilo jullxhud),
+                    // TopBar hereda su offset vertical en el lienzo manteniendo ypos="0" local.
+                    element.CanvasY = Math.Round(mmDashboard.CanvasY + rect.Y, 1);
+                }
             }
-            else if (containerRect is { } parentRect)
+            else if (containerRect is { } parentRect &&
+                     !(string.Equals(effectiveParentId, "HudChat", StringComparison.OrdinalIgnoreCase) &&
+                       string.Equals(element.Id, "ChatInputLine", StringComparison.OrdinalIgnoreCase) &&
+                       _layoutResolver.ResolveCoordinate(element.YPosRaw, parentRect.Height, 2) >= parentRect.Height))
             {
                 var localRect = _layoutResolver.ResolveElement(
                     element.XPosRaw,
@@ -319,6 +352,16 @@ public sealed class HudScreenParser
                 element.CanvasY = rect.Y;
                 element.CanvasWidth = rect.Width;
                 element.CanvasHeight = rect.Height;
+
+                if (isPromotedContainer &&
+                    string.Equals(element.Id, "TopBar", StringComparison.OrdinalIgnoreCase) &&
+                    elementsByKey.TryGetValue("MMDashboard", out var mmDashboard) &&
+                    mmDashboard.CanvasY > 0)
+                {
+                    // En TF2, TopBar vive dentro de MMDashboard; si MMDashboard se movió abajo (p. ej. estilo jullxhud),
+                    // TopBar hereda su offset vertical en el lienzo manteniendo ypos="0" local.
+                    element.CanvasY = Math.Round(mmDashboard.CanvasY + rect.Y, 1);
+                }
             }
 
             if (!element.IsParentContainer && ShouldLockAsRootScreenContainer(element, rootBlock?.Key))
@@ -336,6 +379,7 @@ public sealed class HudScreenParser
             // Promover subbloques directos de TopBar como elementos independientes editables en el lienzo
             if (isPromotedContainer)
             {
+                var isTopBar = string.Equals(element.Id, "TopBar", StringComparison.OrdinalIgnoreCase);
                 foreach (var subBlock in entry.Block.Blocks)
                 {
                     if (!IsVisualElementBlock(subBlock))
@@ -361,6 +405,10 @@ public sealed class HudScreenParser
                     promotedChild.CanvasY = element.CanvasY + childLocal.Y;
                     promotedChild.CanvasWidth = childLocal.Width;
                     promotedChild.CanvasHeight = childLocal.Height;
+                    if (isTopBar && IsDynamicPositionLockedTopBarChild(promotedChild))
+                    {
+                        promotedChild.IsPositionLocked = true;
+                    }
 
                     screenDoc.Elements.Add(promotedChild);
                     elementsByKey[promotedChild.Id] = promotedChild;
@@ -374,6 +422,7 @@ public sealed class HudScreenParser
 
         // Segunda pasada: resolver cadenas pin_to_sibling en orden topológico (C -> B -> A)
         ResolvePinnedChainsTopologically(screenDoc.Elements, elementsByKey, useMinmode: false);
+        MatchmakingTopBarSync.ApplyDynamicPreviewFollow(screenDoc);
 
         // Resolver subelementos respecto al tamaño final del elemento padre
         foreach (var element in screenDoc.Elements)
@@ -439,6 +488,25 @@ public sealed class HudScreenParser
         }
 
         // 2. Resolver contenedores promovidos (p. ej. TopBar)
+        var mmDashboardOffsetY = 0.0;
+        if (elementsByKey.TryGetValue("MMDashboard", out var mmDashboardForMode))
+        {
+            var mmRect = _layoutResolver.ResolveElement(
+                mmDashboardForMode.XPosRaw,
+                mmDashboardForMode.YPosRaw,
+                mmDashboardForMode.WideRaw,
+                mmDashboardForMode.TallRaw,
+                mmDashboardForMode.XPosMinmodeRaw,
+                mmDashboardForMode.YPosMinmodeRaw,
+                mmDashboardForMode.WideMinmodeRaw,
+                mmDashboardForMode.TallMinmodeRaw,
+                useMinmode);
+            if (mmRect.Y > 0)
+            {
+                mmDashboardOffsetY = mmRect.Y;
+            }
+        }
+
         foreach (var el in screenDoc.Elements.Where(e => e.IsParentContainer && PromotedParentContainerNames.Contains(e.Id)))
         {
             var rect = _layoutResolver.ResolveElement(
@@ -452,7 +520,9 @@ public sealed class HudScreenParser
                 el.TallMinmodeRaw,
                 useMinmode);
             el.CanvasX = rect.X;
-            el.CanvasY = rect.Y;
+            el.CanvasY = string.Equals(el.Id, "TopBar", StringComparison.OrdinalIgnoreCase) && mmDashboardOffsetY > 0
+                ? Math.Round(mmDashboardOffsetY + rect.Y, 1)
+                : rect.Y;
             el.CanvasWidth = rect.Width;
             el.CanvasHeight = rect.Height;
         }
@@ -513,6 +583,7 @@ public sealed class HudScreenParser
 
         // 4. Resolver dependencias pin_to_sibling en orden topológico
         ResolvePinnedChainsTopologically(screenDoc.Elements, elementsByKey, useMinmode);
+        MatchmakingTopBarSync.ApplyDynamicPreviewFollow(screenDoc);
 
         // 5. Actualizar subelementos con el tamaño actual
         foreach (var el in screenDoc.Elements)
@@ -653,7 +724,11 @@ public sealed class HudScreenParser
         // Si es un control nativo ocultado/eliminado por el usuario, neutralizar reactivaciones C++ en TF2
         if (!element.Visible && element.IsHiddenByUser && !element.IsAddedByEditor)
         {
-            if (targetBlock.FindProperty("tf2studio_restore_bounds") is null)
+            var isTopBarQuitButton =
+                string.Equals(element.ParentContainerId, "TopBar", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(element.Id, "QuitButton", StringComparison.OrdinalIgnoreCase);
+
+            if (targetBlock.FindProperty("tf2studio_restore_bounds") is null || isTopBarQuitButton)
             {
                 var restoreBounds = string.Join(
                     "|",
@@ -668,7 +743,13 @@ public sealed class HudScreenParser
 
             var isModelPanel = element.ControlName.Contains("ModelPanel", StringComparison.OrdinalIgnoreCase);
             targetBlock.SetProperty("tf2studio_hidden", "1");
-            targetBlock.SetProperty("xpos", "9999");
+            // En TopBar, TF2 lee QuitButton.xpos para posicionar FindAGameButton incluso si QuitButton está oculto.
+            targetBlock.SetProperty("xpos", isTopBarQuitButton ? element.XPosRaw : "9999");
+            if (isTopBarQuitButton)
+            {
+                targetBlock.SetProperty("ypos", element.YPosRaw);
+            }
+
             targetBlock.SetProperty("wide", isModelPanel ? "1" : "0");
             targetBlock.SetProperty("tall", isModelPanel ? "1" : "0");
             targetBlock.SetProperty("visible", "0");
@@ -708,6 +789,19 @@ public sealed class HudScreenParser
             var prevH = _layoutResolver.ResolveSize(targetBlock.GetPropertyValue("tall"), coordParentH, element.CanvasHeight);
             var prevX = _layoutResolver.ResolveCoordinate(prevXRaw, coordParentW, prevW);
             var prevY = _layoutResolver.ResolveCoordinate(prevYRaw, coordParentH, prevH);
+            if (string.Equals(element.Id, "TopBar", StringComparison.OrdinalIgnoreCase) &&
+                screenDocument.RootBlock?.FindBlock("MMDashboard") is { } mmSyncBlock)
+            {
+                var mmOffsetY = _layoutResolver.ResolveCoordinate(
+                    mmSyncBlock.GetPropertyValue("ypos"),
+                    _layoutResolver.CanvasHeight,
+                    element.CanvasHeight);
+                if (mmOffsetY > 0)
+                {
+                    prevY += mmOffsetY;
+                }
+            }
+
             var nextX = _layoutResolver.ResolveCoordinate(element.XPosRaw, coordParentW, element.CanvasWidth);
             var nextY = _layoutResolver.ResolveCoordinate(element.YPosRaw, coordParentH, element.CanvasHeight);
 
@@ -720,6 +814,8 @@ public sealed class HudScreenParser
                 element.CanvasWidth,
                 element.CanvasHeight);
         }
+
+        ClearAnchoringOnManualMove(targetBlock, element, prevXRaw, prevYRaw);
 
         targetBlock.SetProperty("xpos", element.XPosRaw);
         targetBlock.SetProperty("ypos", element.YPosRaw);
@@ -768,13 +864,46 @@ public sealed class HudScreenParser
                 targetBlock.SetProperty("fgcolor", element.FgColorRaw);
             }
 
-            if (targetBlock.FindProperty("defaultFgColor_override") is not null)
+            if (targetBlock.FindProperty("defaultFgColor_override") is not null ||
+                element.Kind == HudElementKind.ActionButton)
             {
                 targetBlock.SetProperty("defaultFgColor_override", element.FgColorRaw);
             }
+
+            if (element.Kind == HudElementKind.ActionButton)
+            {
+                targetBlock.SetProperty("armedFgColor_override", element.FgColorRaw);
+                targetBlock.SetProperty("depressedFgColor_override", element.FgColorRaw);
+            }
         }
 
-        if (element.Kind == HudElementKind.Rectangle)
+        if (element.Kind == HudElementKind.ActionButton)
+        {
+            var bgValue = element.BgColorRaw ?? "46 43 42 230";
+            targetBlock.SetProperty("ControlName", "CExButton");
+            targetBlock.SetProperty("paintbackground", "1");
+            targetBlock.SetProperty("bgcolor_override", bgValue);
+            targetBlock.SetProperty("defaultBgColor_override", bgValue);
+            targetBlock.SetProperty("armedBgColor_override", bgValue);
+            targetBlock.SetProperty("depressedBgColor_override", bgValue);
+            if (targetBlock.FindProperty("textAlignment") is null)
+            {
+                targetBlock.SetProperty("textAlignment", "center");
+            }
+
+            if (targetBlock.FindProperty("sound_depressed") is null)
+            {
+                targetBlock.SetProperty("sound_depressed", "UI/buttonclick.wav");
+            }
+
+            if (targetBlock.FindProperty("sound_released") is null)
+            {
+                targetBlock.SetProperty("sound_released", "UI/buttonclickrelease.wav");
+            }
+
+            targetBlock.SetProperty("tf2studio_shape", "action_button");
+        }
+        else if (element.Kind == HudElementKind.Rectangle)
         {
             var bgValue = element.BgColorRaw ?? element.FillColorRaw ?? "59 130 246 255";
             targetBlock.SetProperty("ControlName", "Panel");
@@ -868,6 +997,12 @@ public sealed class HudScreenParser
 
         SetOrClearOptionalProperty(targetBlock, "font", element.Font);
         SetOrClearOptionalProperty(targetBlock, "labelText", element.LabelText);
+        if (element.Kind == HudElementKind.ActionButton)
+        {
+            element.CommandRaw = Tf2MenuActionCatalog.NormalizeCommand(element.CommandRaw);
+        }
+
+        SetOrClearOptionalProperty(targetBlock, "Command", element.CommandRaw);
         if (element.Kind == HudElementKind.Text && targetBlock.FindProperty("textAlignment") is null)
         {
             targetBlock.SetProperty("textAlignment", "center");
@@ -911,6 +1046,15 @@ public sealed class HudScreenParser
         else if (element.Kind == HudElementKind.Gif)
         {
             targetBlock.SetProperty("tf2studio_shape", "gif");
+        }
+
+        if ((string.Equals(element.Id, "TopBar", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(element.Id, "MMDashboard", StringComparison.OrdinalIgnoreCase)) &&
+            screenDocument.Elements.FirstOrDefault(e =>
+                e.IsParentContainer && string.Equals(e.Id, "TopBar", StringComparison.OrdinalIgnoreCase)) is { } syncedTopBar &&
+            (syncedTopBar.SourceBlock ?? screenDocument.RootBlock?.FindBlock("TopBar")) is { } syncedTopBarBlock)
+        {
+            SyncMatchmakingDashboardBounds(screenDocument, syncedTopBar, syncedTopBarBlock);
         }
     }
 
@@ -1060,11 +1204,14 @@ public sealed class HudScreenParser
             return container.IsHudLayoutContainer;
         }
 
+        var isTopBar = string.Equals(container.Id, "TopBar", StringComparison.OrdinalIgnoreCase);
+        var containerDiffersFromVdf = ChildDiffersFromSourceBlock(container) ||
+            (isTopBar && DoesMatchmakingDashboardDifferFromContainer(screenDocument, container));
         var anyChildNeedsSync = children.Any(c =>
             c.BoundsModifiedByUser ||
             c.IsAddedByEditor ||
             ChildDiffersFromSourceBlock(c));
-        if (!container.BoundsModifiedByUser && !anyChildNeedsSync)
+        if (!container.BoundsModifiedByUser && !containerDiffersFromVdf && !anyChildNeedsSync)
         {
             return false;
         }
@@ -1088,6 +1235,17 @@ public sealed class HudScreenParser
             containerBlock.GetPropertyValue("ypos") ?? "0",
             containerBlock.GetPropertyValue("wide") ?? "100",
             containerBlock.GetPropertyValue("tall") ?? "48");
+        if (isTopBar && screenDocument.RootBlock?.FindBlock("MMDashboard") is { } prevMmBlock)
+        {
+            var prevMmY = _layoutResolver.ResolveCoordinate(
+                prevMmBlock.GetPropertyValue("ypos"),
+                _layoutResolver.CanvasHeight,
+                prevVdfRect.Height);
+            if (prevMmY > 0)
+            {
+                prevVdfRect = prevVdfRect with { Y = prevMmY + prevVdfRect.Y };
+            }
+        }
 
         // Fase 2: calcular envolvente considerando también *_minmode existentes de los hijos activos
         var enclosed = AutoExpandableParentContainerNames.Contains(container.Id)
@@ -1101,6 +1259,11 @@ public sealed class HudScreenParser
             Math.Abs(enclosed.Width - container.CanvasWidth) > 0.01 ||
             Math.Abs(enclosed.Height - container.CanvasHeight) > 0.01)
         {
+            if (isTopBar)
+            {
+                FreezeTopBarProportionalChildrenHeights(container, children, enclosed.Height);
+            }
+
             container.CanvasX = Math.Round(enclosed.X, 1);
             container.CanvasY = Math.Round(enclosed.Y, 1);
             container.CanvasWidth = Math.Round(enclosed.Width, 1);
@@ -1114,8 +1277,23 @@ public sealed class HudScreenParser
             container.TallRaw = _layoutResolver.ToVguiSize(
                 container.CanvasHeight, _layoutResolver.CanvasHeight, container.TallRaw);
 
-            // Fase 3: rebasar hijos al nuevo marco del contenedor
-            RebaseChildrenToContainer(screenDocument, container, children, originShiftX, originShiftY);
+            if (!isTopBar || Math.Abs(originShiftX) > 0.01 || Math.Abs(originShiftY) > 0.01 || Math.Abs(enclosed.Width - prevVdfRect.Width) > 0.01)
+            {
+                // Fase 3: rebasar hijos al nuevo marco del contenedor
+                RebaseChildrenToContainer(screenDocument, container, children, originShiftX, originShiftY);
+            }
+            else
+            {
+                // Si TopBar solo cambió de altura, refrescar las referencias verticales sin tocar anclajes X (cs-0.5 / rs1)
+                foreach (var child in children)
+                {
+                    if (!ShouldIgnoreChildForContainerLayout(child, container))
+                    {
+                        child.ParentContainerHeight = container.CanvasHeight;
+                        SyncElementToVdf(screenDocument, child);
+                    }
+                }
+            }
         }
 
         var vdfDeltaX = container.CanvasX - prevVdfRect.X;
@@ -1149,6 +1327,11 @@ public sealed class HudScreenParser
             localMirroredBlock.SetProperty("tall", container.TallRaw);
         }
 
+        if (isTopBar)
+        {
+            SyncMatchmakingDashboardBounds(screenDocument, container, containerBlock);
+        }
+
         return container.IsHudLayoutContainer;
     }
 
@@ -1161,6 +1344,11 @@ public sealed class HudScreenParser
 
         if (!child.Visible && child.IsHiddenByUser && !child.IsAddedByEditor)
         {
+            var isTopBarQuitButton =
+                string.Equals(child.ParentContainerId, "TopBar", StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(child.Id, "QuitButton", StringComparison.OrdinalIgnoreCase);
+            var expectedHiddenX = isTopBarQuitButton ? child.XPosRaw : "9999";
+
             var alreadySyncedHidden =
                 ParseBoolFlag(block.GetPropertyValue("tf2studio_hidden"), defaultValue: false) &&
                 string.Equals(block.GetPropertyValue("visible"), "0", StringComparison.Ordinal) &&
@@ -1168,7 +1356,7 @@ public sealed class HudScreenParser
                 string.Equals(block.GetPropertyValue("alpha"), "0", StringComparison.Ordinal) &&
                 string.Equals(block.GetPropertyValue("wide"), "0", StringComparison.Ordinal) &&
                 string.Equals(block.GetPropertyValue("tall"), "0", StringComparison.Ordinal) &&
-                string.Equals(block.GetPropertyValue("xpos"), "9999", StringComparison.Ordinal);
+                string.Equals(block.GetPropertyValue("xpos"), expectedHiddenX, StringComparison.Ordinal);
             return !alreadySyncedHidden;
         }
 
@@ -1242,6 +1430,11 @@ public sealed class HudScreenParser
         HudVisualElement container,
         IReadOnlyList<HudVisualElement> children)
     {
+        if (string.Equals(container.Id, "TopBar", StringComparison.OrdinalIgnoreCase))
+        {
+            return ComputeTopBarEnclosingRect(container, children);
+        }
+
         var seedFromContainer = container.CanvasWidth <= CorruptedContainerMaxWidth &&
                                 container.CanvasX >= CorruptedContainerMinX;
         var minX = seedFromContainer ? container.CanvasX : double.PositiveInfinity;
@@ -1311,6 +1504,182 @@ public sealed class HudScreenParser
             minY,
             Math.Max(minWidth, maxX - minX),
             Math.Max(minHeight, maxY - minY));
+    }
+
+    private ResolvedRect ComputeTopBarEnclosingRect(
+        HudVisualElement container,
+        IReadOnlyList<HudVisualElement> children)
+    {
+        const double BaseTopBarHeight = 35.0;
+        var minX = container.CanvasX;
+        var minY = container.CanvasY;
+        var maxX = container.CanvasX + container.CanvasWidth;
+        var maxY = container.CanvasY + BaseTopBarHeight;
+
+        foreach (var child in children)
+        {
+            if (ShouldIgnoreChildForContainerLayout(child, container))
+            {
+                continue;
+            }
+
+            // Ignorar contenedores deslizantes ocultos arriba de pantalla (QueueContainer/JoinPartyLobbyContainer en ypos -50)
+            // y paneles decorativos laterales si no fueron modificados por el usuario.
+            if (!child.BoundsModifiedByUser && !child.IsAddedByEditor && child.CanvasY < container.CanvasY)
+            {
+                continue;
+            }
+
+            if (child.Visible || child.BoundsModifiedByUser || child.IsAddedByEditor)
+            {
+                if (child.CanvasY + child.CanvasHeight <= _layoutResolver.CanvasHeight + 64)
+                {
+                    maxY = Math.Max(maxY, child.CanvasY + child.CanvasHeight);
+                }
+            }
+        }
+
+        return new ResolvedRect(
+            minX,
+            minY,
+            maxX - minX,
+            Math.Max(BaseTopBarHeight, maxY - minY));
+    }
+
+    private static void FreezeTopBarProportionalChildrenHeights(
+        HudVisualElement container,
+        IReadOnlyList<HudVisualElement> children,
+        double nextContainerHeight)
+    {
+        foreach (var child in children)
+        {
+            if (child.IsHiddenByUser)
+            {
+                continue;
+            }
+
+            // Fijar en píxeles alturas dependientes del padre (f5, f6, f0, p1) antes de expandir TopBar
+            // para que BGPanel, Gradient, OuterShadow y los botones no se estiren verticalmente.
+            var tallTrim = child.TallRaw?.Trim() ?? string.Empty;
+            if (tallTrim.StartsWith("f", StringComparison.OrdinalIgnoreCase) ||
+                tallTrim.StartsWith("p", StringComparison.OrdinalIgnoreCase))
+            {
+                var fixedHeight = ((int)Math.Round(Math.Max(1.0, child.CanvasHeight))).ToString(CultureInfo.InvariantCulture);
+                child.TallRaw = fixedHeight;
+                child.SourceBlock?.SetProperty("tall", fixedHeight);
+            }
+
+            // Fijar posiciones verticales relativas a TopBar (cs-0.5, rs1-6, r*, p*) para que no bajen al crecer TopBar.
+            var yTrim = child.YPosRaw?.Trim() ?? string.Empty;
+            if (!child.BoundsModifiedByUser &&
+                (yTrim.StartsWith("c", StringComparison.OrdinalIgnoreCase) ||
+                 yTrim.StartsWith("r", StringComparison.OrdinalIgnoreCase) ||
+                 yTrim.StartsWith("p", StringComparison.OrdinalIgnoreCase)))
+            {
+                var localY = child.CanvasY - container.CanvasY;
+                var fixedY = ((int)Math.Round(localY)).ToString(CultureInfo.InvariantCulture);
+                child.YPosRaw = fixedY;
+                child.SourceBlock?.SetProperty("ypos", fixedY);
+            }
+
+            child.ParentContainerHeight = Math.Round(nextContainerHeight, 1);
+        }
+    }
+
+    private bool DoesMatchmakingDashboardDifferFromContainer(HudScreenDocument screenDocument, HudVisualElement topBar)
+    {
+        var mmBlock = screenDocument.RootBlock?.FindBlock("MMDashboard");
+        if (mmBlock is null)
+        {
+            return false;
+        }
+
+        var currentMmY = _layoutResolver.ResolveCoordinate(
+            mmBlock.GetPropertyValue("ypos"),
+            _layoutResolver.CanvasHeight,
+            topBar.CanvasHeight);
+        var expectedTopBarY = (int)Math.Round(topBar.CanvasY);
+        if (expectedTopBarY > 0)
+        {
+            return Math.Abs(currentMmY - expectedTopBarY) > 0.5;
+        }
+
+        return currentMmY > 0;
+    }
+
+    private static void SyncMatchmakingDashboardBounds(
+        HudScreenDocument screenDocument,
+        HudVisualElement topBarContainer,
+        VdfBlockNode topBarBlock)
+    {
+        var topBarY = Math.Max(0, (int)Math.Round(topBarContainer.CanvasY));
+        var topBarHeight = Math.Max(35, (int)Math.Ceiling(topBarContainer.CanvasHeight));
+        var hasMovedTopBarVertically = topBarY > 0;
+        var expandedHeight = hasMovedTopBarVertically
+            ? topBarHeight
+            : Math.Max(35, (int)Math.Ceiling(topBarContainer.CanvasY + topBarContainer.CanvasHeight));
+        var heightText = expandedHeight.ToString(CultureInfo.InvariantCulture);
+        var hasUserEditedTopBarChild = screenDocument.Elements.Any(e =>
+            string.Equals(e.ParentContainerId, "TopBar", StringComparison.OrdinalIgnoreCase) &&
+            e.BoundsModifiedByUser);
+
+        var topBarModified = expandedHeight > 35 || hasMovedTopBarVertically || hasUserEditedTopBarChild || topBarContainer.BoundsModifiedByUser;
+        if (topBarModified)
+        {
+            // Evitar que VGUI2 desplace o redimensione TopBar al colapsar/expandir MMDashboard.
+            topBarBlock.SetProperty("pinCorner", "0");
+            topBarBlock.SetProperty("autoResize", "0");
+            // En VGUI2, mouseinputenabled "0" en un panel padre bloquea el mouse de todos sus hijos (FindAGameButton).
+            topBarBlock.SetProperty("mouseinputenabled", "1");
+        }
+
+        if (hasMovedTopBarVertically)
+        {
+            // Esquema estilo jullxhud: mover MMDashboard al Y destino y dejar TopBar en ypos="0" compacto
+            // para no bloquear otros controles de mainmenuoverride.res.
+            topBarBlock.SetProperty("ypos", "0");
+            topBarBlock.SetProperty("tall", heightText);
+        }
+
+        var mmBlock = screenDocument.RootBlock?.FindBlock("MMDashboard");
+        var mmElement = screenDocument.Elements
+            .FirstOrDefault(e => string.Equals(e.Id, "MMDashboard", StringComparison.OrdinalIgnoreCase));
+
+        if (mmBlock is not null)
+        {
+            if (hasMovedTopBarVertically)
+            {
+                mmBlock.SetProperty("ypos", topBarY.ToString(CultureInfo.InvariantCulture));
+                // Por encima de MainMenuOverride (p. ej. WORKSHOP) manteniendo alto compacto y mouseinputenabled "1".
+                mmBlock.SetProperty("zpos", "2");
+                mmBlock.SetProperty("resize_time", "0");
+            }
+            else if (mmElement is not null)
+            {
+                var resetYRaw = topBarContainer.BoundsModifiedByUser && mmElement.CanvasY > 0
+                    ? "0"
+                    : mmElement.YPosRaw;
+                mmBlock.SetProperty("ypos", resetYRaw);
+                mmBlock.SetProperty("zpos", mmElement.ZPos.ToString(CultureInfo.InvariantCulture));
+            }
+
+            mmBlock.SetProperty("tall", heightText);
+            if (mmBlock.FindProperty("expanded_height") is not null)
+            {
+                mmBlock.SetProperty("expanded_height", heightText);
+            }
+
+            if (topBarModified)
+            {
+                mmBlock.SetProperty("mouseinputenabled", "1");
+            }
+        }
+
+        if (mmElement is not null && !hasMovedTopBarVertically)
+        {
+            mmElement.TallRaw = heightText;
+            mmElement.CanvasHeight = expandedHeight;
+        }
     }
 
     private ResolvedRect ResolveChildMinmodeLocalRect(
@@ -1741,6 +2110,9 @@ public sealed class HudScreenParser
             FillColorRaw = block.GetPropertyValue("fillcolor"),
             Font = font,
             LabelText = labelText,
+            CommandRaw = string.Equals(shapeHint, "action_button", StringComparison.OrdinalIgnoreCase)
+                ? Tf2MenuActionCatalog.NormalizeCommand(block.GetPropertyValue("Command"))
+                : block.GetPropertyValue("Command"),
             TextAlignmentRaw = isDamageAccount ? "center" : block.GetPropertyValue("textAlignment"),
             Image = image,
             ImageDrawColorRaw = block.GetPropertyValue("drawColor")
@@ -1931,6 +2303,11 @@ public sealed class HudScreenParser
         string? labelText,
         string? shapeHint)
     {
+        if (string.Equals(shapeHint, "action_button", StringComparison.OrdinalIgnoreCase))
+        {
+            return HudElementKind.ActionButton;
+        }
+
         if (string.Equals(shapeHint, "rectangle", StringComparison.OrdinalIgnoreCase))
         {
             return HudElementKind.Rectangle;
@@ -2158,6 +2535,8 @@ public sealed class HudScreenParser
                 element.CanvasHeight);
         }
 
+        ClearAnchoringOnManualMove(targetBlock, element, prevXRaw, prevYRaw);
+
         targetBlock.SetProperty("xpos", element.XPosRaw);
         targetBlock.SetProperty("ypos", element.YPosRaw);
         targetBlock.SetProperty("wide", element.WideRaw);
@@ -2199,5 +2578,48 @@ public sealed class HudScreenParser
         SetOrClearOptionalProperty(targetBlock, "IconColor", element.IconColorRaw);
         SetOrClearOptionalProperty(targetBlock, "LocalPlayerColor", element.LocalPlayerColorRaw);
     }
+
+    private static void ClearAnchoringOnManualMove(
+        VdfBlockNode targetBlock,
+        HudVisualElement element,
+        string? prevXRaw,
+        string? prevYRaw)
+    {
+        var positionEditedByUser = element.BoundsModifiedByUser ||
+                                   element.MinmodeBoundsModifiedByUser ||
+                                   !string.Equals(prevXRaw, element.XPosRaw, StringComparison.Ordinal) ||
+                                   !string.Equals(prevYRaw, element.YPosRaw, StringComparison.Ordinal);
+        if (!positionEditedByUser)
+        {
+            return;
+        }
+
+        var existingPinCorner = targetBlock.FindProperty("pinCorner");
+        if (existingPinCorner is not null &&
+            !string.Equals(existingPinCorner.Value.Trim(), "0", StringComparison.Ordinal))
+        {
+            targetBlock.SetProperty("pinCorner", "0");
+        }
+
+        var existingAutoResize = targetBlock.FindProperty("autoResize");
+        if (existingAutoResize is not null &&
+            !string.Equals(existingAutoResize.Value.Trim(), "0", StringComparison.Ordinal))
+        {
+            targetBlock.SetProperty("autoResize", "0");
+        }
+
+        // Al reposicionar manualmente cualquier control (incluidos hijos de TopBar), limpiar pin_to_sibling
+        // porque en Source VGUI pin_to_sibling resta xpos/ypos y desplaza el control fuera de pantalla.
+        targetBlock.RemoveProperty("pin_to_sibling");
+        targetBlock.RemoveProperty("pin_to_sibling_corner");
+        targetBlock.RemoveProperty("pin_corner_to_sibling");
+        element.PinToSibling = null;
+        element.PinToSiblingCorner = null;
+        element.PinCornerToSibling = null;
+    }
+
+    private static bool IsDynamicPositionLockedTopBarChild(HudVisualElement element) =>
+        PositionLockedTopBarChildNames.Contains(element.Id) ||
+        (!string.IsNullOrWhiteSpace(element.FieldName) && PositionLockedTopBarChildNames.Contains(element.FieldName));
 }
 

@@ -111,7 +111,52 @@ public static class HudControlDisplayNames
         ["itempanel"] = "Tarjeta de arma del asesino",
         ["BuildingStatusHealthImageBG"] = "Fondo salud de edificio",
         ["PlayerStatusHealthBonusImage"] = "Sobrecuración (Overheal)",
-        ["PlayerStatusPlayerLevel"] = "Nivel de jugador / edificio"
+        ["PlayerStatusPlayerLevel"] = "Nivel de jugador / edificio",
+
+        // Pantalla de carga y estadísticas (statsummary.res)
+        ["TFStatsSummary"] = "Panel raíz de carga y estadísticas",
+        ["MainBackground"] = "Fondo principal de carga",
+        ["MapInfo"] = "Información del mapa",
+        ["OnYourWayLabel"] = "Etiqueta en camino al mapa",
+        ["MapLabel"] = "Nombre del mapa",
+        ["MapType"] = "Modo / tipo de mapa",
+        ["StatData"] = "Panel de estadísticas y mejores momentos",
+        ["TipImage"] = "Ícono de consejo",
+        ["TipText"] = "Consejo de clase",
+        ["NextTipButton"] = "Siguiente consejo",
+        ["ResetStatsButton"] = "Reiniciar estadísticas",
+
+        // Barra de carga (loadingdialog.res)
+        ["LoadingDialog"] = "Ventana de carga",
+        ["InfoLabel"] = "Estado de conexión / carga",
+        ["progress"] = "Barra de progreso",
+        ["Divider1"] = "Separador de barra de carga",
+        ["Label1"] = "Aviso de servidor",
+        ["BannerAd"] = "Banner del servidor",
+
+        // Selector de equipo (teammenu.res)
+        ["team"] = "Panel raíz de equipo",
+        ["teambutton0"] = "Botón equipo BLU",
+        ["teambutton1"] = "Botón equipo RED",
+        ["teambutton2"] = "Botón equipo aleatorio",
+        ["teambutton3"] = "Botón espectador",
+        ["TeamMenuSelect"] = "Título de selección de equipo",
+        ["TeamMenuAuto"] = "Etiqueta equipo aleatorio",
+        ["TeamMenuSpectate"] = "Etiqueta espectador",
+        ["BlueCount"] = "Jugadores en BLU",
+        ["RedCount"] = "Jugadores en RED",
+        ["bluedoor"] = "Puerta equipo BLU",
+        ["reddoor"] = "Puerta equipo RED",
+        ["autodoor"] = "Puerta aleatoria",
+        ["spectate"] = "Vista de espectador",
+        ["MenuBG"] = "Fondo del menú",
+        ["ShadedBar"] = "Barra sombreada inferior",
+
+        // Chat en partida (basechat.res)
+        ["HudChat"] = "Contenedor del chat",
+        ["ChatInputLine"] = "Línea de entrada del chat",
+        ["ChatFiltersButton"] = "Botón filtros de chat",
+        ["HudChatHistory"] = "Historial de mensajes del chat"
     };
 
     public static string GetFriendlyName(string? id, string? fieldName = null)

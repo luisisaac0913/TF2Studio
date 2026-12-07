@@ -1,12 +1,14 @@
 using System.IO;
 using System.Media;
+using System.Windows.Media;
 using TF2Studio.Application.Interfaces;
 using TF2Studio.HUD.Services;
 
 namespace TF2Studio.App.Services;
 
 /// <summary>
-/// Reproductor de vista previa en memoria para archivos WAV PCM mediante System.Media.SoundPlayer.
+/// Reproductor de vista previa en memoria para archivos WAV PCM (SoundPlayer)
+/// y archivos de música del menú (.mp3 / .wav) mediante WPF MediaPlayer.
 /// </summary>
 public sealed class WaveAudioPreviewService : IAudioPreviewService
 {
@@ -14,6 +16,7 @@ public sealed class WaveAudioPreviewService : IAudioPreviewService
     private readonly object _sync = new();
     private SoundPlayer? _activePlayer;
     private MemoryStream? _activeStream;
+    private MediaPlayer? _mediaPlayer;
 
     public WaveAudioPreviewService(Tf2AudioAssetService audioAssetService)
     {
@@ -42,6 +45,28 @@ public sealed class WaveAudioPreviewService : IAudioPreviewService
         }
     }
 
+    public void PlayMediaFilePreview(string filePath, double volume = 1.0)
+    {
+        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+        {
+            return;
+        }
+
+        lock (_sync)
+        {
+            StopInternal();
+
+            var player = new MediaPlayer
+            {
+                Volume = Math.Clamp(volume, 0.0, 1.0)
+            };
+            player.MediaEnded += (_, _) => StopMediaPlayerOnly();
+            player.Open(new Uri(Path.GetFullPath(filePath), UriKind.Absolute));
+            player.Play();
+            _mediaPlayer = player;
+        }
+    }
+
     public void Stop()
     {
         lock (_sync)
@@ -53,6 +78,14 @@ public sealed class WaveAudioPreviewService : IAudioPreviewService
     public void Dispose()
     {
         Stop();
+    }
+
+    private void StopMediaPlayerOnly()
+    {
+        lock (_sync)
+        {
+            DisposeMediaPlayerLocked();
+        }
     }
 
     private void StopInternal()
@@ -77,6 +110,27 @@ public sealed class WaveAudioPreviewService : IAudioPreviewService
             _activeStream.Dispose();
             _activeStream = null;
         }
+
+        DisposeMediaPlayerLocked();
+    }
+
+    private void DisposeMediaPlayerLocked()
+    {
+        if (_mediaPlayer is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _mediaPlayer.Stop();
+            _mediaPlayer.Close();
+        }
+        catch
+        {
+            // Ignorar errores al cerrar MediaPlayer.
+        }
+
+        _mediaPlayer = null;
     }
 }
-

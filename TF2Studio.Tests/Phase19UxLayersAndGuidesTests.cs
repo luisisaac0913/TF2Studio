@@ -307,5 +307,27 @@ public sealed class Phase19UxLayersAndGuidesTests : IDisposable
         Assert.Equal(300.0, nearVisible.X, precision: 1);
         Assert.Equal(120.0, nearVisible.Y, precision: 1);
     }
+
+    [Fact]
+    public void HudPreviewVisibilityPolicy_SeparatesStockHiddenFromUserHiddenElements()
+    {
+        var visibleElement = new HudVisualElement { Id = "VisibleBtn", Visible = true, IsHiddenByUser = false };
+        var stockHiddenElement = new HudVisualElement { Id = "StockHiddenLbl", Visible = false, IsHiddenByUser = false };
+        var userHiddenElement = new HudVisualElement { Id = "UserHiddenBtn", Visible = false, IsHiddenByUser = true };
+
+        // Por defecto (ambos toggles en false): solo visibles nativos
+        Assert.True(HudPreviewVisibilityPolicy.ShouldShowHiddenElement(visibleElement, false, false));
+        Assert.False(HudPreviewVisibilityPolicy.ShouldShowHiddenElement(stockHiddenElement, false, false));
+        Assert.False(HudPreviewVisibilityPolicy.ShouldShowHiddenElement(userHiddenElement, false, false));
+
+        // Al activar "Ver -> Elementos ocultos de TF2": muestra visible "0" nativos, pero NO los ocultados por el usuario
+        Assert.True(HudPreviewVisibilityPolicy.ShouldShowHiddenElement(stockHiddenElement, showStockHiddenElements: true, showUserHiddenElements: false));
+        Assert.False(HudPreviewVisibilityPolicy.ShouldShowHiddenElement(userHiddenElement, showStockHiddenElements: true, showUserHiddenElements: false));
+        Assert.False(HudPreviewVisibilityPolicy.ShouldAutoPreview([visibleElement, stockHiddenElement, userHiddenElement], userHiddenElement));
+
+        // Al activar "Ver -> Ocultados por mí": muestra los ocultados por el usuario de forma independiente
+        Assert.False(HudPreviewVisibilityPolicy.ShouldShowHiddenElement(stockHiddenElement, showStockHiddenElements: false, showUserHiddenElements: true));
+        Assert.True(HudPreviewVisibilityPolicy.ShouldShowHiddenElement(userHiddenElement, showStockHiddenElements: false, showUserHiddenElements: true));
+    }
 }
 

@@ -117,9 +117,12 @@
                     </MenuItem>
                 </MenuItem>
                 <MenuItem Header="Ver">
-                    <MenuItem Header="Elementos ocultos"
+                    <MenuItem Header="Elementos ocultos de TF2"
                               IsCheckable="True"
                               IsChecked="{Binding ShowHiddenElements, Mode=TwoWay}" />
+                    <MenuItem Header="Ocultados por mí"
+                              IsCheckable="True"
+                              IsChecked="{Binding ShowUserHiddenElements, Mode=TwoWay}" />
                     <MenuItem Header="Overlays y tooltips contextuales"
                               IsCheckable="True"
                               IsChecked="{Binding ShowContextualOverlays, Mode=TwoWay}" />
@@ -408,6 +411,15 @@
                                    Command="{Binding AddGifCommand}"
                                    HorizontalAlignment="Stretch"
                                    HorizontalContentAlignment="Left"
+                                   Padding="12,7"
+                                   Margin="0,0,0,6" />
+                        <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
+                                   Content="Botón de acción TF2"
+                                   Command="{Binding AddActionButtonCommand}"
+                                   Visibility="{Binding IsMainMenuScreenActive, Converter={StaticResource BoolToVisibilityConverter}}"
+                                   ToolTip="Inserta un botón CExButton editable con acción de menú de TF2"
+                                   HorizontalAlignment="Stretch"
+                                   HorizontalContentAlignment="Left"
                                    Padding="12,7" />
                     </StackPanel>
                 </Border>
@@ -644,7 +656,7 @@
                                                         <TextBlock Text="{Binding DisplayLabel}"
                                                                    Foreground="{Binding PreviewForegroundBrush}"
                                                                    FontFamily="{Binding PreviewFontFamily}"
-                                                                   FontSize="11"
+                                                                   FontSize="{Binding PreviewFallbackFontSize}"
                                                                    TextAlignment="{Binding PreviewTextAlignment}"
                                                                    TextWrapping="Wrap"
                                                                    TextTrimming="CharacterEllipsis"
@@ -1027,10 +1039,29 @@
                                 <ui:TextBox Grid.Column="0" Text="{Binding InspectorX, UpdateSourceTrigger=LostFocus}" IsEnabled="{Binding SelectedItem.CanMoveOrResize, FallbackValue=False}" />
                                 <ui:TextBox Grid.Column="2" Text="{Binding InspectorY, UpdateSourceTrigger=LostFocus}" IsEnabled="{Binding SelectedItem.CanMoveOrResize, FallbackValue=False}" />
                             </Grid>
+                            <TextBlock Text="{Binding SelectedItemPositionLockedNotice}"
+                                       Style="{StaticResource MutedTextStyle}"
+                                       TextWrapping="Wrap"
+                                       Margin="0,-4,0,10"
+                                       Visibility="{Binding IsSelectedItemPositionLocked, Converter={StaticResource BoolToVisibilityConverter}}" />
+                            <TextBlock Text="{Binding SelectedItemPositionSyncNotice}"
+                                       Style="{StaticResource MutedTextStyle}"
+                                       TextWrapping="Wrap"
+                                       Margin="0,-4,0,10"
+                                       Visibility="{Binding HasSelectedItemPositionSyncNotice, Converter={StaticResource BoolToVisibilityConverter}}" />
 
                             <TextBlock Text="Texto" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
                             <ui:TextBox Text="{Binding InspectorLabelText, UpdateSourceTrigger=PropertyChanged}"
                                         Margin="0,0,0,10" />
+
+                            <StackPanel Visibility="{Binding IsActionButtonSelected, Converter={StaticResource BoolToVisibilityConverter}}"
+                                        Margin="0,0,0,10">
+                                <TextBlock Text="Acción del botón (TF2)" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
+                                <ComboBox ItemsSource="{Binding AvailableMenuActions}"
+                                          DisplayMemberPath="DisplayName"
+                                          SelectedValuePath="CommandValue"
+                                          SelectedValue="{Binding InspectorActionCommand, Mode=TwoWay}" />
+                            </StackPanel>
 
                             <CheckBox Content="Visible en el HUD"
                                       IsChecked="{Binding InspectorVisible}"

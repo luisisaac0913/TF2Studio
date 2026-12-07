@@ -11,6 +11,7 @@ using TF2Studio.HUD.Layout;
 using TF2Studio.HUD.Localization;
 using TF2Studio.HUD.Models;
 using TF2Studio.HUD.Scheme;
+using TF2Studio.HUD.Screens;
 using TF2Studio.HUD.Services;
 using TF2Studio.HUD.Vdf;
 
@@ -108,6 +109,9 @@ public sealed partial class ElementDetailViewModel : ObservableObject
     [ObservableProperty]
     private string _elementImagePath;
 
+    [ObservableProperty]
+    private string _actionCommand = string.Empty;
+
     private bool _hasPendingCustomBorder;
     private bool _borderRemovedByUser;
     private bool _imageModifiedByUser;
@@ -162,6 +166,7 @@ public sealed partial class ElementDetailViewModel : ObservableObject
             FillColorRaw = sourceItem.Model.FillColorRaw,
             Font = sourceItem.Font,
             LabelText = sourceItem.LabelText,
+            CommandRaw = sourceItem.Model.CommandRaw,
             TextAlignmentRaw = sourceItem.Model.TextAlignmentRaw,
             Image = sourceItem.Image,
             ImageModifiedByUser = sourceItem.Model.ImageModifiedByUser,
@@ -207,6 +212,7 @@ public sealed partial class ElementDetailViewModel : ObservableObject
         _visible = sourceItem.Visible;
         _zPosValue = sourceItem.ZPos;
         _elementImagePath = sourceItem.Image;
+        _actionCommand = sourceItem.Model.CommandRaw ?? string.Empty;
 
         BuildContainerChildPreviews();
         InitializeBorderControls();
@@ -218,6 +224,13 @@ public sealed partial class ElementDetailViewModel : ObservableObject
 
     public HudCanvasItemViewModel PreviewItem { get; }
     public IReadOnlyList<string> AvailableFonts { get; }
+    public IReadOnlyList<Tf2MenuActionOption> AvailableMenuActions => Tf2MenuActionCatalog.All;
+    public bool IsActionButton =>
+        _sourceItem.Model.Kind == HudElementKind.ActionButton ||
+        (_sourceItem.Model.ControlName.Contains("Button", StringComparison.OrdinalIgnoreCase) &&
+         !_sourceItem.Model.IsPositionLocked &&
+         !string.Equals(_sourceItem.Model.ParentContainerId, "TopBar", StringComparison.OrdinalIgnoreCase) &&
+         !string.IsNullOrWhiteSpace(_sourceItem.Model.CommandRaw));
     public ObservableCollection<ElementLayerEntryViewModel> Layers { get; } = [];
     public ObservableCollection<ContainerChildPreviewItem> ContainerChildItems { get; } = [];
     public string ElementTitle => _sourceItem.FriendlyName;
@@ -240,7 +253,11 @@ public sealed partial class ElementDetailViewModel : ObservableObject
     public bool ShouldShowMockFallback => ShouldShowMockOverlay;
     public bool HasBackgroundTextureBehindMock =>
         PreviewItem.HasResolvedImage || PreviewItem.HasResolvedBorderImage;
-    public bool CanMoveOrResize => !_sourceItem.Model.IsRootScreenLocked;
+    public bool IsPositionLocked => _sourceItem.Model.IsPositionLocked;
+    public string PositionLockedNoticeText => MatchmakingTopBarSync.GetLockedNotice(_sourceItem.Model);
+    public string PositionSyncNoticeText => MatchmakingTopBarSync.GetSyncNotice(_sourceItem.Model);
+    public bool HasPositionSyncNotice => !string.IsNullOrEmpty(PositionSyncNoticeText);
+    public bool CanMoveOrResize => !_sourceItem.Model.IsRootScreenLocked && !_sourceItem.Model.IsPositionLocked;
     public double MockOverlayOpacity => HasBackgroundTextureBehindMock ? 0.90 : 1.0;
     public Brush MockCardOverlayBrush => HasBackgroundTextureBehindMock
         ? CreateTranslucentOverlayBrush(32, 29, 27, 175)
@@ -326,6 +343,9 @@ public sealed partial class ElementDetailViewModel : ObservableObject
             LabelText = string.IsNullOrEmpty(LabelText) && _sourceItem.Model.LabelText is null
                 ? null
                 : LabelText,
+            CommandRaw = string.IsNullOrWhiteSpace(ActionCommand)
+                ? baseline.CommandRaw
+                : ActionCommand.Trim(),
             Image = string.IsNullOrWhiteSpace(ElementImagePath) ? null : ElementImagePath.Trim(),
             ImageModifiedByUser = baseline.ImageModifiedByUser || _imageModifiedByUser,
             ScaleImage = baseline.ScaleImage || (_imageModifiedByUser && !string.IsNullOrWhiteSpace(ElementImagePath)),
@@ -376,6 +396,11 @@ public sealed partial class ElementDetailViewModel : ObservableObject
     {
         PreviewItem.Font = value;
         PreviewItem.RefreshVisualBrushesAndFont();
+    }
+
+    partial void OnActionCommandChanged(string value)
+    {
+        PreviewItem.Model.CommandRaw = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     }
 
     partial void OnWidthValueChanged(double value)

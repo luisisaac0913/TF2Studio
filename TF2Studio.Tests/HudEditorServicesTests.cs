@@ -52,7 +52,7 @@ public sealed class HudEditorServicesTests : IDisposable
         var populateResult = await templateProvider.PopulateHudTemplateAsync(projectDir, "MiHudReal");
         Assert.True(populateResult.IsSuccess);
         Assert.True(populateResult.Value!.UsedBundledTemplate);
-        Assert.Equal(305, populateResult.Value.FilesCreatedOrCopied);
+        Assert.Equal(308, populateResult.Value.FilesCreatedOrCopied);
 
         var project = new StudioProject
         {

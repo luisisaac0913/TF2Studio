@@ -30,6 +30,15 @@ public static class VtfGenerator
 
         var targetW = ToPowerOfTwo(image.Width);
         var targetH = ToPowerOfTwo(image.Height);
+        return CreateVtfFromRgba(image, targetW, targetH);
+    }
+
+    public static byte[] CreateVtfFromRgba(RgbaImage image, int targetWidth, int targetHeight)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+
+        var targetW = ToPowerOfTwo(targetWidth, maxSize: 2048);
+        var targetH = ToPowerOfTwo(targetHeight, maxSize: 2048);
         var pixels = (targetW == image.Width && targetH == image.Height)
             ? image.Pixels
             : ResizeBilinear(image, targetW, targetH);
@@ -92,11 +101,12 @@ public static class VtfGenerator
         return sb.ToString();
     }
 
-    public static int ToPowerOfTwo(int value)
+    public static int ToPowerOfTwo(int value, int maxSize = 1024)
     {
-        var clamped = Math.Clamp(value, 4, 1024);
+        var maxPow = Math.Clamp(maxSize, 4, 2048);
+        var clamped = Math.Clamp(value, 4, maxPow);
         var power = 4;
-        while (power < clamped && power < 1024)
+        while (power < clamped && power < maxPow)
         {
             power <<= 1;
         }
