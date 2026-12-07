@@ -206,12 +206,19 @@ public sealed class HudVisualElement
     public string? FgColorRaw { get; set; }
     public string? BgColorRaw { get; set; }
     public string? FillColorRaw { get; set; }
+    public string? DefaultBgColorRaw { get; set; }
+    public string? ArmedBgColorRaw { get; set; }
+    public string? DepressedBgColorRaw { get; set; }
+    public string? DefaultFgColorRaw { get; set; }
+    public string? ArmedFgColorRaw { get; set; }
+    public string? DepressedFgColorRaw { get; set; }
     public string? Font { get; set; }
     public string? LabelText { get; set; }
     public string? CommandRaw { get; set; }
     public string? TextAlignmentRaw { get; set; }
     public string? Image { get; set; }
     public string? ImageDrawColorRaw { get; set; }
+    public string? ImageArmedColorRaw { get; set; }
     public bool ScaleImage { get; set; }
     public int Alpha { get; set; } = 255;
 
@@ -219,6 +226,8 @@ public sealed class HudVisualElement
     public string? BorderDefaultName { get; set; }
     public string? BorderArmedName { get; set; }
     public bool? PaintBorder { get; set; }
+    public bool? PaintBackground { get; set; }
+    public string? PaintBackgroundTypeRaw { get; set; }
 
     public string? CustomBorderColorRaw { get; set; }
     public int CustomBorderThickness { get; set; } = 2;
@@ -233,7 +242,9 @@ public sealed class HudVisualElement
     public bool IsHudLayoutContainer { get; set; }
     public bool IsRootScreenLocked { get; set; }
     public bool IsPositionLocked { get; set; }
+    public bool IsNestedChild { get; set; }
     public string? ParentContainerId { get; set; }
+    public HudVisualElement? ParentContainerElement { get; set; }
     public double ParentOffsetX { get; set; }
     public double ParentOffsetY { get; set; }
     public double? ParentContainerWidth { get; set; }
@@ -241,12 +252,31 @@ public sealed class HudVisualElement
 
     public bool IsInheritedFromBase { get; set; }
     public bool IsAddedByEditor { get; set; }
+    public bool IsMaterializedByEditor { get; set; }
     public bool IsHiddenByUser { get; set; }
     public bool BoundsModifiedByUser { get; set; }
     public bool BgColorModifiedByUser { get; set; }
+    public bool ButtonStatesModifiedByUser { get; set; }
     public bool BorderModifiedByUser { get; set; }
     public bool ImageModifiedByUser { get; set; }
+    public bool VisibleModifiedByUser { get; set; }
+    public bool OpacityModifiedByUser { get; set; }
+    public bool SpecialTextOrFontModifiedByUser { get; set; }
     public bool SpecialPropertiesModifiedByUser { get; set; }
+
+    public bool HasAnyUserEdits =>
+        IsAddedByEditor ||
+        BoundsModifiedByUser ||
+        MinmodeBoundsModifiedByUser ||
+        BgColorModifiedByUser ||
+        ButtonStatesModifiedByUser ||
+        BorderModifiedByUser ||
+        ImageModifiedByUser ||
+        VisibleModifiedByUser ||
+        OpacityModifiedByUser ||
+        SpecialTextOrFontModifiedByUser ||
+        SpecialPropertiesModifiedByUser ||
+        NestedChildren.Any(c => c.HasAnyUserEdits);
 
     // Propiedades específicas de Números de daño (CDamageAccountPanel)
     public bool IsDamageAccountPanel => string.Equals(Id, "CDamageAccountPanel", StringComparison.OrdinalIgnoreCase);
@@ -275,6 +305,19 @@ public sealed class HudVisualElement
     public string? LocalPlayerColorRaw { get; set; }
 
     public List<HudSubElementPreview> SubElements { get; } = [];
+    public List<HudVisualElement> NestedChildren { get; } = [];
+
+    public bool HasSubImageBlock =>
+        SourceBlock?.FindBlock("SubImage") is not null ||
+        NestedChildren.Any(c => string.Equals(c.Id, "SubImage", StringComparison.OrdinalIgnoreCase));
+
+    public bool CanMaterializeSubImage =>
+        !HasSubImageBlock &&
+        (ControlName.Contains("Button", StringComparison.OrdinalIgnoreCase) ||
+         string.Equals(ControlName, "EditablePanel", StringComparison.OrdinalIgnoreCase));
+
+    public HudControlCapabilities GetCapabilities(bool hasScreenChildren = false) =>
+        HudControlCapabilityResolver.Resolve(this, hasScreenChildren);
 
     public VdfBlockNode? SourceBlock { get; set; }
 

@@ -367,14 +367,33 @@
                                                 BorderBrush="{DynamicResource BorderBrush}"
                                                 BorderThickness="1"
                                                 CornerRadius="8"
-                                                Padding="8,5">
+                                                Margin="{Binding LayerIndentMargin}"
+                                                Padding="8,5"
+                                                behaviors:HoverCommandBehavior.HoverTarget="{Binding}"
+                                                behaviors:HoverCommandBehavior.HoverEnterCommand="{Binding DataContext.HoverLayerOrChildElementCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                behaviors:HoverCommandBehavior.HoverLeaveCommand="{Binding DataContext.ClearHoveredElementCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
                                                     <ColumnDefinition Width="*" />
                                                     <ColumnDefinition Width="Auto" />
                                                 </Grid.ColumnDefinitions>
 
-                                                <StackPanel Grid.Column="0" Margin="0,0,6,0" VerticalAlignment="Center">
+                                                <ui:Button Grid.Column="0"
+                                                           Style="{StaticResource PillToolButtonStyle}"
+                                                           Content="{Binding LayerExpanderGlyph}"
+                                                           Command="{Binding DataContext.ToggleLayerExpandedCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                           CommandParameter="{Binding}"
+                                                           Visibility="{Binding HasExpandableChildren, Converter={StaticResource BoolToVisibilityConverter}}"
+                                                           Width="22"
+                                                           Height="22"
+                                                           FontSize="11"
+                                                           Padding="0"
+                                                           Margin="0,0,6,0"
+                                                           VerticalAlignment="Center"
+                                                           ToolTip="Mostrar/ocultar elementos internos" />
+
+                                                <StackPanel Grid.Column="1" Margin="0,0,6,0" VerticalAlignment="Center">
                                                     <TextBlock Text="{Binding FriendlyName}"
                                                                FontSize="12.5"
                                                                FontWeight="SemiBold"
@@ -392,7 +411,7 @@
                                                     </StackPanel>
                                                 </StackPanel>
 
-                                                <ui:Button Grid.Column="1"
+                                                <ui:Button Grid.Column="2"
                                                            Style="{StaticResource SecondaryActionButtonStyle}"
                                                            Content="{Binding LayerVisibilityIcon}"
                                                            Command="{Binding DataContext.ToggleElementVisibilityCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
@@ -710,9 +729,9 @@
                                                         </Thumb.Style>
                                                     </Thumb>
 
-                                                    <!-- Manijas de redimensionado (esquinas, ocultas en contenedores raíz bloqueados) -->
+                                                    <!-- Manijas interactivas de redimensionado (esquinas; el marco visual va en la capa superior) -->
                                                     <Grid Visibility="{Binding CanMoveOrResize, Converter={StaticResource BoolToVisibilityConverter}}">
-                                                        <Thumb Width="9" Height="9"
+                                                        <Thumb Width="9" Height="9" Opacity="0"
                                                                HorizontalAlignment="Left" VerticalAlignment="Top"
                                                                Margin="-4,-4,0,0" Cursor="SizeNWSE"
                                                                Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibilityConverter}}"
@@ -721,7 +740,7 @@
                                                                behaviors:HitboxInteractionBehavior.CanvasHeight="{Binding DataContext.ActiveCanvasHeight, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                                behaviors:HitboxInteractionBehavior.SelectCommand="{Binding DataContext.SelectCanvasItemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                                behaviors:HitboxInteractionBehavior.CommitTransformCommand="{Binding DataContext.CommitTransformCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                                                        <Thumb Width="9" Height="9"
+                                                        <Thumb Width="9" Height="9" Opacity="0"
                                                                HorizontalAlignment="Right" VerticalAlignment="Top"
                                                                Margin="0,-4,-4,0" Cursor="SizeNESW"
                                                                Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibilityConverter}}"
@@ -730,7 +749,7 @@
                                                                behaviors:HitboxInteractionBehavior.CanvasHeight="{Binding DataContext.ActiveCanvasHeight, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                                behaviors:HitboxInteractionBehavior.SelectCommand="{Binding DataContext.SelectCanvasItemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                                behaviors:HitboxInteractionBehavior.CommitTransformCommand="{Binding DataContext.CommitTransformCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                                                        <Thumb Width="9" Height="9"
+                                                        <Thumb Width="9" Height="9" Opacity="0"
                                                                HorizontalAlignment="Left" VerticalAlignment="Bottom"
                                                                Margin="-4,0,0,-4" Cursor="SizeNESW"
                                                                Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibilityConverter}}"
@@ -739,7 +758,7 @@
                                                                behaviors:HitboxInteractionBehavior.CanvasHeight="{Binding DataContext.ActiveCanvasHeight, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                                behaviors:HitboxInteractionBehavior.SelectCommand="{Binding DataContext.SelectCanvasItemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                                                behaviors:HitboxInteractionBehavior.CommitTransformCommand="{Binding DataContext.CommitTransformCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                                                        <Thumb Width="9" Height="9"
+                                                        <Thumb Width="9" Height="9" Opacity="0"
                                                                HorizontalAlignment="Right" VerticalAlignment="Bottom"
                                                                Margin="0,0,-4,-4" Cursor="SizeNWSE"
                                                                Visibility="{Binding IsSelected, Converter={StaticResource BoolToVisibilityConverter}}"
@@ -753,6 +772,104 @@
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
+
+                                    <!-- Overlay superior de selección real (raíz + NestedChildren), contexto padre y hover en vivo -->
+                                    <Canvas Width="{Binding ActiveCanvasWidth}"
+                                            Height="{Binding ActiveCanvasHeight}"
+                                            IsHitTestVisible="False"
+                                            Panel.ZIndex="9997">
+                                        <!-- Contorno punteado discreto del contenedor padre cuando hay un hijo seleccionado -->
+                                        <Rectangle Canvas.Left="{Binding SelectedParentX}"
+                                                   Canvas.Top="{Binding SelectedParentY}"
+                                                   Width="{Binding SelectedParentWidth}"
+                                                   Height="{Binding SelectedParentHeight}"
+                                                   Stroke="#9909090B"
+                                                   StrokeThickness="2.2"
+                                                   StrokeDashArray="5,3"
+                                                   Fill="#06FFFFFF"
+                                                   Visibility="{Binding HasSelectedParentOutline, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                        <Rectangle Canvas.Left="{Binding SelectedParentX}"
+                                                   Canvas.Top="{Binding SelectedParentY}"
+                                                   Width="{Binding SelectedParentWidth}"
+                                                   Height="{Binding SelectedParentHeight}"
+                                                   Stroke="#B8E4E4E7"
+                                                   StrokeThickness="1.1"
+                                                   StrokeDashArray="5,3"
+                                                   Visibility="{Binding HasSelectedParentOutline, Converter={StaticResource BoolToVisibilityConverter}}" />
+
+                                        <!-- Previsualización en vivo al pasar el cursor (Hover en Capas o Elementos internos) -->
+                                        <Grid Canvas.Left="{Binding HoverOverlayX}"
+                                              Canvas.Top="{Binding HoverOverlayY}"
+                                              Width="{Binding HoverOverlayWidth}"
+                                              Height="{Binding HoverOverlayHeight}"
+                                              Visibility="{Binding HasHoverOverlay, Converter={StaticResource BoolToVisibilityConverter}}">
+                                            <Rectangle Fill="#18FFFFFF"
+                                                       Stroke="#D909090B"
+                                                       StrokeThickness="2.6"
+                                                       StrokeDashArray="4,3"
+                                                       RadiusX="1"
+                                                       RadiusY="1" />
+                                            <Rectangle Stroke="#F5FAFAFA"
+                                                       StrokeThickness="1.4"
+                                                       StrokeDashArray="4,3"
+                                                       RadiusX="1"
+                                                       RadiusY="1" />
+                                        </Grid>
+                                        <Border Canvas.Left="{Binding HoverLabelX}"
+                                                Canvas.Top="{Binding HoverLabelY}"
+                                                Background="#EB18181B"
+                                                BorderBrush="#E4E4E7"
+                                                BorderThickness="1"
+                                                CornerRadius="4"
+                                                Padding="6,1.5"
+                                                Visibility="{Binding HasHoverOverlay, Converter={StaticResource BoolToVisibilityConverter}}">
+                                            <TextBlock Text="{Binding HoverOverlayLabel}"
+                                                       Foreground="#FAFAFA"
+                                                       FontSize="9"
+                                                       FontWeight="SemiBold"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       MaxWidth="260" />
+                                        </Border>
+
+                                        <!-- Overlay de selección activo siempre por encima de todo el lienzo -->
+                                        <Grid Canvas.Left="{Binding SelectionOverlayX}"
+                                              Canvas.Top="{Binding SelectionOverlayY}"
+                                              Width="{Binding SelectionOverlayWidth}"
+                                              Height="{Binding SelectionOverlayHeight}"
+                                              Visibility="{Binding HasSelectionOverlay, Converter={StaticResource BoolToVisibilityConverter}}">
+                                            <Rectangle Stroke="#F009090B"
+                                                       StrokeThickness="3.2"
+                                                       RadiusX="1"
+                                                       RadiusY="1" />
+                                            <Rectangle Stroke="#FFFFFFFF"
+                                                       StrokeThickness="1.6"
+                                                       RadiusX="1"
+                                                       RadiusY="1" />
+                                            <Border Width="7" Height="7" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="-3,-3,0,0"
+                                                    Background="#FFFFFF" BorderBrush="#09090B" BorderThickness="1.2" CornerRadius="1" />
+                                            <Border Width="7" Height="7" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-3,-3,0"
+                                                    Background="#FFFFFF" BorderBrush="#09090B" BorderThickness="1.2" CornerRadius="1" />
+                                            <Border Width="7" Height="7" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="-3,0,0,-3"
+                                                    Background="#FFFFFF" BorderBrush="#09090B" BorderThickness="1.2" CornerRadius="1" />
+                                            <Border Width="7" Height="7" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-3,-3"
+                                                    Background="#FFFFFF" BorderBrush="#09090B" BorderThickness="1.2" CornerRadius="1" />
+                                        </Grid>
+                                        <Border Canvas.Left="{Binding SelectionLabelX}"
+                                                Canvas.Top="{Binding SelectionLabelY}"
+                                                Background="#F209090B"
+                                                BorderBrush="#FFFFFFFF"
+                                                BorderThickness="1"
+                                                CornerRadius="4"
+                                                Padding="6,2"
+                                                Visibility="{Binding HasSelectionOverlay, Converter={StaticResource BoolToVisibilityConverter}}">
+                                            <TextBlock Text="{Binding SelectionOverlayLabel}"
+                                                       Foreground="#FFFFFF"
+                                                       FontSize="9.5"
+                                                       FontWeight="SemiBold"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       MaxWidth="280" />
+                                        </Border>
+                                    </Canvas>
 
                                     <!-- Recuadro de selección marquee -->
                                     <Canvas Width="{Binding ActiveCanvasWidth}"
@@ -1012,8 +1129,67 @@
                               HorizontalScrollBarVisibility="Disabled">
                     <Grid Margin="16,14,16,16">
                         <StackPanel Visibility="{Binding HasSelectedItem, Converter={StaticResource BoolToVisibilityConverter}}">
-                            <TextBlock Text="ELEMENTO SELECCIONADO"
-                                       Style="{StaticResource PanelHeaderEyebrowStyle}" />
+                            <!-- Miga de pan Padre > Hijo + Volver al contenedor -->
+                            <Border Visibility="{Binding HasBreadcrumbNavigation, Converter={StaticResource BoolToVisibilityConverter}}"
+                                    Background="{DynamicResource SurfaceSubCardBrush}"
+                                    BorderBrush="{DynamicResource BorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="10"
+                                    Padding="10,8"
+                                    Margin="0,0,0,10">
+                                <StackPanel>
+                                    <ItemsControl ItemsSource="{Binding BreadcrumbPath}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <WrapPanel />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,4,2">
+                                                    <ui:Button Style="{StaticResource PillToolButtonStyle}"
+                                                               Background="Transparent"
+                                                               BorderBrush="Transparent"
+                                                               Content="{Binding Label}"
+                                                               Command="{Binding DataContext.NavigateToBreadcrumbCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                               CommandParameter="{Binding Item}"
+                                                               FontSize="11.5"
+                                                               Padding="5,2" />
+                                                    <TextBlock Text="›"
+                                                               Style="{StaticResource MutedTextStyle}"
+                                                               VerticalAlignment="Center"
+                                                               Margin="3,0,0,0" />
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
+                                               Content="← Volver al contenedor"
+                                               Command="{Binding NavigateBackToParentCommand}"
+                                               HorizontalAlignment="Stretch"
+                                               FontSize="11.5"
+                                               Padding="8,5"
+                                               Margin="0,6,0,0" />
+                                </StackPanel>
+                            </Border>
+
+                            <DockPanel>
+                                <Border DockPanel.Dock="Right"
+                                        Background="{DynamicResource SurfaceInputBrush}"
+                                        BorderBrush="{DynamicResource BorderBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="6"
+                                        Padding="7,2"
+                                        VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding SelectedCategoryDisplayName}"
+                                               FontSize="10.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextSecondaryBrush}" />
+                                </Border>
+                                <TextBlock Text="ELEMENTO SELECCIONADO"
+                                           Style="{StaticResource PanelHeaderEyebrowStyle}"
+                                           VerticalAlignment="Center" />
+                            </DockPanel>
                             <TextBlock Text="{Binding SelectedItem.FriendlyName}"
                                        FontSize="16"
                                        FontWeight="Bold"
@@ -1032,48 +1208,306 @@
                                     Background="{DynamicResource BorderBrush}"
                                     Margin="0,0,0,12" />
 
-                            <TextBlock Text="Color de fondo" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,5" />
-                            <Grid Margin="0,0,0,11">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="8" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <ui:TextBox Grid.Column="0"
-                                            Style="{StaticResource PaperInputTextBoxStyle}"
-                                            Text="{Binding InspectorBgColor, UpdateSourceTrigger=PropertyChanged}"
-                                            PlaceholderText="Ej. 46 43 42 255 o Blank" />
-                                <Button Grid.Column="2"
-                                        Style="{StaticResource ColorSwatchButtonStyle}"
-                                        Background="{Binding InspectorBgSwatchBrush}"
-                                        Command="{Binding PickInspectorBgColorCommand}"
-                                        ToolTip="Abrir selector visual de color" />
-                            </Grid>
+                            <!-- Materializar bloque heredado por #base -->
+                            <Border Visibility="{Binding CanMaterializeInheritedBlock, Converter={StaticResource BoolToVisibilityConverter}}"
+                                    Background="{DynamicResource SurfaceSubCardBrush}"
+                                    BorderBrush="{DynamicResource BorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="10"
+                                    Padding="10,8"
+                                    Margin="0,0,0,11">
+                                <StackPanel>
+                                    <TextBlock Text="Este control proviene de #base. Cópialo aquí para personalizarlo sin tocar el archivo original."
+                                               Style="{StaticResource MutedTextStyle}"
+                                               TextWrapping="Wrap"
+                                               Margin="0,0,0,7" />
+                                    <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
+                                               Content="Copiar bloque a este .res"
+                                               Command="{Binding MaterializeInheritedBlockCommand}"
+                                               HorizontalAlignment="Stretch"
+                                               FontSize="11.5"
+                                               Padding="8,6" />
+                                </StackPanel>
+                            </Border>
 
-                            <TextBlock Text="Color de fuente" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,5" />
-                            <Grid Margin="0,0,0,11">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="8" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <ui:TextBox Grid.Column="0"
-                                            Style="{StaticResource PaperInputTextBoxStyle}"
-                                            Text="{Binding InspectorFgColor, UpdateSourceTrigger=PropertyChanged}"
-                                            PlaceholderText="Ej. 235 226 202 255 o TanLight" />
-                                <Button Grid.Column="2"
-                                        Style="{StaticResource ColorSwatchButtonStyle}"
-                                        Background="{Binding InspectorFgSwatchBrush}"
-                                        Command="{Binding PickInspectorFgColorCommand}"
-                                        ToolTip="Abrir selector visual de color" />
-                            </Grid>
+                            <!-- Elementos internos (hijos) en paneles compuestos / botones -->
+                            <Border Visibility="{Binding HasInspectorChildElements, Converter={StaticResource BoolToVisibilityConverter}}"
+                                    Background="{DynamicResource SurfaceSubCardBrush}"
+                                    BorderBrush="{DynamicResource BorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="12"
+                                    Padding="10"
+                                    Margin="0,0,0,12">
+                                <StackPanel>
+                                    <TextBlock Text="Elementos internos (hijos)"
+                                               FontSize="12.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                               Margin="0,0,0,8" />
+                                    <ItemsControl ItemsSource="{Binding InspectorChildElements}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <ui:Button Style="{StaticResource PillToolButtonStyle}"
+                                                           Command="{Binding DataContext.SelectChildElementCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                           CommandParameter="{Binding}"
+                                                           behaviors:HoverCommandBehavior.HoverTarget="{Binding}"
+                                                           behaviors:HoverCommandBehavior.HoverEnterCommand="{Binding DataContext.HoverLayerOrChildElementCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                           behaviors:HoverCommandBehavior.HoverLeaveCommand="{Binding DataContext.ClearHoveredElementCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                           HorizontalAlignment="Stretch"
+                                                           HorizontalContentAlignment="Stretch"
+                                                           Padding="9,6"
+                                                           Margin="0,0,0,5">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <StackPanel Grid.Column="0">
+                                                            <TextBlock Text="{Binding FriendlyName}"
+                                                                       FontSize="12"
+                                                                       FontWeight="SemiBold"
+                                                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                                                       TextTrimming="CharacterEllipsis" />
+                                                            <TextBlock FontSize="10.5"
+                                                                       Foreground="{DynamicResource TextMutedBrush}"
+                                                                       TextTrimming="CharacterEllipsis">
+                                                                <Run Text="{Binding TechnicalId, Mode=OneWay}" />
+                                                                <Run Text=" · " />
+                                                                <Run Text="{Binding Model.ControlName, Mode=OneWay}" />
+                                                            </TextBlock>
+                                                        </StackPanel>
+                                                        <TextBlock Grid.Column="1"
+                                                                   Text="›"
+                                                                   FontSize="15"
+                                                                   FontWeight="Bold"
+                                                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                                                   VerticalAlignment="Center"
+                                                                   Margin="8,0,0,0" />
+                                                    </Grid>
+                                                </ui:Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Border>
 
-                            <TextBlock Text="Tipo de fuente" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,5" />
-                            <ComboBox Style="{StaticResource PaperComboBoxStyle}"
-                                      ItemsSource="{Binding AvailableFonts}"
-                                      Text="{Binding InspectorFont, UpdateSourceTrigger=PropertyChanged}"
-                                      IsEditable="True"
-                                      Margin="0,0,0,11" />
+                            <!-- Crear / materializar SubImage si el botón lo soporta pero no lo tiene aún en el .res -->
+                            <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
+                                       Content="Crear / personalizar SubImage"
+                                       Command="{Binding MaterializeSubImageCommand}"
+                                       Visibility="{Binding CanMaterializeSubImage, Converter={StaticResource BoolToVisibilityConverter}}"
+                                       HorizontalAlignment="Stretch"
+                                       FontSize="12"
+                                       Padding="10,7"
+                                       Margin="0,0,0,11" />
+
+                            <StackPanel Visibility="{Binding InspectorSupportsBackgroundColor, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <TextBlock Text="Color de fondo" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,5" />
+                                <Grid Margin="0,0,0,11">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ui:TextBox Grid.Column="0"
+                                                Style="{StaticResource PaperInputTextBoxStyle}"
+                                                Text="{Binding InspectorBgColor, UpdateSourceTrigger=PropertyChanged}"
+                                                PlaceholderText="Ej. 46 43 42 255 o Blank" />
+                                    <Button Grid.Column="2"
+                                            Style="{StaticResource ColorSwatchButtonStyle}"
+                                            Background="{Binding InspectorBgSwatchBrush}"
+                                            Command="{Binding PickInspectorBgColorCommand}"
+                                            ToolTip="Abrir selector visual de color" />
+                                </Grid>
+                            </StackPanel>
+
+                            <StackPanel Visibility="{Binding InspectorSupportsForegroundColor, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <TextBlock Text="Color de fuente" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,5" />
+                                <Grid Margin="0,0,0,11">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ui:TextBox Grid.Column="0"
+                                                Style="{StaticResource PaperInputTextBoxStyle}"
+                                                Text="{Binding InspectorFgColor, UpdateSourceTrigger=PropertyChanged}"
+                                                PlaceholderText="Ej. 235 226 202 255 o TanLight" />
+                                    <Button Grid.Column="2"
+                                            Style="{StaticResource ColorSwatchButtonStyle}"
+                                            Background="{Binding InspectorFgSwatchBrush}"
+                                            Command="{Binding PickInspectorFgColorCommand}"
+                                            ToolTip="Abrir selector visual de color" />
+                                </Grid>
+                            </StackPanel>
+
+                            <!-- Propiedades reales de botón por estado (CExButton / CExImageButton) -->
+                            <Border Visibility="{Binding InspectorSupportsButtonStates, Converter={StaticResource BoolToVisibilityConverter}}"
+                                    Background="{DynamicResource SurfaceSubCardBrush}"
+                                    BorderBrush="{DynamicResource BorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="12"
+                                    Padding="11"
+                                    Margin="0,0,0,12">
+                                <StackPanel>
+                                    <TextBlock Text="Estados del botón (TF2)"
+                                               FontSize="12.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                               Margin="0,0,0,8" />
+
+                                    <TextBlock Text="Fondo Normal (defaultBgColor)" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,3" />
+                                    <Grid Margin="0,0,0,7">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="6" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <ui:TextBox Grid.Column="0" Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding InspectorDefaultBgColor, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="RGBA o ClientScheme" />
+                                        <Button Grid.Column="2" Style="{StaticResource ColorSwatchButtonStyle}" Background="{Binding InspectorDefaultBgSwatchBrush}" Command="{Binding PickButtonStateColorCommand}" CommandParameter="DefaultBg" />
+                                    </Grid>
+
+                                    <TextBlock Text="Fondo Hover (armedBgColor)" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,3" />
+                                    <Grid Margin="0,0,0,7">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="6" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <ui:TextBox Grid.Column="0" Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding InspectorArmedBgColor, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="RGBA o ClientScheme" />
+                                        <Button Grid.Column="2" Style="{StaticResource ColorSwatchButtonStyle}" Background="{Binding InspectorArmedBgSwatchBrush}" Command="{Binding PickButtonStateColorCommand}" CommandParameter="ArmedBg" />
+                                    </Grid>
+
+                                    <TextBlock Text="Fondo Clic (depressedBgColor)" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,3" />
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="6" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <ui:TextBox Grid.Column="0" Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding InspectorDepressedBgColor, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="RGBA o ClientScheme" />
+                                        <Button Grid.Column="2" Style="{StaticResource ColorSwatchButtonStyle}" Background="{Binding InspectorDepressedBgSwatchBrush}" Command="{Binding PickButtonStateColorCommand}" CommandParameter="DepressedBg" />
+                                    </Grid>
+
+                                    <TextBlock Text="Texto Normal (defaultFgColor)" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,3" />
+                                    <Grid Margin="0,0,0,7">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="6" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <ui:TextBox Grid.Column="0" Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding InspectorDefaultFgColor, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="TanLight" />
+                                        <Button Grid.Column="2" Style="{StaticResource ColorSwatchButtonStyle}" Background="{Binding InspectorDefaultFgSwatchBrush}" Command="{Binding PickButtonStateColorCommand}" CommandParameter="DefaultFg" />
+                                    </Grid>
+
+                                    <TextBlock Text="Texto Hover (armedFgColor)" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,3" />
+                                    <Grid Margin="0,0,0,7">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="6" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <ui:TextBox Grid.Column="0" Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding InspectorArmedFgColor, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="235 226 202 255" />
+                                        <Button Grid.Column="2" Style="{StaticResource ColorSwatchButtonStyle}" Background="{Binding InspectorArmedFgSwatchBrush}" Command="{Binding PickButtonStateColorCommand}" CommandParameter="ArmedFg" />
+                                    </Grid>
+
+                                    <TextBlock Text="Texto Clic (depressedFgColor)" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,3" />
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="6" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <ui:TextBox Grid.Column="0" Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding InspectorDepressedFgColor, UpdateSourceTrigger=PropertyChanged}" />
+                                        <Button Grid.Column="2" Style="{StaticResource ColorSwatchButtonStyle}" Background="{Binding InspectorDepressedFgSwatchBrush}" Command="{Binding PickButtonStateColorCommand}" CommandParameter="DepressedFg" />
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,7">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="8" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Borde Normal" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,3" />
+                                            <ui:TextBox Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding InspectorBorderDefault, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="NoBorder" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="Borde Hover" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,3" />
+                                            <ui:TextBox Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding InspectorBorderArmed, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="MainMenuButtonArmed" />
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <TextBlock Text="Tipo de fondo (PaintBackgroundType)" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,3" />
+                                    <ui:TextBox Style="{StaticResource PaperInputTextBoxStyle}"
+                                                Text="{Binding InspectorPaintBackgroundType, UpdateSourceTrigger=PropertyChanged}"
+                                                PlaceholderText="0 = plano, 2 = redondeado" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Imagen y tinte para ImagePanel / Botón con imagen -->
+                            <StackPanel Visibility="{Binding InspectorSupportsImage, Converter={StaticResource BoolToVisibilityConverter}}"
+                                        Margin="0,0,0,11">
+                                <TextBlock Text="Imagen (PNG → .vtf)" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,5" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="6" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="6" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ui:TextBox Grid.Column="0"
+                                                Style="{StaticResource PaperInputTextBoxStyle}"
+                                                Text="{Binding InspectorImagePath, UpdateSourceTrigger=PropertyChanged}"
+                                                PlaceholderText="Ej. glyph_options" />
+                                    <ui:Button Grid.Column="2"
+                                               Style="{StaticResource SecondaryActionButtonStyle}"
+                                               Content="PNG"
+                                               Command="{Binding PickInspectorImageCommand}"
+                                               Padding="9,6" />
+                                    <ui:Button Grid.Column="4"
+                                               Style="{StaticResource SecondaryActionButtonStyle}"
+                                               Content="×"
+                                               Command="{Binding ClearInspectorImageCommand}"
+                                               Padding="9,6" />
+                                </Grid>
+                            </StackPanel>
+
+                            <StackPanel Visibility="{Binding InspectorSupportsImageDrawColor, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <TextBlock Text="Color de ícono (drawColor / image_drawcolor)" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,5" />
+                                <Grid Margin="0,0,0,11">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ui:TextBox Grid.Column="0" Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding InspectorImageDrawColor, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="235 226 202 255" />
+                                    <Button Grid.Column="2" Style="{StaticResource ColorSwatchButtonStyle}" Background="{Binding InspectorImageDrawSwatchBrush}" Command="{Binding PickButtonStateColorCommand}" CommandParameter="ImageDraw" />
+                                </Grid>
+
+                                <StackPanel Visibility="{Binding InspectorSupportsButtonImageColors, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <TextBlock Text="Color ícono Hover (image_armedcolor)" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,5" />
+                                    <Grid Margin="0,0,0,11">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="8" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <ui:TextBox Grid.Column="0" Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding InspectorImageArmedColor, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="255 255 255 255" />
+                                        <Button Grid.Column="2" Style="{StaticResource ColorSwatchButtonStyle}" Background="{Binding InspectorImageArmedSwatchBrush}" Command="{Binding PickButtonStateColorCommand}" CommandParameter="ImageArmed" />
+                                    </Grid>
+                                </StackPanel>
+                            </StackPanel>
+
+                            <StackPanel Visibility="{Binding InspectorSupportsFont, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <TextBlock Text="Tipo de fuente" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,5" />
+                                <ComboBox Style="{StaticResource PaperComboBoxStyle}"
+                                          ItemsSource="{Binding AvailableFonts}"
+                                          Text="{Binding InspectorFont, UpdateSourceTrigger=PropertyChanged}"
+                                          IsEditable="True"
+                                          Margin="0,0,0,11" />
+                            </StackPanel>
 
                             <Grid Margin="0,0,0,11">
                                 <Grid.ColumnDefinitions>
@@ -1136,10 +1570,12 @@
                                        Margin="0,-4,0,10"
                                        Visibility="{Binding HasSelectedItemPositionSyncNotice, Converter={StaticResource BoolToVisibilityConverter}}" />
 
-                            <TextBlock Text="Texto" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,5" />
-                            <ui:TextBox Style="{StaticResource PaperInputTextBoxStyle}"
-                                        Text="{Binding InspectorLabelText, UpdateSourceTrigger=PropertyChanged}"
-                                        Margin="0,0,0,11" />
+                            <StackPanel Visibility="{Binding InspectorSupportsText, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <TextBlock Text="Texto" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,5" />
+                                <ui:TextBox Style="{StaticResource PaperInputTextBoxStyle}"
+                                            Text="{Binding InspectorLabelText, UpdateSourceTrigger=PropertyChanged}"
+                                            Margin="0,0,0,11" />
+                            </StackPanel>
 
                             <StackPanel Visibility="{Binding IsActionButtonSelected, Converter={StaticResource BoolToVisibilityConverter}}"
                                         Margin="0,0,0,11">

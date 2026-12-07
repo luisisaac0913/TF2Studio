@@ -14,6 +14,13 @@ using TF2Studio.HUD.Vdf;
 
 namespace TF2Studio.App.ViewModels;
 
+public enum HudButtonPreviewState
+{
+    Default = 0,
+    Armed = 1,
+    Depressed = 2
+}
+
 public sealed record HudElementSnapshot(
     double CanvasX,
     double CanvasY,
@@ -51,7 +58,21 @@ public sealed record HudElementSnapshot(
     string? WideMinmodeRaw = null,
     string? TallMinmodeRaw = null,
     bool MinmodeBoundsModifiedByUser = false,
-    string? CommandRaw = null);
+    string? CommandRaw = null,
+    string? DefaultBgColorRaw = null,
+    string? ArmedBgColorRaw = null,
+    string? DepressedBgColorRaw = null,
+    string? DefaultFgColorRaw = null,
+    string? ArmedFgColorRaw = null,
+    string? DepressedFgColorRaw = null,
+    string? ImageDrawColorRaw = null,
+    string? ImageArmedColorRaw = null,
+    string? PaintBackgroundTypeRaw = null,
+    bool? PaintBackground = null,
+    bool ButtonStatesModifiedByUser = false,
+    bool VisibleModifiedByUser = false,
+    bool SpecialTextOrFontModifiedByUser = false,
+    bool OpacityModifiedByUser = false);
 
 public sealed partial class HudSubElementRenderItem : ObservableObject
 {
@@ -199,6 +220,19 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
     [ObservableProperty]
     private bool _showHiddenPreviewBadge;
 
+    [ObservableProperty]
+    private HudButtonPreviewState _buttonPreviewState = HudButtonPreviewState.Default;
+
+    [ObservableProperty]
+    private bool _isLayerExpanded;
+
+    [ObservableProperty]
+    private bool _hasExpandableChildren;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LayerIndentMargin))]
+    private int _layerIndentLevel;
+
     public HudCanvasItemViewModel(
         HudVisualElement model,
         string projectRootDirectory,
@@ -228,6 +262,13 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
     public ObservableCollection<HudSubElementRenderItem> PreviewSubElements { get; } = [];
     public HudElementKind Kind => Model.Kind;
 
+    public Thickness LayerIndentMargin => new(LayerIndentLevel * 16, 0, 0, 0);
+    public string LayerExpanderGlyph => IsLayerExpanded ? "▾" : "▸";
+
+    partial void OnIsLayerExpandedChanged(bool value) => OnPropertyChanged(nameof(LayerExpanderGlyph));
+
+    public HudControlCapabilities Capabilities => Model.GetCapabilities();
+    public string ControlCategoryDisplayName => Capabilities.CategoryDisplayName;
     public bool IsTextKind => Kind == HudElementKind.Text;
     public bool IsRectangleKind => Kind == HudElementKind.Rectangle;
     public bool IsCircleKind => Kind == HudElementKind.Circle;
@@ -431,6 +472,9 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
             OnPropertyChanged(nameof(ShowGenericControlFallbackLabel));
             OnPropertyChanged(nameof(PreviewTextHorizontalAlignment));
             OnPropertyChanged(nameof(PreviewTextAlignment));
+            OnPropertyChanged(nameof(HasParentContainer));
+            OnPropertyChanged(nameof(Capabilities));
+            OnPropertyChanged(nameof(ControlCategoryDisplayName));
             OnPropertyChanged(nameof(CanMoveOrResize));
             OnPropertyChanged(nameof(CanvasZPos));
             OnPropertyChanged(nameof(ShowHiddenOutline));
@@ -631,7 +675,21 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
         Model.WideMinmodeRaw,
         Model.TallMinmodeRaw,
         Model.MinmodeBoundsModifiedByUser,
-        Model.CommandRaw);
+        Model.CommandRaw,
+        Model.DefaultBgColorRaw,
+        Model.ArmedBgColorRaw,
+        Model.DepressedBgColorRaw,
+        Model.DefaultFgColorRaw,
+        Model.ArmedFgColorRaw,
+        Model.DepressedFgColorRaw,
+        Model.ImageDrawColorRaw,
+        Model.ImageArmedColorRaw,
+        Model.PaintBackgroundTypeRaw,
+        Model.PaintBackground,
+        Model.ButtonStatesModifiedByUser,
+        Model.VisibleModifiedByUser,
+        Model.SpecialTextOrFontModifiedByUser,
+        Model.OpacityModifiedByUser);
 
     public void ApplySnapshot(HudElementSnapshot snapshot)
     {
@@ -672,21 +730,47 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
         Model.CustomBorderThickness = snapshot.CustomBorderThickness;
         Model.CustomBorderRounded = snapshot.CustomBorderRounded;
         Model.CustomBorderImage = snapshot.CustomBorderImage;
+        Model.DefaultBgColorRaw = snapshot.DefaultBgColorRaw;
+        Model.ArmedBgColorRaw = snapshot.ArmedBgColorRaw;
+        Model.DepressedBgColorRaw = snapshot.DepressedBgColorRaw;
+        Model.DefaultFgColorRaw = snapshot.DefaultFgColorRaw;
+        Model.ArmedFgColorRaw = snapshot.ArmedFgColorRaw;
+        Model.DepressedFgColorRaw = snapshot.DepressedFgColorRaw;
+        Model.ImageDrawColorRaw = snapshot.ImageDrawColorRaw;
+        Model.ImageArmedColorRaw = snapshot.ImageArmedColorRaw;
+        Model.PaintBackgroundTypeRaw = snapshot.PaintBackgroundTypeRaw;
+        Model.PaintBackground = snapshot.PaintBackground;
+        Model.ButtonStatesModifiedByUser = snapshot.ButtonStatesModifiedByUser;
+        Model.VisibleModifiedByUser = snapshot.VisibleModifiedByUser;
+        Model.SpecialTextOrFontModifiedByUser = snapshot.SpecialTextOrFontModifiedByUser;
+        Model.OpacityModifiedByUser = snapshot.OpacityModifiedByUser;
 
         SyncFromModel();
+    }
+
+    partial void OnButtonPreviewStateChanged(HudButtonPreviewState value)
+    {
+        RefreshVisualBrushesAndFont();
+        RefreshPreviewSubElements();
     }
 
     public void RefreshVisualBrushesAndFont()
     {
         RefreshBorderPreview();
 
-        var fg = _schemeService.ResolveColor(_schemeDocument, FgColorText)
+        var isButton = Capabilities.SupportsButtonStates;
+        var stateBgRaw = isButton ? ResolveActiveButtonBgRaw() : null;
+        var stateFgRaw = isButton ? ResolveActiveButtonFgRaw() : null;
+
+        var fg = _schemeService.ResolveColor(_schemeDocument, stateFgRaw)
+            ?? _schemeService.ResolveColor(_schemeDocument, FgColorText)
             ?? _schemeService.ResolveColor(_schemeDocument, "TanLight")
             ?? new HudColor(235, 226, 202, 255);
 
         PreviewForegroundBrush = CreateFrozenBrush(fg);
 
-        var bg = _schemeService.ResolveColor(_schemeDocument, BgColorText);
+        var effectiveBgRaw = !string.IsNullOrWhiteSpace(stateBgRaw) ? stateBgRaw : BgColorText;
+        var bg = _schemeService.ResolveColor(_schemeDocument, effectiveBgRaw);
         if (Model.IsKillfeedPanel)
         {
             PreviewBackgroundBrush = CreateFrozenBrush(new HudColor(16, 20, 28, 35));
@@ -697,13 +781,23 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
         }
         else if (bg is not null)
         {
-            PreviewBackgroundBrush = CreateFrozenBrush(bg.Value);
+            if (isButton &&
+                Model.PaintBackground == false &&
+                string.IsNullOrWhiteSpace(stateBgRaw) &&
+                !Model.BgColorModifiedByUser)
+            {
+                PreviewBackgroundBrush = Brushes.Transparent;
+            }
+            else
+            {
+                PreviewBackgroundBrush = CreateFrozenBrush(bg.Value);
+            }
         }
         else if (Kind is HudElementKind.Rectangle or HudElementKind.Circle)
         {
             PreviewBackgroundBrush = CreateFrozenBrush(new HudColor(59, 130, 246, 175));
         }
-        else if (HasResolvedImage || HasResolvedBorderImage)
+        else if (HasResolvedImage || HasResolvedBorderImage || (isButton && Model.PaintBackground == false))
         {
             PreviewBackgroundBrush = Brushes.Transparent;
         }
@@ -720,12 +814,48 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
             PreviewBackgroundBrush = CreateFrozenBrush(new HudColor(45, 52, 68, 95));
         }
 
+        if (string.Equals(Model.PaintBackgroundTypeRaw?.Trim(), "2", StringComparison.Ordinal) &&
+            PreviewCornerRadius == new CornerRadius(0))
+        {
+            PreviewCornerRadius = new CornerRadius(6);
+        }
+
         var fontMeta = _schemeService.ResolveFontMetadata(_schemeDocument, Font);
         PreviewFontFamily = _fontRegistry is not null
             ? _fontRegistry.ResolveWpfFontFamily(_schemeDocument, Font)
             : new FontFamily(fontMeta.FamilyName);
         PreviewFontSize = fontMeta.ApproximatePixelSize;
     }
+
+    private string? ResolveActiveButtonBgRaw() => ButtonPreviewState switch
+    {
+        HudButtonPreviewState.Armed => NullIfEmpty(Model.ArmedBgColorRaw) ?? NullIfEmpty(Model.DefaultBgColorRaw) ?? NullIfEmpty(BgColorText),
+        HudButtonPreviewState.Depressed => NullIfEmpty(Model.DepressedBgColorRaw) ?? NullIfEmpty(Model.ArmedBgColorRaw) ?? NullIfEmpty(Model.DefaultBgColorRaw) ?? NullIfEmpty(BgColorText),
+        _ => NullIfEmpty(Model.DefaultBgColorRaw) ?? NullIfEmpty(BgColorText)
+    };
+
+    private string? ResolveActiveButtonFgRaw() => ButtonPreviewState switch
+    {
+        HudButtonPreviewState.Armed => NullIfEmpty(Model.ArmedFgColorRaw) ?? NullIfEmpty(Model.DefaultFgColorRaw) ?? NullIfEmpty(FgColorText),
+        HudButtonPreviewState.Depressed => NullIfEmpty(Model.DepressedFgColorRaw) ?? NullIfEmpty(Model.ArmedFgColorRaw) ?? NullIfEmpty(Model.DefaultFgColorRaw) ?? NullIfEmpty(FgColorText),
+        _ => NullIfEmpty(Model.DefaultFgColorRaw) ?? NullIfEmpty(FgColorText)
+    };
+
+    private string? ResolveActiveButtonBorderKey() => ButtonPreviewState switch
+    {
+        HudButtonPreviewState.Armed or HudButtonPreviewState.Depressed =>
+            NullIfEmpty(Model.BorderArmedName) ?? NullIfEmpty(Model.BorderDefaultName) ?? NullIfEmpty(Model.BorderName),
+        _ => NullIfEmpty(Model.BorderDefaultName) ?? NullIfEmpty(Model.BorderName) ?? NullIfEmpty(Model.BorderArmedName)
+    };
+
+    private string? ResolveActiveButtonImageTintRaw() => ButtonPreviewState switch
+    {
+        HudButtonPreviewState.Armed or HudButtonPreviewState.Depressed =>
+            NullIfEmpty(Model.ImageArmedColorRaw) ?? NullIfEmpty(Model.ImageDrawColorRaw),
+        _ => NullIfEmpty(Model.ImageDrawColorRaw)
+    };
+
+    private static string? NullIfEmpty(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
     public void RefreshBorderPreview()
     {
@@ -764,7 +894,9 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
             return;
         }
 
-        var borderKey = Model.BorderName ?? Model.BorderDefaultName ?? Model.BorderArmedName;
+        var borderKey = Capabilities.SupportsButtonStates
+            ? ResolveActiveButtonBorderKey()
+            : Model.BorderName ?? Model.BorderDefaultName ?? Model.BorderArmedName;
         var resolved = _schemeService.ResolveBorderPreview(_schemeDocument, borderKey);
         if (!resolved.HasBorder)
         {
@@ -875,11 +1007,17 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
 
         foreach (var sub in Model.SubElements.Where(s => s.Visible).OrderBy(s => s.ZPos))
         {
+            var isButtonSubImage = Capabilities.SupportsButtonStates &&
+                                   string.Equals(sub.Id, "SubImage", StringComparison.OrdinalIgnoreCase);
             var bg = _schemeService.ResolveColor(_schemeDocument, sub.BgColorRaw);
             var fg = _schemeService.ResolveColor(_schemeDocument, sub.FgColorRaw)
+                ?? _schemeService.ResolveColor(_schemeDocument, isButtonSubImage ? ResolveActiveButtonFgRaw() : FgColorText)
                 ?? _schemeService.ResolveColor(_schemeDocument, FgColorText)
                 ?? new HudColor(235, 226, 202, 255);
-            var drawTint = _schemeService.ResolveColor(_schemeDocument, sub.ImageDrawColorRaw);
+            var effectiveTintRaw = isButtonSubImage
+                ? ResolveActiveButtonImageTintRaw() ?? sub.ImageDrawColorRaw
+                : sub.ImageDrawColorRaw;
+            var drawTint = _schemeService.ResolveColor(_schemeDocument, effectiveTintRaw);
 
             var borderInfo = _schemeService.ResolveBorderPreview(_schemeDocument, sub.BorderName);
             var subBorderBrush = borderInfo.HasBorder ? CreateFrozenBrush(borderInfo.BorderColor) : Brushes.Transparent;

@@ -112,9 +112,103 @@ public sealed partial class ElementDetailViewModel : ObservableObject
     [ObservableProperty]
     private string _actionCommand = string.Empty;
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsDefaultPreviewState))]
+    [NotifyPropertyChangedFor(nameof(IsArmedPreviewState))]
+    [NotifyPropertyChangedFor(nameof(IsDepressedPreviewState))]
+    private HudButtonPreviewState _activePreviewState = HudButtonPreviewState.Default;
+
+    [ObservableProperty]
+    private string _defaultBgColorText = string.Empty;
+
+    [ObservableProperty]
+    private string _armedBgColorText = string.Empty;
+
+    [ObservableProperty]
+    private string _depressedBgColorText = string.Empty;
+
+    [ObservableProperty]
+    private string _defaultFgColorText = string.Empty;
+
+    [ObservableProperty]
+    private string _armedFgColorText = string.Empty;
+
+    [ObservableProperty]
+    private string _depressedFgColorText = string.Empty;
+
+    [ObservableProperty]
+    private string _imageDrawColorText = string.Empty;
+
+    [ObservableProperty]
+    private string _imageArmedColorText = string.Empty;
+
+    [ObservableProperty]
+    private string _borderDefaultText = string.Empty;
+
+    [ObservableProperty]
+    private string _borderArmedText = string.Empty;
+
+    [ObservableProperty]
+    private string _paintBackgroundTypeText = string.Empty;
+
+    [ObservableProperty]
+    private Brush _defaultBgSwatchBrush = Brushes.Transparent;
+
+    [ObservableProperty]
+    private Brush _armedBgSwatchBrush = Brushes.Transparent;
+
+    [ObservableProperty]
+    private Brush _depressedBgSwatchBrush = Brushes.Transparent;
+
+    [ObservableProperty]
+    private Brush _defaultFgSwatchBrush = Brushes.White;
+
+    [ObservableProperty]
+    private Brush _armedFgSwatchBrush = Brushes.White;
+
+    [ObservableProperty]
+    private Brush _depressedFgSwatchBrush = Brushes.White;
+
+    [ObservableProperty]
+    private Brush _imageDrawSwatchBrush = Brushes.White;
+
+    [ObservableProperty]
+    private Brush _imageArmedSwatchBrush = Brushes.White;
+
+    [ObservableProperty]
+    private HudCanvasItemViewModel? _hoveredChildElement;
+
+    [ObservableProperty]
+    private bool _hasDetailHoverOverlay;
+
+    [ObservableProperty]
+    private double _detailHoverX;
+
+    [ObservableProperty]
+    private double _detailHoverY;
+
+    [ObservableProperty]
+    private double _detailHoverWidth;
+
+    [ObservableProperty]
+    private double _detailHoverHeight;
+
+    [ObservableProperty]
+    private string _detailHoverLabel = string.Empty;
+
+    [ObservableProperty]
+    private double _detailHoverLabelX;
+
+    [ObservableProperty]
+    private double _detailHoverLabelY;
+
     private bool _hasPendingCustomBorder;
     private bool _borderRemovedByUser;
+    private bool _borderStateModifiedByUser;
+    private bool _opacityModifiedByUser;
     private bool _imageModifiedByUser;
+    private bool _buttonStatesModifiedByUser;
+    private bool _isInitializing;
 
     public ElementDetailViewModel(
         HudCanvasItemViewModel sourceItem,
@@ -129,7 +223,8 @@ public sealed partial class ElementDetailViewModel : ObservableObject
         IDialogService dialogService,
         Tf2FontRegistryService? fontRegistry = null,
         Tf2TextureCacheService? textureCache = null,
-        Tf2LocalizationService? localizationService = null)
+        Tf2LocalizationService? localizationService = null,
+        IReadOnlyList<HudCanvasItemViewModel>? navigableChildren = null)
     {
         _sourceItem = sourceItem;
         _screenItems = screenItems;
@@ -164,6 +259,12 @@ public sealed partial class ElementDetailViewModel : ObservableObject
             FgColorRaw = sourceItem.FgColorText,
             BgColorRaw = sourceItem.BgColorText,
             FillColorRaw = sourceItem.Model.FillColorRaw,
+            DefaultBgColorRaw = sourceItem.Model.DefaultBgColorRaw,
+            ArmedBgColorRaw = sourceItem.Model.ArmedBgColorRaw,
+            DepressedBgColorRaw = sourceItem.Model.DepressedBgColorRaw,
+            DefaultFgColorRaw = sourceItem.Model.DefaultFgColorRaw,
+            ArmedFgColorRaw = sourceItem.Model.ArmedFgColorRaw,
+            DepressedFgColorRaw = sourceItem.Model.DepressedFgColorRaw,
             Font = sourceItem.Font,
             LabelText = sourceItem.LabelText,
             CommandRaw = sourceItem.Model.CommandRaw,
@@ -171,13 +272,17 @@ public sealed partial class ElementDetailViewModel : ObservableObject
             Image = sourceItem.Image,
             ImageModifiedByUser = sourceItem.Model.ImageModifiedByUser,
             ImageDrawColorRaw = sourceItem.Model.ImageDrawColorRaw,
+            ImageArmedColorRaw = sourceItem.Model.ImageArmedColorRaw,
             ScaleImage = sourceItem.Model.ScaleImage,
             Alpha = sourceItem.Model.Alpha,
             BorderName = sourceItem.Model.BorderName,
             BorderDefaultName = sourceItem.Model.BorderDefaultName,
             BorderArmedName = sourceItem.Model.BorderArmedName,
             PaintBorder = sourceItem.Model.PaintBorder,
+            PaintBackground = sourceItem.Model.PaintBackground,
+            PaintBackgroundTypeRaw = sourceItem.Model.PaintBackgroundTypeRaw,
             BgColorModifiedByUser = sourceItem.Model.BgColorModifiedByUser,
+            ButtonStatesModifiedByUser = sourceItem.Model.ButtonStatesModifiedByUser,
             BorderModifiedByUser = sourceItem.Model.BorderModifiedByUser,
             CustomBorderColorRaw = sourceItem.Model.CustomBorderColorRaw,
             CustomBorderThickness = sourceItem.Model.CustomBorderThickness,
@@ -185,6 +290,7 @@ public sealed partial class ElementDetailViewModel : ObservableObject
             CustomBorderImage = sourceItem.Model.CustomBorderImage
         };
         previewModel.SubElements.AddRange(sourceItem.Model.SubElements);
+        previewModel.NestedChildren.AddRange(sourceItem.Model.NestedChildren);
 
         PreviewItem = new HudCanvasItemViewModel(
             previewModel,
@@ -200,6 +306,7 @@ public sealed partial class ElementDetailViewModel : ObservableObject
             sourceItem.Model.Id,
             sourceItem.Model.ControlName);
 
+        _isInitializing = true;
         _bgColorText = sourceItem.BgColorText;
         _fgColorText = sourceItem.FgColorText;
         _font = sourceItem.Font;
@@ -213,6 +320,28 @@ public sealed partial class ElementDetailViewModel : ObservableObject
         _zPosValue = sourceItem.ZPos;
         _elementImagePath = sourceItem.Image;
         _actionCommand = sourceItem.Model.CommandRaw ?? string.Empty;
+        _defaultBgColorText = sourceItem.Model.DefaultBgColorRaw ?? string.Empty;
+        _armedBgColorText = sourceItem.Model.ArmedBgColorRaw ?? string.Empty;
+        _depressedBgColorText = sourceItem.Model.DepressedBgColorRaw ?? string.Empty;
+        _defaultFgColorText = sourceItem.Model.DefaultFgColorRaw ?? string.Empty;
+        _armedFgColorText = sourceItem.Model.ArmedFgColorRaw ?? string.Empty;
+        _depressedFgColorText = sourceItem.Model.DepressedFgColorRaw ?? string.Empty;
+        _imageDrawColorText = sourceItem.Model.ImageDrawColorRaw ?? string.Empty;
+        _imageArmedColorText = sourceItem.Model.ImageArmedColorRaw ?? string.Empty;
+        _borderDefaultText = sourceItem.Model.BorderDefaultName ?? string.Empty;
+        _borderArmedText = sourceItem.Model.BorderArmedName ?? string.Empty;
+        _paintBackgroundTypeText = sourceItem.Model.PaintBackgroundTypeRaw ?? string.Empty;
+
+        if (navigableChildren is not null)
+        {
+            foreach (var child in navigableChildren)
+            {
+                NavigableChildItems.Add(child);
+            }
+        }
+
+        Capabilities = sourceItem.Model.GetCapabilities(NavigableChildItems.Count > 0);
+        _isInitializing = false;
 
         BuildContainerChildPreviews();
         InitializeBorderControls();
@@ -231,6 +360,25 @@ public sealed partial class ElementDetailViewModel : ObservableObject
          !_sourceItem.Model.IsPositionLocked &&
          !string.Equals(_sourceItem.Model.ParentContainerId, "TopBar", StringComparison.OrdinalIgnoreCase) &&
          !string.IsNullOrWhiteSpace(_sourceItem.Model.CommandRaw));
+    public HudControlCapabilities Capabilities { get; }
+    public string ControlCategoryDisplayName => Capabilities.CategoryDisplayName;
+    public bool SupportsText => Capabilities.SupportsText;
+    public bool SupportsFont => Capabilities.SupportsFont;
+    public bool SupportsImage => Capabilities.SupportsImage;
+    public bool SupportsButtonStates => Capabilities.SupportsButtonStates;
+    public bool SupportsButtonImageColors => Capabilities.SupportsButtonImageColors;
+    public bool SupportsBackgroundColor => Capabilities.SupportsBackgroundColor;
+    public bool SupportsForegroundColor => Capabilities.SupportsForegroundColor;
+    public bool SupportsBorder => Capabilities.SupportsBorder;
+    public bool SupportsPaintBackgroundType => Capabilities.SupportsPaintBackgroundType;
+    public bool CanMaterializeSubImage => _sourceItem.Model.CanMaterializeSubImage;
+    public bool IsDefaultPreviewState => ActivePreviewState == HudButtonPreviewState.Default;
+    public bool IsArmedPreviewState => ActivePreviewState == HudButtonPreviewState.Armed;
+    public bool IsDepressedPreviewState => ActivePreviewState == HudButtonPreviewState.Depressed;
+    public ObservableCollection<HudCanvasItemViewModel> NavigableChildItems { get; } = [];
+    public bool HasNavigableChildren => NavigableChildItems.Count > 0;
+    public HudCanvasItemViewModel? RequestedChildToSelect { get; private set; }
+    public bool RequestedMaterializeSubImage { get; private set; }
     public ObservableCollection<ElementLayerEntryViewModel> Layers { get; } = [];
     public ObservableCollection<ContainerChildPreviewItem> ContainerChildItems { get; } = [];
     public string ElementTitle => _sourceItem.FriendlyName;
@@ -349,15 +497,36 @@ public sealed partial class ElementDetailViewModel : ObservableObject
             Image = string.IsNullOrWhiteSpace(ElementImagePath) ? null : ElementImagePath.Trim(),
             ImageModifiedByUser = baseline.ImageModifiedByUser || _imageModifiedByUser,
             ScaleImage = baseline.ScaleImage || (_imageModifiedByUser && !string.IsNullOrWhiteSpace(ElementImagePath)),
-            BorderModifiedByUser = baseline.BorderModifiedByUser || _borderRemovedByUser || _hasPendingCustomBorder,
+            BorderModifiedByUser = baseline.BorderModifiedByUser || _borderRemovedByUser || _hasPendingCustomBorder || _borderStateModifiedByUser,
+            OpacityModifiedByUser = baseline.OpacityModifiedByUser || _opacityModifiedByUser,
             BorderName = PreviewItem.Model.BorderName,
-            BorderDefaultName = PreviewItem.Model.BorderDefaultName,
-            BorderArmedName = PreviewItem.Model.BorderArmedName,
+            BorderDefaultName = Capabilities.SupportsButtonStates
+                ? (string.IsNullOrWhiteSpace(BorderDefaultText) ? null : BorderDefaultText.Trim())
+                : PreviewItem.Model.BorderDefaultName,
+            BorderArmedName = Capabilities.SupportsButtonStates
+                ? (string.IsNullOrWhiteSpace(BorderArmedText) ? null : BorderArmedText.Trim())
+                : PreviewItem.Model.BorderArmedName,
             PaintBorder = PreviewItem.Model.PaintBorder,
             CustomBorderColorRaw = PreviewItem.Model.CustomBorderColorRaw,
             CustomBorderThickness = PreviewItem.Model.CustomBorderThickness,
             CustomBorderRounded = PreviewItem.Model.CustomBorderRounded,
-            CustomBorderImage = PreviewItem.Model.CustomBorderImage
+            CustomBorderImage = PreviewItem.Model.CustomBorderImage,
+            DefaultBgColorRaw = string.IsNullOrWhiteSpace(DefaultBgColorText) ? null : DefaultBgColorText.Trim(),
+            ArmedBgColorRaw = string.IsNullOrWhiteSpace(ArmedBgColorText) ? null : ArmedBgColorText.Trim(),
+            DepressedBgColorRaw = string.IsNullOrWhiteSpace(DepressedBgColorText) ? null : DepressedBgColorText.Trim(),
+            DefaultFgColorRaw = string.IsNullOrWhiteSpace(DefaultFgColorText) ? null : DefaultFgColorText.Trim(),
+            ArmedFgColorRaw = string.IsNullOrWhiteSpace(ArmedFgColorText) ? null : ArmedFgColorText.Trim(),
+            DepressedFgColorRaw = string.IsNullOrWhiteSpace(DepressedFgColorText) ? null : DepressedFgColorText.Trim(),
+            ImageDrawColorRaw = string.IsNullOrWhiteSpace(ImageDrawColorText) ? null : ImageDrawColorText.Trim(),
+            ImageArmedColorRaw = string.IsNullOrWhiteSpace(ImageArmedColorText) ? null : ImageArmedColorText.Trim(),
+            PaintBackgroundTypeRaw = string.IsNullOrWhiteSpace(PaintBackgroundTypeText) ? null : PaintBackgroundTypeText.Trim(),
+            PaintBackground = PreviewItem.Model.PaintBackground,
+            ButtonStatesModifiedByUser = baseline.ButtonStatesModifiedByUser || _buttonStatesModifiedByUser,
+            VisibleModifiedByUser = baseline.VisibleModifiedByUser || (Visible != baseline.Visible),
+            SpecialTextOrFontModifiedByUser = baseline.SpecialTextOrFontModifiedByUser ||
+                !string.Equals(cleanFg ?? string.Empty, baseline.FgColorRaw ?? string.Empty, StringComparison.Ordinal) ||
+                !string.Equals(string.IsNullOrWhiteSpace(Font) ? string.Empty : Font.Trim(), baseline.Font ?? string.Empty, StringComparison.Ordinal) ||
+                !string.Equals(LabelText ?? string.Empty, baseline.LabelText ?? string.Empty, StringComparison.Ordinal)
         };
     }
 
@@ -462,6 +631,12 @@ public sealed partial class ElementDetailViewModel : ObservableObject
 
     partial void OnOpacityPercentChanged(int value)
     {
+        if (!_isInitializing)
+        {
+            _opacityModifiedByUser = true;
+            PreviewItem.Model.OpacityModifiedByUser = true;
+        }
+
         PreviewItem.OpacityPercent = value;
         PreviewItem.PreviewOpacity = Math.Clamp(value / 100.0, 0.0, 1.0);
     }
@@ -478,6 +653,181 @@ public sealed partial class ElementDetailViewModel : ObservableObject
     {
         PreviewItem.Visible = value;
     }
+
+    partial void OnActivePreviewStateChanged(HudButtonPreviewState value)
+    {
+        PreviewItem.ButtonPreviewState = value;
+    }
+
+    [RelayCommand]
+    private void SetPreviewState(string? stateName)
+    {
+        ActivePreviewState = stateName switch
+        {
+            "Armed" => HudButtonPreviewState.Armed,
+            "Depressed" => HudButtonPreviewState.Depressed,
+            _ => HudButtonPreviewState.Default
+        };
+    }
+
+    [RelayCommand]
+    private void EditChildElement(HudCanvasItemViewModel? child)
+    {
+        if (child is null)
+        {
+            return;
+        }
+
+        RequestedChildToSelect = child;
+        CloseRequested?.Invoke(true);
+    }
+
+    [RelayCommand]
+    private void MaterializeSubImage()
+    {
+        RequestedMaterializeSubImage = true;
+        CloseRequested?.Invoke(true);
+    }
+
+    partial void OnDefaultBgColorTextChanged(string value)
+    {
+        if (_isInitializing) return;
+        _buttonStatesModifiedByUser = true;
+        PreviewItem.Model.DefaultBgColorRaw = NullIfWhiteSpace(value);
+        PreviewItem.RefreshVisualBrushesAndFont();
+        RefreshSwatches();
+    }
+
+    partial void OnArmedBgColorTextChanged(string value)
+    {
+        if (_isInitializing) return;
+        _buttonStatesModifiedByUser = true;
+        PreviewItem.Model.ArmedBgColorRaw = NullIfWhiteSpace(value);
+        PreviewItem.RefreshVisualBrushesAndFont();
+        RefreshSwatches();
+    }
+
+    partial void OnDepressedBgColorTextChanged(string value)
+    {
+        if (_isInitializing) return;
+        _buttonStatesModifiedByUser = true;
+        PreviewItem.Model.DepressedBgColorRaw = NullIfWhiteSpace(value);
+        PreviewItem.RefreshVisualBrushesAndFont();
+        RefreshSwatches();
+    }
+
+    partial void OnDefaultFgColorTextChanged(string value)
+    {
+        if (_isInitializing) return;
+        _buttonStatesModifiedByUser = true;
+        PreviewItem.Model.DefaultFgColorRaw = NullIfWhiteSpace(value);
+        PreviewItem.RefreshVisualBrushesAndFont();
+        RefreshSwatches();
+    }
+
+    partial void OnArmedFgColorTextChanged(string value)
+    {
+        if (_isInitializing) return;
+        _buttonStatesModifiedByUser = true;
+        PreviewItem.Model.ArmedFgColorRaw = NullIfWhiteSpace(value);
+        PreviewItem.RefreshVisualBrushesAndFont();
+        RefreshSwatches();
+    }
+
+    partial void OnDepressedFgColorTextChanged(string value)
+    {
+        if (_isInitializing) return;
+        _buttonStatesModifiedByUser = true;
+        PreviewItem.Model.DepressedFgColorRaw = NullIfWhiteSpace(value);
+        PreviewItem.RefreshVisualBrushesAndFont();
+        RefreshSwatches();
+    }
+
+    partial void OnImageDrawColorTextChanged(string value)
+    {
+        if (_isInitializing) return;
+        _buttonStatesModifiedByUser = true;
+        _imageModifiedByUser = true;
+        PreviewItem.Model.ImageDrawColorRaw = NullIfWhiteSpace(value);
+        PreviewItem.RefreshVisualBrushesAndFont();
+        PreviewItem.RefreshPreviewSubElements();
+        PreviewItem.SyncFromModel();
+        RefreshSwatches();
+    }
+
+    partial void OnImageArmedColorTextChanged(string value)
+    {
+        if (_isInitializing) return;
+        _buttonStatesModifiedByUser = true;
+        PreviewItem.Model.ImageArmedColorRaw = NullIfWhiteSpace(value);
+        PreviewItem.RefreshPreviewSubElements();
+        RefreshSwatches();
+    }
+
+    partial void OnBorderDefaultTextChanged(string value)
+    {
+        if (_isInitializing) return;
+        _buttonStatesModifiedByUser = true;
+        _borderStateModifiedByUser = true;
+        PreviewItem.Model.BorderDefaultName = NullIfWhiteSpace(value);
+        PreviewItem.RefreshBorderPreview();
+    }
+
+    partial void OnBorderArmedTextChanged(string value)
+    {
+        if (_isInitializing) return;
+        _buttonStatesModifiedByUser = true;
+        _borderStateModifiedByUser = true;
+        PreviewItem.Model.BorderArmedName = NullIfWhiteSpace(value);
+        PreviewItem.RefreshBorderPreview();
+    }
+
+    partial void OnPaintBackgroundTypeTextChanged(string value)
+    {
+        if (_isInitializing) return;
+        _buttonStatesModifiedByUser = true;
+        PreviewItem.Model.PaintBackgroundTypeRaw = NullIfWhiteSpace(value);
+        PreviewItem.RefreshVisualBrushesAndFont();
+    }
+
+    [RelayCommand]
+    private async Task PickButtonColorAsync(string? targetKey)
+    {
+        var currentRaw = targetKey switch
+        {
+            "DefaultBg" => DefaultBgColorText,
+            "ArmedBg" => ArmedBgColorText,
+            "DepressedBg" => DepressedBgColorText,
+            "DefaultFg" => DefaultFgColorText,
+            "ArmedFg" => ArmedFgColorText,
+            "DepressedFg" => DepressedFgColorText,
+            "ImageDraw" => ImageDrawColorText,
+            "ImageArmed" => ImageArmedColorText,
+            _ => null
+        };
+
+        if (targetKey is null) return;
+        var resolved = _schemeService.ResolveColor(_schemeDocument, currentRaw)?.ToRgbaString() ?? currentRaw ?? string.Empty;
+        var picked = await _dialogService.ShowColorPickerDialogAsync(resolved);
+        if (string.IsNullOrWhiteSpace(picked))
+        {
+            return;
+        }
+
+        switch (targetKey)
+        {
+            case "DefaultBg": DefaultBgColorText = picked; break;
+            case "ArmedBg": ArmedBgColorText = picked; break;
+            case "DepressedBg": DepressedBgColorText = picked; break;
+            case "DefaultFg": DefaultFgColorText = picked; break;
+            case "ArmedFg": ArmedFgColorText = picked; break;
+            case "DepressedFg": DepressedFgColorText = picked; break;
+            case "ImageDraw": ImageDrawColorText = picked; break;
+            case "ImageArmed": ImageArmedColorText = picked; break;
+        }
+    }
+
+    private static string? NullIfWhiteSpace(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     partial void OnZPosValueChanged(int value)
     {
@@ -643,6 +993,51 @@ public sealed partial class ElementDetailViewModel : ObservableObject
     }
 
     [RelayCommand]
+    private void HoverChildElement(HudCanvasItemViewModel? child) => HoveredChildElement = child;
+
+    [RelayCommand]
+    private void ClearHoveredChild(HudCanvasItemViewModel? child)
+    {
+        if (child is null || ReferenceEquals(HoveredChildElement, child))
+        {
+            HoveredChildElement = null;
+        }
+    }
+
+    partial void OnHoveredChildElementChanged(HudCanvasItemViewModel? value)
+    {
+        if (value is null)
+        {
+            HasDetailHoverOverlay = false;
+            DetailHoverLabel = string.Empty;
+            return;
+        }
+
+        var parentAbs = HudOverlayGeometry.ResolveAbsoluteBounds(_sourceItem.Model);
+        var childAbs = HudOverlayGeometry.ResolveAbsoluteBounds(value.Model);
+        var localRect = new HudOverlayRect(
+            Math.Round(childAbs.X - parentAbs.X, 1),
+            Math.Round(childAbs.Y - parentAbs.Y, 1),
+            Math.Max(2.0, childAbs.Width),
+            Math.Max(2.0, childAbs.Height));
+        var label = HudOverlayGeometry.ResolveCompactLabel(value.Model);
+        var (labelX, labelY) = HudOverlayGeometry.ComputeFloatingLabelPosition(
+            localRect,
+            PreviewCanvasWidth,
+            PreviewCanvasHeight,
+            label);
+
+        HasDetailHoverOverlay = true;
+        DetailHoverX = localRect.X;
+        DetailHoverY = localRect.Y;
+        DetailHoverWidth = localRect.Width;
+        DetailHoverHeight = localRect.Height;
+        DetailHoverLabel = label;
+        DetailHoverLabelX = labelX;
+        DetailHoverLabelY = labelY;
+    }
+
+    [RelayCommand]
     private void Apply() => CloseRequested?.Invoke(true);
 
     [RelayCommand]
@@ -745,6 +1140,24 @@ public sealed partial class ElementDetailViewModel : ObservableObject
         var borderBrush = new SolidColorBrush(Color.FromArgb(borderCol.A, borderCol.R, borderCol.G, borderCol.B));
         borderBrush.Freeze();
         BorderSwatchBrush = borderBrush;
+
+        DefaultBgSwatchBrush = ResolveSwatchBrush(DefaultBgColorText, Colors.Transparent);
+        ArmedBgSwatchBrush = ResolveSwatchBrush(ArmedBgColorText, Colors.Transparent);
+        DepressedBgSwatchBrush = ResolveSwatchBrush(DepressedBgColorText, Colors.Transparent);
+        DefaultFgSwatchBrush = ResolveSwatchBrush(DefaultFgColorText, Color.FromRgb(235, 226, 202));
+        ArmedFgSwatchBrush = ResolveSwatchBrush(ArmedFgColorText, Colors.White);
+        DepressedFgSwatchBrush = ResolveSwatchBrush(DepressedFgColorText, Color.FromRgb(235, 226, 202));
+        ImageDrawSwatchBrush = ResolveSwatchBrush(ImageDrawColorText, Colors.White);
+        ImageArmedSwatchBrush = ResolveSwatchBrush(ImageArmedColorText, Colors.White);
+    }
+
+    private Brush ResolveSwatchBrush(string? raw, Color fallback)
+    {
+        var c = _schemeService.ResolveColor(_schemeDocument, raw);
+        var color = c is not null ? Color.FromArgb(c.Value.A, c.Value.R, c.Value.G, c.Value.B) : fallback;
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
     }
 
     private static string SanitizeBorderIdentifier(string id)

@@ -439,21 +439,43 @@ public sealed class HudScreenParser
         ResolvePinnedChainsTopologically(screenDoc.Elements, elementsByKey, useMinmode: false);
         MatchmakingTopBarSync.ApplyDynamicPreviewFollow(screenDoc);
 
-        // Resolver subelementos respecto al tamaño final del elemento padre (incluyendo tarjetas Engineer/Spy externas)
+        // Resolver subelementos y jerarquía editable de hijos respecto al tamaño final del elemento padre
         var cardTemplateCache = new Dictionary<string, VdfBlockNode>(StringComparer.OrdinalIgnoreCase);
         foreach (var element in screenDoc.Elements)
         {
-            if (element.SourceBlock is not null && !PromotedParentContainerNames.Contains(element.Id))
+            if (element.SourceBlock is not null)
             {
-                if (!element.SourceBlock.Blocks.Any(IsVisualElementBlock))
+                var hasChildrenBlocks = element.SourceBlock.Blocks.Any(IsVisualElementBlock);
+                if (!PromotedParentContainerNames.Contains(element.Id))
                 {
-                    element.PreviewTemplateBlock = TryResolveClassMenuCardTemplateBlock(
-                        fullPath,
-                        element.Id,
-                        cardTemplateCache);
-                }
+                    if (!hasChildrenBlocks)
+                    {
+                        element.PreviewTemplateBlock = TryResolveClassMenuCardTemplateBlock(
+                            fullPath,
+                            element.Id,
+                            cardTemplateCache);
+                    }
 
-                PopulateSubElements(_layoutResolver, element, element.PreviewTemplateBlock ?? element.SourceBlock);
+                    var previewSource = element.PreviewTemplateBlock ?? element.SourceBlock;
+                    PopulateSubElements(_layoutResolver, element, previewSource);
+                    PopulateNestedChildren(
+                        _layoutResolver,
+                        element,
+                        previewSource,
+                        isTemplateOnly: element.PreviewTemplateBlock is not null && !hasChildrenBlocks,
+                        useMinmode: false,
+                        depth: 0);
+                }
+                else if (hasChildrenBlocks)
+                {
+                    PopulateNestedChildren(
+                        _layoutResolver,
+                        element,
+                        element.SourceBlock,
+                        isTemplateOnly: false,
+                        useMinmode: false,
+                        depth: 0);
+                }
             }
         }
 
@@ -609,7 +631,7 @@ public sealed class HudScreenParser
         ResolvePinnedChainsTopologically(screenDoc.Elements, elementsByKey, useMinmode);
         MatchmakingTopBarSync.ApplyDynamicPreviewFollow(screenDoc);
 
-        // 5. Actualizar subelementos con el tamaño actual y el estado normal / *_minmode
+        // 5. Actualizar subelementos e hijos anidados con el tamaño actual y el estado normal / *_minmode
         foreach (var el in screenDoc.Elements)
         {
             var effectiveBlock = el.PreviewTemplateBlock ?? el.SourceBlock;
@@ -620,6 +642,11 @@ public sealed class HudScreenParser
             else if (el.IsKillfeedPanel || el.IsDamageAccountPanel)
             {
                 PopulateSpecialPreviewSubElements(el);
+            }
+
+            if (el.NestedChildren.Count > 0)
+            {
+                RefreshNestedChildrenLayout(_layoutResolver, el, useMinmode);
             }
         }
     }
@@ -710,28 +737,244 @@ public sealed class HudScreenParser
         }
     }
 
+    public HudVisualElement? EnsureElementMaterialized(HudScreenDocument screenDocument, HudVisualElement element)
+    {
+        ArgumentNullException.ThrowIfNull(screenDocument);
+        ArgumentNullException.ThrowIfNull(element);
+
+        if (element.IsNestedChild && element.ParentContainerElement is { } parentModel)
+        {
+            EnsureElementMaterialized(screenDocument, parentModel);
+            var parentBlock = parentModel.SourceBlock;
+            if (parentBlock is null)
+            {
+                return element;
+            }
+
+            var existingInParent = parentBlock.FindBlock(element.Id);
+            if (existingInParent is not null)
+            {
+                element.SourceBlock = existingInParent;
+                element.IsInheritedFromBase = false;
+                RebindNestedChildrenSourceBlocks(element, existingInParent);
+                return element;
+            }
+
+            var clonedChild = element.SourceBlock?.DeepClone() ?? new VdfBlockNode(element.Id);
+            parentBlock.AddBlock(clonedChild);
+            element.SourceBlock = clonedChild;
+            element.IsInheritedFromBase = false;
+            RebindNestedChildrenSourceBlocks(element, clonedChild);
+            return element;
+        }
+
+        if (!element.IsInheritedFromBase && element.SourceBlock is not null)
+        {
+            return element;
+        }
+
+        var root = screenDocument.RootBlock;
+        if (root is null)
+        {
+            return element;
+        }
+
+        var existingRootChild = root.FindBlock(element.Id);
+        if (existingRootChild is not null)
+        {
+            element.SourceBlock = existingRootChild;
+            element.IsInheritedFromBase = false;
+            RebindNestedChildrenSourceBlocks(element, existingRootChild);
+            return element;
+        }
+
+        var clonedRootChild = element.SourceBlock?.DeepClone() ?? new VdfBlockNode(element.Id);
+        if (clonedRootChild.FindProperty("ControlName") is null && !string.IsNullOrWhiteSpace(element.ControlName))
+        {
+            clonedRootChild.SetProperty("ControlName", element.ControlName);
+        }
+
+        if (clonedRootChild.FindProperty("fieldName") is null)
+        {
+            clonedRootChild.SetProperty("fieldName", string.IsNullOrWhiteSpace(element.FieldName) ? element.Id : element.FieldName);
+        }
+
+        root.AddBlock(clonedRootChild);
+        element.SourceBlock = clonedRootChild;
+        element.IsInheritedFromBase = false;
+        RebindNestedChildrenSourceBlocks(element, clonedRootChild);
+        return element;
+    }
+
+    public HudVisualElement? MaterializeChildSubBlock(
+        HudScreenDocument screenDocument,
+        HudVisualElement parent,
+        string childKey,
+        string controlName,
+        Action<VdfBlockNode>? configureDefaults = null)
+    {
+        ArgumentNullException.ThrowIfNull(screenDocument);
+        ArgumentNullException.ThrowIfNull(parent);
+
+        EnsureElementMaterialized(screenDocument, parent);
+        if (parent.SourceBlock is null)
+        {
+            return null;
+        }
+
+        var existingModel = parent.NestedChildren.FirstOrDefault(c =>
+            string.Equals(c.Id, childKey, StringComparison.OrdinalIgnoreCase));
+        var subBlock = parent.SourceBlock.FindBlock(childKey);
+        if (subBlock is not null && existingModel is not null)
+        {
+            return existingModel;
+        }
+
+        foreach (var modifiedChild in parent.NestedChildren)
+        {
+            if (modifiedChild.HasAnyUserEdits)
+            {
+                SyncElementToVdf(screenDocument, modifiedChild);
+            }
+        }
+
+        var isSubImage = string.Equals(childKey, "SubImage", StringComparison.OrdinalIgnoreCase);
+        var isButtonChild = string.Equals(childKey, "SubButton", StringComparison.OrdinalIgnoreCase) ||
+                            controlName.Contains("Button", StringComparison.OrdinalIgnoreCase);
+        var isImageChild = isSubImage || controlName.Contains("Image", StringComparison.OrdinalIgnoreCase);
+
+        if (subBlock is null)
+        {
+            var templateCandidate = parent.PreviewTemplateBlock?.FindBlock(childKey);
+            if (templateCandidate is not null)
+            {
+                subBlock = templateCandidate.DeepClone();
+            }
+            else
+            {
+                var defaultWide = isButtonChild
+                    ? (IsPositiveDimensionRaw(parent.WideRaw) ? parent.WideRaw : "120")
+                    : "16";
+                var defaultTall = isButtonChild
+                    ? (IsPositiveDimensionRaw(parent.TallRaw) ? parent.TallRaw : "26")
+                    : "16";
+
+                subBlock = new VdfBlockNode(childKey);
+                subBlock.SetProperty("ControlName", controlName);
+                subBlock.SetProperty("fieldName", childKey);
+                subBlock.SetProperty("xpos", "0");
+                subBlock.SetProperty("ypos", "0");
+                subBlock.SetProperty("zpos", "1");
+                subBlock.SetProperty("wide", defaultWide);
+                subBlock.SetProperty("tall", defaultTall);
+                subBlock.SetProperty("visible", "1");
+                subBlock.SetProperty("enabled", "1");
+                if (isImageChild)
+                {
+                    subBlock.SetProperty("scaleImage", "1");
+                }
+
+                if (isButtonChild)
+                {
+                    subBlock.SetProperty("paintbackground", "0");
+                    subBlock.SetProperty("paintborder", "0");
+                }
+
+                configureDefaults?.Invoke(subBlock);
+
+                if (isButtonChild)
+                {
+                    EnsureCompleteButtonSubBlockProperties(subBlock, parent);
+                }
+            }
+
+            parent.SourceBlock.AddBlock(subBlock);
+        }
+
+        PopulateNestedChildren(
+            _layoutResolver,
+            parent,
+            parent.SourceBlock,
+            isTemplateOnly: false,
+            useMinmode: screenDocument.IsMinmodeLayoutActive,
+            depth: 0);
+        PopulateSubElements(
+            _layoutResolver,
+            parent,
+            parent.SourceBlock,
+            useMinmode: screenDocument.IsMinmodeLayoutActive);
+
+        var materialized = parent.NestedChildren.FirstOrDefault(c =>
+            string.Equals(c.Id, childKey, StringComparison.OrdinalIgnoreCase));
+        if (materialized is not null && isSubImage && subBlock.FindProperty("image") is null)
+        {
+            materialized.IsMaterializedByEditor = true;
+        }
+
+        return materialized;
+    }
+
     public void SyncElementToVdf(HudScreenDocument screenDocument, HudVisualElement element)
     {
-        var targetBlock = element.SourceBlock;
-        if (targetBlock is null || element.IsInheritedFromBase)
+        VdfBlockNode? targetBlock;
+        var wasCreatedOnSync = false;
+        VdfBlockNode? parentBlockForChild = null;
+        if (element.IsNestedChild && element.ParentContainerElement is { } parentContainer)
         {
-            var root = screenDocument.RootBlock;
-            if (root is null)
+            EnsureElementMaterialized(screenDocument, parentContainer);
+            var parentBlock = parentContainer.SourceBlock;
+            if (parentBlock is null)
             {
                 return;
             }
 
-            targetBlock = root.FindBlock(element.Id);
+            parentBlockForChild = parentBlock;
+            targetBlock = parentBlock.FindBlock(element.Id);
             if (targetBlock is null)
             {
-                targetBlock = new VdfBlockNode(element.Id);
-                root.AddBlock(targetBlock);
-                targetBlock.SetProperty("ControlName", string.IsNullOrWhiteSpace(element.ControlName) ? "EditablePanel" : element.ControlName);
-                targetBlock.SetProperty("fieldName", string.IsNullOrWhiteSpace(element.FieldName) ? element.Id : element.FieldName);
+                wasCreatedOnSync = true;
+                targetBlock = element.SourceBlock is not null
+                    ? element.SourceBlock.DeepClone()
+                    : new VdfBlockNode(element.Id);
+                if (targetBlock.FindProperty("ControlName") is null)
+                {
+                    targetBlock.SetProperty("ControlName", string.IsNullOrWhiteSpace(element.ControlName) ? "EditablePanel" : element.ControlName);
+                }
+
+                if (targetBlock.FindProperty("fieldName") is null)
+                {
+                    targetBlock.SetProperty("fieldName", string.IsNullOrWhiteSpace(element.FieldName) ? element.Id : element.FieldName);
+                }
+
+                parentBlock.AddBlock(targetBlock);
             }
 
             element.SourceBlock = targetBlock;
             element.IsInheritedFromBase = false;
+        }
+        else
+        {
+            targetBlock = element.SourceBlock;
+            if (targetBlock is null || element.IsInheritedFromBase)
+            {
+                var root = screenDocument.RootBlock;
+                if (root is null)
+                {
+                    return;
+                }
+
+                targetBlock = root.FindBlock(element.Id);
+                if (targetBlock is null)
+                {
+                    targetBlock = new VdfBlockNode(element.Id);
+                    root.AddBlock(targetBlock);
+                    targetBlock.SetProperty("ControlName", string.IsNullOrWhiteSpace(element.ControlName) ? "EditablePanel" : element.ControlName);
+                    targetBlock.SetProperty("fieldName", string.IsNullOrWhiteSpace(element.FieldName) ? element.Id : element.FieldName);
+                }
+
+                element.SourceBlock = targetBlock;
+                element.IsInheritedFromBase = false;
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(element.ControlName) && targetBlock.FindProperty("ControlName") is null)
@@ -747,7 +990,7 @@ public sealed class HudScreenParser
         targetBlock.DeduplicateUnconditionalProperty("fieldName");
 
         // Si es un control nativo ocultado/eliminado por el usuario, neutralizar reactivaciones C++ en TF2
-        if (!element.Visible && element.IsHiddenByUser && !element.IsAddedByEditor)
+        if (!element.IsNestedChild && !element.Visible && element.IsHiddenByUser && !element.IsAddedByEditor)
         {
             var isTopBarQuitButton =
                 string.Equals(element.ParentContainerId, "TopBar", StringComparison.OrdinalIgnoreCase) &&
@@ -783,8 +1026,13 @@ public sealed class HudScreenParser
             return;
         }
 
+        var wasHiddenMarker = targetBlock.FindProperty("tf2studio_hidden") is not null;
         targetBlock.RemoveProperty("tf2studio_hidden");
         targetBlock.RemoveProperty("tf2studio_restore_bounds");
+        if (wasHiddenMarker && element.Visible && element.Alpha == 0 && !element.OpacityModifiedByUser)
+        {
+            element.Alpha = 255;
+        }
 
         if (element.IsDamageAccountPanel)
         {
@@ -869,9 +1117,32 @@ public sealed class HudScreenParser
             }
         }
 
+        var isButtonControl = element.ControlName.Contains("Button", StringComparison.OrdinalIgnoreCase);
+        var isSubButton = element.IsNestedChild &&
+                          (string.Equals(element.Id, "SubButton", StringComparison.OrdinalIgnoreCase) || isButtonControl);
+
+        if (isSubButton && element.Visible)
+        {
+            if (!IsPositiveDimensionRaw(targetBlock.GetPropertyValue("wide")))
+            {
+                var parentWide = element.ParentContainerElement?.WideRaw;
+                var safeWide = IsPositiveDimensionRaw(parentWide) ? parentWide! : "120";
+                targetBlock.SetProperty("wide", safeWide);
+                element.WideRaw = safeWide;
+            }
+
+            if (!IsPositiveDimensionRaw(targetBlock.GetPropertyValue("tall")))
+            {
+                var parentTall = element.ParentContainerElement?.TallRaw;
+                var safeTall = IsPositiveDimensionRaw(parentTall) ? parentTall! : "26";
+                targetBlock.SetProperty("tall", safeTall);
+                element.TallRaw = safeTall;
+            }
+        }
+
         targetBlock.SetProperty("visible", element.Visible ? "1" : "0");
 
-        if (element.IsAddedByEditor || targetBlock.FindProperty("enabled") is not null || !element.Enabled)
+        if (isSubButton || element.IsAddedByEditor || targetBlock.FindProperty("enabled") is not null || !element.Enabled)
         {
             targetBlock.SetProperty("enabled", element.Enabled ? "1" : "0");
         }
@@ -881,36 +1152,50 @@ public sealed class HudScreenParser
             targetBlock.SetProperty("zpos", element.ZPos.ToString(CultureInfo.InvariantCulture));
         }
 
-        if (element.FgColorRaw is not null)
+        var normalizedFg = NormalizeVdfColorValue(element.FgColorRaw);
+        if (normalizedFg is not null && !element.ButtonStatesModifiedByUser)
         {
-            targetBlock.SetProperty("fgcolor_override", element.FgColorRaw);
+            targetBlock.SetProperty("fgcolor_override", normalizedFg);
             if (targetBlock.FindProperty("fgcolor") is not null)
             {
-                targetBlock.SetProperty("fgcolor", element.FgColorRaw);
+                targetBlock.SetProperty("fgcolor", normalizedFg);
             }
 
             if (targetBlock.FindProperty("defaultFgColor_override") is not null ||
                 element.Kind == HudElementKind.ActionButton)
             {
-                targetBlock.SetProperty("defaultFgColor_override", element.FgColorRaw);
+                targetBlock.SetProperty("defaultFgColor_override", normalizedFg);
             }
 
             if (element.Kind == HudElementKind.ActionButton)
             {
-                targetBlock.SetProperty("armedFgColor_override", element.FgColorRaw);
-                targetBlock.SetProperty("depressedFgColor_override", element.FgColorRaw);
+                targetBlock.SetProperty("armedFgColor_override", normalizedFg);
+                targetBlock.SetProperty("depressedFgColor_override", normalizedFg);
             }
         }
 
         if (element.Kind == HudElementKind.ActionButton)
         {
-            var bgValue = element.BgColorRaw ?? "46 43 42 230";
+            var defaultBg = NormalizeVdfColorValue(element.DefaultBgColorRaw ?? element.BgColorRaw) ?? "46 43 42 230";
+            var armedBg = NormalizeVdfColorValue(element.ArmedBgColorRaw) ?? defaultBg;
+            var depressedBg = NormalizeVdfColorValue(element.DepressedBgColorRaw) ?? defaultBg;
+            var defaultFg = NormalizeVdfColorValue(element.DefaultFgColorRaw ?? element.FgColorRaw);
+            var armedFg = NormalizeVdfColorValue(element.ArmedFgColorRaw) ?? defaultFg;
+            var depressedFg = NormalizeVdfColorValue(element.DepressedFgColorRaw) ?? defaultFg;
+
             targetBlock.SetProperty("ControlName", "CExButton");
-            targetBlock.SetProperty("paintbackground", "1");
-            targetBlock.SetProperty("bgcolor_override", bgValue);
-            targetBlock.SetProperty("defaultBgColor_override", bgValue);
-            targetBlock.SetProperty("armedBgColor_override", bgValue);
-            targetBlock.SetProperty("depressedBgColor_override", bgValue);
+            targetBlock.SetProperty("paintbackground", element.PaintBackground == false ? "0" : "1");
+            targetBlock.SetProperty("bgcolor_override", defaultBg);
+            targetBlock.SetProperty("defaultBgColor_override", defaultBg);
+            targetBlock.SetProperty("armedBgColor_override", armedBg);
+            targetBlock.SetProperty("depressedBgColor_override", depressedBg);
+            SetOrClearOptionalProperty(targetBlock, "defaultFgColor_override", defaultFg);
+            SetOrClearOptionalProperty(targetBlock, "armedFgColor_override", armedFg);
+            SetOrClearOptionalProperty(targetBlock, "depressedFgColor_override", depressedFg);
+            var effectivePaintType = string.IsNullOrWhiteSpace(element.PaintBackgroundTypeRaw) && element.PaintBackground != false
+                ? "0"
+                : element.PaintBackgroundTypeRaw;
+            SetOrClearOptionalProperty(targetBlock, "PaintBackgroundType", effectivePaintType);
             if (targetBlock.FindProperty("textAlignment") is null)
             {
                 targetBlock.SetProperty("textAlignment", "center");
@@ -930,9 +1215,9 @@ public sealed class HudScreenParser
         }
         else if (element.Kind == HudElementKind.Rectangle)
         {
-            var bgValue = element.BgColorRaw ?? element.FillColorRaw ?? "59 130 246 255";
+            var bgValue = NormalizeVdfColorValue(element.BgColorRaw ?? element.FillColorRaw) ?? "59 130 246 255";
             targetBlock.SetProperty("ControlName", "Panel");
-            targetBlock.SetProperty("PaintBackgroundType", "0");
+            targetBlock.SetProperty("PaintBackgroundType", string.IsNullOrWhiteSpace(element.PaintBackgroundTypeRaw) ? "0" : element.PaintBackgroundTypeRaw);
             targetBlock.SetProperty("paintbackground", "1");
             targetBlock.SetProperty("bgcolor_override", bgValue);
             targetBlock.RemoveProperty("fillcolor");
@@ -940,54 +1225,162 @@ public sealed class HudScreenParser
         }
         else if (element.Kind == HudElementKind.Circle)
         {
-            var fillValue = element.FillColorRaw ?? element.BgColorRaw ?? "220 38 38 255";
+            var fillValue = NormalizeVdfColorValue(element.FillColorRaw ?? element.BgColorRaw) ?? "220 38 38 255";
             targetBlock.SetProperty("PaintBackgroundType", "2");
             targetBlock.SetProperty("paintbackground", "1");
             targetBlock.SetProperty("fillcolor", fillValue);
-            targetBlock.SetProperty("bgcolor_override", element.BgColorRaw ?? fillValue);
+            targetBlock.SetProperty("bgcolor_override", NormalizeVdfColorValue(element.BgColorRaw) ?? fillValue);
         }
         else
         {
+            var normalizedBg = NormalizeVdfColorValue(element.BgColorRaw);
+            var normalizedDefaultBg = NormalizeVdfColorValue(element.DefaultBgColorRaw);
+            var normalizedArmedBg = NormalizeVdfColorValue(element.ArmedBgColorRaw);
+            var normalizedDepressedBg = NormalizeVdfColorValue(element.DepressedBgColorRaw);
+            var normalizedDefaultFg = NormalizeVdfColorValue(element.DefaultFgColorRaw);
+            var normalizedArmedFg = NormalizeVdfColorValue(element.ArmedFgColorRaw);
+            var normalizedDepressedFg = NormalizeVdfColorValue(element.DepressedFgColorRaw);
+            var normalizedFill = NormalizeVdfColorValue(element.FillColorRaw);
+
             var hasExistingBg = targetBlock.FindProperty("bgcolor_override") is not null ||
                                 targetBlock.FindProperty("bgcolor") is not null ||
                                 targetBlock.FindProperty("defaultBgColor_override") is not null;
 
-            if (element.BgColorRaw is not null && (element.BgColorModifiedByUser || hasExistingBg || element.IsAddedByEditor))
+            if (!element.ButtonStatesModifiedByUser &&
+                normalizedBg is not null &&
+                (element.BgColorModifiedByUser || hasExistingBg || element.IsAddedByEditor))
             {
-                targetBlock.SetProperty("bgcolor_override", element.BgColorRaw);
+                targetBlock.SetProperty("bgcolor_override", normalizedBg);
 
-                if (targetBlock.FindProperty("defaultBgColor_override") is not null)
+                if (targetBlock.FindProperty("defaultBgColor_override") is not null ||
+                    (isButtonControl && element.BgColorModifiedByUser))
                 {
-                    targetBlock.SetProperty("defaultBgColor_override", element.BgColorRaw);
+                    targetBlock.SetProperty("defaultBgColor_override", normalizedDefaultBg ?? normalizedBg);
+                    if (isButtonControl && normalizedDefaultBg is null)
+                    {
+                        element.DefaultBgColorRaw = normalizedBg;
+                        normalizedDefaultBg = normalizedBg;
+                    }
                 }
 
                 if (targetBlock.FindProperty("infocus_bgcolor_override") is not null)
                 {
-                    targetBlock.SetProperty("infocus_bgcolor_override", element.BgColorRaw);
+                    targetBlock.SetProperty("infocus_bgcolor_override", normalizedBg);
                 }
 
                 if (targetBlock.FindProperty("outoffocus_bgcolor_override") is not null)
                 {
-                    targetBlock.SetProperty("outoffocus_bgcolor_override", element.BgColorRaw);
+                    targetBlock.SetProperty("outoffocus_bgcolor_override", normalizedBg);
                 }
 
-                if (targetBlock.FindProperty("fillcolor") is not null && element.FillColorRaw is null)
+                if (targetBlock.FindProperty("fillcolor") is not null && normalizedFill is null)
                 {
-                    targetBlock.SetProperty("fillcolor", element.BgColorRaw);
+                    targetBlock.SetProperty("fillcolor", normalizedBg);
                 }
 
-                if (element.BgColorModifiedByUser &&
-                    HudColor.TryParseRgba(element.BgColorRaw, out var bgParsed) &&
-                    bgParsed.A > 0)
+                if (element.BgColorModifiedByUser && HasNonTransparentColorValue(normalizedBg))
                 {
+                    element.PaintBackground = true;
                     targetBlock.SetProperty("paintbackground", "1");
                 }
             }
 
-            SetOrClearOptionalProperty(targetBlock, "fillcolor", element.FillColorRaw);
+            if (isButtonControl && (element.ButtonStatesModifiedByUser || element.BgColorModifiedByUser))
+            {
+                var bgStateChangedByUser =
+                    !string.Equals(targetBlock.GetPropertyValue("defaultBgColor_override"), normalizedDefaultBg, StringComparison.Ordinal) ||
+                    !string.Equals(targetBlock.GetPropertyValue("armedBgColor_override"), normalizedArmedBg, StringComparison.Ordinal) ||
+                    !string.Equals(targetBlock.GetPropertyValue("depressedBgColor_override"), normalizedDepressedBg, StringComparison.Ordinal);
+
+                if (element.ButtonStatesModifiedByUser)
+                {
+                    SetOrClearOptionalProperty(targetBlock, "defaultBgColor_override", normalizedDefaultBg);
+                    SetOrClearOptionalProperty(targetBlock, "armedBgColor_override", normalizedArmedBg);
+                    SetOrClearOptionalProperty(targetBlock, "depressedBgColor_override", normalizedDepressedBg);
+                    SetOrClearOptionalProperty(targetBlock, "defaultFgColor_override", normalizedDefaultFg);
+                    SetOrClearOptionalProperty(targetBlock, "armedFgColor_override", normalizedArmedFg);
+                    SetOrClearOptionalProperty(targetBlock, "depressedFgColor_override", normalizedDepressedFg);
+
+                    if (normalizedDefaultFg is not null && targetBlock.FindProperty("fgcolor_override") is not null)
+                    {
+                        targetBlock.SetProperty("fgcolor_override", normalizedDefaultFg);
+                    }
+
+                    if (normalizedDefaultBg is not null &&
+                        (targetBlock.FindProperty("bgcolor_override") is not null || HasNonTransparentColorValue(normalizedDefaultBg)))
+                    {
+                        targetBlock.SetProperty("bgcolor_override", normalizedDefaultBg);
+                    }
+                }
+
+                var hasVisibleButtonBg =
+                    HasNonTransparentColorValue(normalizedDefaultBg) ||
+                    HasNonTransparentColorValue(normalizedArmedBg) ||
+                    HasNonTransparentColorValue(normalizedDepressedBg) ||
+                    (element.BgColorModifiedByUser && HasNonTransparentColorValue(normalizedBg));
+
+                if (((bgStateChangedByUser || element.BgColorModifiedByUser) && hasVisibleButtonBg) ||
+                    element.PaintBackground == true)
+                {
+                    element.PaintBackground = true;
+                    targetBlock.SetProperty("paintbackground", "1");
+
+                    if (string.IsNullOrWhiteSpace(element.PaintBackgroundTypeRaw))
+                    {
+                        element.PaintBackgroundTypeRaw = "0";
+                    }
+
+                    if (HasNonTransparentColorValue(normalizedDefaultBg ?? (element.BgColorModifiedByUser ? normalizedBg : null)) &&
+                        !element.BorderModifiedByUser)
+                    {
+                        var existingDefaultBorder = element.BorderDefaultName ?? targetBlock.GetPropertyValue("border_default");
+                        if (IsCoveringButtonBorder(existingDefaultBorder))
+                        {
+                            element.BorderDefaultName = "NoBorder";
+                            targetBlock.SetProperty("border_default", "NoBorder");
+                        }
+
+                        var existingArmedBorder = element.BorderArmedName ?? targetBlock.GetPropertyValue("border_armed");
+                        if (HasNonTransparentColorValue(normalizedArmedBg) && IsCoveringButtonBorder(existingArmedBorder))
+                        {
+                            element.BorderArmedName = "NoBorder";
+                            targetBlock.SetProperty("border_armed", "NoBorder");
+                        }
+
+                        var existingBorder = element.BorderName ?? targetBlock.GetPropertyValue("border");
+                        if (targetBlock.FindProperty("border") is not null && IsCoveringButtonBorder(existingBorder))
+                        {
+                            element.BorderName = "NoBorder";
+                            targetBlock.SetProperty("border", "NoBorder");
+                        }
+
+                        var finalDefaultBorder = element.BorderDefaultName ?? targetBlock.GetPropertyValue("border_default");
+                        var finalArmedBorder = element.BorderArmedName ?? targetBlock.GetPropertyValue("border_armed");
+                        if ((string.IsNullOrWhiteSpace(finalDefaultBorder) || string.Equals(finalDefaultBorder, "NoBorder", StringComparison.OrdinalIgnoreCase)) &&
+                            (string.IsNullOrWhiteSpace(finalArmedBorder) || string.Equals(finalArmedBorder, "NoBorder", StringComparison.OrdinalIgnoreCase)))
+                        {
+                            element.PaintBorder = false;
+                            targetBlock.SetProperty("paintborder", "0");
+                        }
+                    }
+                }
+                else if (element.PaintBackground == false)
+                {
+                    targetBlock.SetProperty("paintbackground", "0");
+                }
+            }
+
+            if (element.ButtonStatesModifiedByUser ||
+                element.BgColorModifiedByUser ||
+                targetBlock.FindProperty("PaintBackgroundType") is not null)
+            {
+                SetOrClearOptionalProperty(targetBlock, "PaintBackgroundType", element.PaintBackgroundTypeRaw);
+            }
+
+            SetOrClearOptionalProperty(targetBlock, "fillcolor", normalizedFill);
         }
 
-        if (element.BorderModifiedByUser)
+        if (element.BorderModifiedByUser || element.ButtonStatesModifiedByUser)
         {
             var isButton = element.ControlName.Contains("Button", StringComparison.OrdinalIgnoreCase);
             if (element.PaintBorder == false)
@@ -1003,6 +1396,17 @@ public sealed class HudScreenParser
                 {
                     targetBlock.SetProperty("border_armed", "NoBorder");
                 }
+            }
+            else if (isButton && (element.BorderDefaultName is not null || element.BorderArmedName is not null))
+            {
+                if (!string.IsNullOrWhiteSpace(element.BorderDefaultName) || !string.IsNullOrWhiteSpace(element.BorderArmedName))
+                {
+                    targetBlock.SetProperty("paintborder", "1");
+                }
+
+                SetOrClearOptionalProperty(targetBlock, "border", element.BorderName ?? element.BorderDefaultName);
+                SetOrClearOptionalProperty(targetBlock, "border_default", element.BorderDefaultName);
+                SetOrClearOptionalProperty(targetBlock, "border_armed", element.BorderArmedName);
             }
             else if (!string.IsNullOrWhiteSpace(element.BorderName))
             {
@@ -1020,6 +1424,39 @@ public sealed class HudScreenParser
             }
         }
 
+        if (isSubButton)
+        {
+            if (targetBlock.FindProperty("paintbackground") is null)
+            {
+                targetBlock.SetProperty("paintbackground", element.PaintBackground == true ? "1" : "0");
+            }
+
+            if (targetBlock.FindProperty("paintborder") is null)
+            {
+                var hasActiveBorder = element.PaintBorder == true ||
+                    (!string.IsNullOrWhiteSpace(element.BorderDefaultName) &&
+                     !string.Equals(element.BorderDefaultName, "NoBorder", StringComparison.OrdinalIgnoreCase));
+                targetBlock.SetProperty("paintborder", hasActiveBorder ? "1" : "0");
+            }
+        }
+
+        if (element.ButtonStatesModifiedByUser || element.ImageModifiedByUser)
+        {
+            var isButton = element.Kind == HudElementKind.ActionButton ||
+                           element.ControlName.Contains("Button", StringComparison.OrdinalIgnoreCase);
+            var drawColorKey = targetBlock.FindProperty("drawColor") is not null
+                ? "drawColor"
+                : isButton
+                    ? "image_drawcolor"
+                    : "drawColor";
+            SetOrClearOptionalProperty(targetBlock, drawColorKey, NormalizeVdfColorValue(element.ImageDrawColorRaw));
+
+            if (isButton || targetBlock.FindProperty("image_armedcolor") is not null)
+            {
+                SetOrClearOptionalProperty(targetBlock, "image_armedcolor", NormalizeVdfColorValue(element.ImageArmedColorRaw));
+            }
+        }
+
         SetOrClearOptionalProperty(targetBlock, "font", element.Font);
         SetOrClearOptionalProperty(targetBlock, "labelText", element.LabelText);
         if (element.Kind == HudElementKind.ActionButton)
@@ -1031,6 +1468,20 @@ public sealed class HudScreenParser
         if (element.Kind == HudElementKind.Text && targetBlock.FindProperty("textAlignment") is null)
         {
             targetBlock.SetProperty("textAlignment", "center");
+        }
+
+        if (element.IsNestedChild &&
+            string.Equals(element.Id, "SubImage", StringComparison.OrdinalIgnoreCase))
+        {
+            var effectiveSubImage = element.ImageModifiedByUser
+                ? element.Image
+                : (element.Image ?? targetBlock.GetPropertyValue("image"));
+            if (string.IsNullOrWhiteSpace(effectiveSubImage) &&
+                (wasCreatedOnSync || element.IsMaterializedByEditor || element.IsAddedByEditor || element.ImageModifiedByUser))
+            {
+                parentBlockForChild?.Children.Remove(targetBlock);
+                return;
+            }
         }
 
         if (element.ImageModifiedByUser && element.Image is null)
@@ -1057,11 +1508,21 @@ public sealed class HudScreenParser
             targetBlock.SetProperty("scaleImage", "1");
         }
 
-        if (element.Alpha < 255 ||
+        var clampedAlpha = Math.Clamp(element.Alpha, 0, 255);
+        if (clampedAlpha == 0 &&
+            element.Visible &&
+            !element.OpacityModifiedByUser &&
+            (element.IsAddedByEditor || targetBlock.FindProperty("alpha") is null))
+        {
+            clampedAlpha = 255;
+            element.Alpha = 255;
+        }
+
+        if (clampedAlpha < 255 ||
             targetBlock.FindProperty("alpha") is not null ||
             element.Kind is HudElementKind.Rectangle or HudElementKind.Circle)
         {
-            targetBlock.SetProperty("alpha", Math.Clamp(element.Alpha, 0, 255).ToString(CultureInfo.InvariantCulture));
+            targetBlock.SetProperty("alpha", clampedAlpha.ToString(CultureInfo.InvariantCulture));
         }
 
         if (element.Kind == HudElementKind.Circle)
@@ -1080,6 +1541,27 @@ public sealed class HudScreenParser
             (syncedTopBar.SourceBlock ?? screenDocument.RootBlock?.FindBlock("TopBar")) is { } syncedTopBarBlock)
         {
             SyncMatchmakingDashboardBounds(screenDocument, syncedTopBar, syncedTopBarBlock);
+        }
+
+        foreach (var child in element.NestedChildren)
+        {
+            if (child.IsMaterializedByEditor &&
+                string.Equals(child.Id, "SubImage", StringComparison.OrdinalIgnoreCase) &&
+                string.IsNullOrWhiteSpace(child.Image))
+            {
+                if (targetBlock.FindBlock("SubImage") is { } emptySubImageBlock &&
+                    string.IsNullOrWhiteSpace(emptySubImageBlock.GetPropertyValue("image")))
+                {
+                    targetBlock.Children.Remove(emptySubImageBlock);
+                }
+
+                continue;
+            }
+
+            if (child.HasAnyUserEdits)
+            {
+                SyncElementToVdf(screenDocument, child);
+            }
         }
     }
 
@@ -2052,6 +2534,18 @@ public sealed class HudScreenParser
         bool? paintBorder = paintBorderProp is null
             ? null
             : ParseBoolFlag(paintBorderProp, defaultValue: true);
+        var paintBgProp = block.GetPropertyValue("paintbackground");
+        bool? paintBackground = paintBgProp is null
+            ? null
+            : ParseBoolFlag(paintBgProp, defaultValue: true);
+        var paintBackgroundTypeRaw = block.GetPropertyValue("PaintBackgroundType");
+        var defaultBgRaw = block.GetPropertyValue("defaultBgColor_override");
+        var armedBgRaw = block.GetPropertyValue("armedBgColor_override");
+        var depressedBgRaw = block.GetPropertyValue("depressedBgColor_override");
+        var defaultFgRaw = block.GetPropertyValue("defaultFgColor_override");
+        var armedFgRaw = block.GetPropertyValue("armedFgColor_override");
+        var depressedFgRaw = block.GetPropertyValue("depressedFgColor_override");
+        var imageArmedColorRaw = block.GetPropertyValue("image_armedcolor");
 
         var isDamageAccount = string.Equals(block.Key, "CDamageAccountPanel", StringComparison.OrdinalIgnoreCase);
         var isKillfeed = string.Equals(block.Key, "HudDeathNotice", StringComparison.OrdinalIgnoreCase);
@@ -2144,6 +2638,12 @@ public sealed class HudScreenParser
             FgColorRaw = fgColorRaw,
             BgColorRaw = bgColorRaw,
             FillColorRaw = block.GetPropertyValue("fillcolor"),
+            DefaultBgColorRaw = defaultBgRaw,
+            ArmedBgColorRaw = armedBgRaw,
+            DepressedBgColorRaw = depressedBgRaw,
+            DefaultFgColorRaw = defaultFgRaw,
+            ArmedFgColorRaw = armedFgRaw,
+            DepressedFgColorRaw = depressedFgRaw,
             Font = font,
             LabelText = labelText,
             CommandRaw = string.Equals(shapeHint, "action_button", StringComparison.OrdinalIgnoreCase)
@@ -2153,12 +2653,15 @@ public sealed class HudScreenParser
             Image = image,
             ImageDrawColorRaw = block.GetPropertyValue("drawColor")
                 ?? block.GetPropertyValue("image_drawcolor"),
+            ImageArmedColorRaw = imageArmedColorRaw,
             ScaleImage = ParseBoolFlag(block.GetPropertyValue("scaleImage"), defaultValue: false),
             Alpha = alpha,
             BorderName = borderName,
             BorderDefaultName = borderDefault,
             BorderArmedName = borderArmed,
             PaintBorder = paintBorder,
+            PaintBackground = paintBackground,
+            PaintBackgroundTypeRaw = paintBackgroundTypeRaw,
             PinToSibling = block.GetPropertyValue("pin_to_sibling"),
             PinToSiblingCorner = block.GetPropertyValue("pin_to_sibling_corner"),
             PinCornerToSibling = block.GetPropertyValue("pin_corner_to_sibling"),
@@ -2345,6 +2848,123 @@ public sealed class HudScreenParser
                     subDrawColor,
                     useMinmode,
                     depth + 1);
+            }
+        }
+    }
+
+    public void PopulateNestedChildren(
+        VguiLayoutResolver layoutResolver,
+        HudVisualElement parent,
+        VdfBlockNode containerBlock,
+        bool isTemplateOnly,
+        bool useMinmode,
+        int depth)
+    {
+        var previouslyMaterializedIds = parent.NestedChildren
+            .Where(c => c.IsMaterializedByEditor)
+            .Select(c => c.Id)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        parent.NestedChildren.Clear();
+        if (depth >= 3)
+        {
+            return;
+        }
+
+        foreach (var subBlock in containerBlock.Blocks)
+        {
+            if (!IsVisualElementBlock(subBlock))
+            {
+                continue;
+            }
+
+            var child = BuildElement(subBlock, inherited: parent.IsInheritedFromBase || isTemplateOnly, screenHasHiddenUserBlock: false);
+            var childRect = layoutResolver.ResolveElement(
+                child.XPosRaw,
+                child.YPosRaw,
+                child.WideRaw,
+                child.TallRaw,
+                child.XPosMinmodeRaw,
+                child.YPosMinmodeRaw,
+                child.WideMinmodeRaw,
+                child.TallMinmodeRaw,
+                useMinmode,
+                Math.Max(16, parent.CanvasWidth),
+                Math.Max(16, parent.CanvasHeight));
+
+            child.IsNestedChild = true;
+            child.IsMaterializedByEditor = previouslyMaterializedIds.Contains(child.Id) && string.IsNullOrWhiteSpace(child.Image);
+            child.ParentContainerId = parent.Id;
+            child.ParentContainerElement = parent;
+            child.ParentOffsetX = parent.CanvasX;
+            child.ParentOffsetY = parent.CanvasY;
+            child.ParentContainerWidth = parent.CanvasWidth;
+            child.ParentContainerHeight = parent.CanvasHeight;
+            child.CanvasX = Math.Round(parent.CanvasX + childRect.X, 1);
+            child.CanvasY = Math.Round(parent.CanvasY + childRect.Y, 1);
+            child.CanvasWidth = childRect.Width;
+            child.CanvasHeight = childRect.Height;
+
+            if (subBlock.Blocks.Any(IsVisualElementBlock))
+            {
+                PopulateSubElements(layoutResolver, child, subBlock, child.CanvasWidth, child.CanvasHeight, useMinmode);
+                PopulateNestedChildren(layoutResolver, child, subBlock, isTemplateOnly, useMinmode, depth + 1);
+            }
+
+            parent.NestedChildren.Add(child);
+        }
+    }
+
+    public static void RefreshNestedChildrenLayout(
+        VguiLayoutResolver layoutResolver,
+        HudVisualElement parent,
+        bool useMinmode)
+    {
+        foreach (var child in parent.NestedChildren)
+        {
+            var rect = layoutResolver.ResolveElement(
+                child.XPosRaw,
+                child.YPosRaw,
+                child.WideRaw,
+                child.TallRaw,
+                child.XPosMinmodeRaw,
+                child.YPosMinmodeRaw,
+                child.WideMinmodeRaw,
+                child.TallMinmodeRaw,
+                useMinmode,
+                Math.Max(16, parent.CanvasWidth),
+                Math.Max(16, parent.CanvasHeight));
+
+            child.ParentOffsetX = parent.CanvasX;
+            child.ParentOffsetY = parent.CanvasY;
+            child.ParentContainerWidth = parent.CanvasWidth;
+            child.ParentContainerHeight = parent.CanvasHeight;
+            child.CanvasX = Math.Round(parent.CanvasX + rect.X, 1);
+            child.CanvasY = Math.Round(parent.CanvasY + rect.Y, 1);
+            child.CanvasWidth = rect.Width;
+            child.CanvasHeight = rect.Height;
+
+            if (child.SourceBlock is not null && child.SourceBlock.Blocks.Any(IsVisualElementBlock))
+            {
+                PopulateSubElements(layoutResolver, child, child.SourceBlock, child.CanvasWidth, child.CanvasHeight, useMinmode);
+            }
+
+            if (child.NestedChildren.Count > 0)
+            {
+                RefreshNestedChildrenLayout(layoutResolver, child, useMinmode);
+            }
+        }
+    }
+
+    private static void RebindNestedChildrenSourceBlocks(HudVisualElement parent, VdfBlockNode parentBlock)
+    {
+        foreach (var child in parent.NestedChildren)
+        {
+            var matched = parentBlock.FindBlock(child.Id);
+            if (matched is not null)
+            {
+                child.SourceBlock = matched;
+                child.IsInheritedFromBase = false;
+                RebindNestedChildrenSourceBlocks(child, matched);
             }
         }
     }
@@ -2718,8 +3338,8 @@ public sealed class HudScreenParser
 
     private static void SyncDamageAccountToVdf(VdfBlockNode targetBlock, HudVisualElement element)
     {
-        SetOrClearOptionalProperty(targetBlock, "PositiveColor", element.PositiveColorRaw);
-        SetOrClearOptionalProperty(targetBlock, "NegativeColor", element.NegativeColorRaw);
+        SetOrClearOptionalProperty(targetBlock, "PositiveColor", NormalizeVdfColorValue(element.PositiveColorRaw));
+        SetOrClearOptionalProperty(targetBlock, "NegativeColor", NormalizeVdfColorValue(element.NegativeColorRaw));
         SetOrClearOptionalProperty(targetBlock, "delta_lifetime", element.DeltaLifetimeRaw);
         SetOrClearOptionalProperty(targetBlock, "delta_item_font", element.DeltaItemFont);
         SetOrClearOptionalProperty(targetBlock, "delta_item_font_big", element.DeltaItemFontBig);
@@ -2788,12 +3408,12 @@ public sealed class HudScreenParser
         targetBlock.SetProperty("RightJustify", element.RightJustify ? "1" : "0");
         SetOrClearOptionalProperty(targetBlock, "IconScale", element.IconScaleRaw);
         SetOrClearOptionalProperty(targetBlock, "TextFont", element.Font);
-        SetOrClearOptionalProperty(targetBlock, "BaseBackgroundColor", element.BaseBackgroundColorRaw);
-        SetOrClearOptionalProperty(targetBlock, "LocalBackgroundColor", element.LocalBackgroundColorRaw);
-        SetOrClearOptionalProperty(targetBlock, "TeamBlue", element.TeamBlueColorRaw);
-        SetOrClearOptionalProperty(targetBlock, "TeamRed", element.TeamRedColorRaw);
-        SetOrClearOptionalProperty(targetBlock, "IconColor", element.IconColorRaw);
-        SetOrClearOptionalProperty(targetBlock, "LocalPlayerColor", element.LocalPlayerColorRaw);
+        SetOrClearOptionalProperty(targetBlock, "BaseBackgroundColor", NormalizeVdfColorValue(element.BaseBackgroundColorRaw));
+        SetOrClearOptionalProperty(targetBlock, "LocalBackgroundColor", NormalizeVdfColorValue(element.LocalBackgroundColorRaw));
+        SetOrClearOptionalProperty(targetBlock, "TeamBlue", NormalizeVdfColorValue(element.TeamBlueColorRaw));
+        SetOrClearOptionalProperty(targetBlock, "TeamRed", NormalizeVdfColorValue(element.TeamRedColorRaw));
+        SetOrClearOptionalProperty(targetBlock, "IconColor", NormalizeVdfColorValue(element.IconColorRaw));
+        SetOrClearOptionalProperty(targetBlock, "LocalPlayerColor", NormalizeVdfColorValue(element.LocalPlayerColorRaw));
     }
 
     private static void ClearAnchoringOnManualMove(
@@ -2833,6 +3453,117 @@ public sealed class HudScreenParser
         element.PinToSibling = null;
         element.PinToSiblingCorner = null;
         element.PinCornerToSibling = null;
+    }
+
+    private static string? NormalizeVdfColorValue(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return null;
+        }
+
+        var trimmed = raw.Trim();
+        if (HudColor.TryParseRgba(trimmed, out var rgba))
+        {
+            return rgba.ToRgbaString();
+        }
+
+        if (HudColor.TryParseHex(trimmed, out var hex))
+        {
+            return hex.ToRgbaString();
+        }
+
+        return trimmed;
+    }
+
+    private static bool HasNonTransparentColorValue(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw) ||
+            string.Equals(raw.Trim(), "Blank", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var trimmed = raw.Trim();
+        if (HudColor.TryParseRgba(trimmed, out var color))
+        {
+            return color.A > 0;
+        }
+
+        if (HudColor.TryParseHex(trimmed, out var hexColor))
+        {
+            return hexColor.A > 0;
+        }
+
+        return true;
+    }
+
+    private static bool IsCoveringButtonBorder(string? borderName)
+    {
+        if (string.IsNullOrWhiteSpace(borderName))
+        {
+            return false;
+        }
+
+        var trimmed = borderName.Trim();
+        return string.Equals(trimmed, "MainMenuButtonDefault", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(trimmed, "MainMenuButtonArmed", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(trimmed, "MainMenuButtonDisabled", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(trimmed, "MainMenuSubButtonBorder", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(trimmed, "QuickplayBorder", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsPositiveDimensionRaw(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return false;
+        }
+
+        var trimmed = raw.Trim();
+        if (int.TryParse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture, out var numeric))
+        {
+            return numeric > 0;
+        }
+
+        return !string.Equals(trimmed, "0", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static void EnsureCompleteButtonSubBlockProperties(VdfBlockNode subBlock, HudVisualElement parent)
+    {
+        if (!IsPositiveDimensionRaw(subBlock.GetPropertyValue("wide")))
+        {
+            subBlock.SetProperty("wide", IsPositiveDimensionRaw(parent.WideRaw) ? parent.WideRaw : "120");
+        }
+
+        if (!IsPositiveDimensionRaw(subBlock.GetPropertyValue("tall")))
+        {
+            subBlock.SetProperty("tall", IsPositiveDimensionRaw(parent.TallRaw) ? parent.TallRaw : "26");
+        }
+
+        if (subBlock.FindProperty("visible") is null)
+        {
+            subBlock.SetProperty("visible", "1");
+        }
+
+        if (subBlock.FindProperty("enabled") is null)
+        {
+            subBlock.SetProperty("enabled", "1");
+        }
+
+        if (subBlock.FindProperty("paintbackground") is null)
+        {
+            var hasBg = HasNonTransparentColorValue(subBlock.GetPropertyValue("defaultBgColor_override") ?? subBlock.GetPropertyValue("bgcolor_override"));
+            subBlock.SetProperty("paintbackground", hasBg ? "1" : "0");
+        }
+
+        if (subBlock.FindProperty("paintborder") is null)
+        {
+            var border = subBlock.GetPropertyValue("border_default") ?? subBlock.GetPropertyValue("border");
+            var hasBorder = !string.IsNullOrWhiteSpace(border) &&
+                            !string.Equals(border, "NoBorder", StringComparison.OrdinalIgnoreCase);
+            subBlock.SetProperty("paintborder", hasBorder ? "1" : "0");
+        }
     }
 
     private static bool IsDynamicPositionLockedTopBarChild(HudVisualElement element) =>

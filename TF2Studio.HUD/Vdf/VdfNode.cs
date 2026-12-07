@@ -212,6 +212,56 @@ public sealed class VdfBlockNode : VdfNode
         Children.Add(block);
     }
 
+    public VdfBlockNode DeepClone()
+    {
+        var copy = new VdfBlockNode(Key, Condition)
+        {
+            KeyQuoted = KeyQuoted,
+            LeadingTrivia = LeadingTrivia,
+            TrailingTrivia = TrailingTrivia,
+            HeaderToBraceTrivia = HeaderToBraceTrivia,
+            OriginalHeaderContent = OriginalHeaderContent,
+            ClosingLeadingTrivia = ClosingLeadingTrivia
+        };
+
+        foreach (var child in Children)
+        {
+            switch (child)
+            {
+                case VdfPropertyNode prop:
+                    copy.Children.Add(new VdfPropertyNode(prop.Key, prop.Value, prop.Condition)
+                    {
+                        KeyQuoted = prop.KeyQuoted,
+                        ValueQuoted = prop.ValueQuoted,
+                        LeadingTrivia = prop.LeadingTrivia,
+                        TrailingTrivia = prop.TrailingTrivia,
+                        OriginalRawContent = prop.OriginalRawContent,
+                        IsModified = prop.IsModified
+                    });
+                    break;
+                case VdfBlockNode subBlock:
+                    copy.Children.Add(subBlock.DeepClone());
+                    break;
+                case VdfCommentNode comment:
+                    copy.Children.Add(new VdfCommentNode(comment.RawComment)
+                    {
+                        LeadingTrivia = comment.LeadingTrivia,
+                        TrailingTrivia = comment.TrailingTrivia
+                    });
+                    break;
+                case VdfDirectiveNode directive:
+                    copy.Children.Add(new VdfDirectiveNode(directive.RawDirective)
+                    {
+                        LeadingTrivia = directive.LeadingTrivia,
+                        TrailingTrivia = directive.TrailingTrivia
+                    });
+                    break;
+            }
+        }
+
+        return copy;
+    }
+
     public string DetectChildIndentation()
     {
         foreach (var child in Children)

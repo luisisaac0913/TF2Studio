@@ -42,6 +42,17 @@ public interface IHudScreenService
 
     void ResolveLayoutForMode(HudScreenDocument screenDocument, bool useMinmode);
 
+    HudVisualElement? EnsureElementMaterialized(HudScreenDocument screenDocument, HudVisualElement element);
+
+    void SyncElementToVdf(HudScreenDocument screenDocument, HudVisualElement element);
+
+    HudVisualElement? MaterializeChildSubBlock(
+        HudScreenDocument screenDocument,
+        HudVisualElement parent,
+        string childKey,
+        string controlName,
+        Action<VdfBlockNode>? configureDefaults = null);
+
     Task<Result<VdfDocument>> LoadClientSchemeAsync(
         StudioProject project,
         CancellationToken cancellationToken = default);
@@ -149,6 +160,20 @@ public sealed class HudScreenService : IHudScreenService
 
     public void ResolveLayoutForMode(HudScreenDocument screenDocument, bool useMinmode) =>
         _screenParser.ResolveLayoutForMode(screenDocument, useMinmode);
+
+    public HudVisualElement? EnsureElementMaterialized(HudScreenDocument screenDocument, HudVisualElement element) =>
+        _screenParser.EnsureElementMaterialized(screenDocument, element);
+
+    public void SyncElementToVdf(HudScreenDocument screenDocument, HudVisualElement element) =>
+        _screenParser.SyncElementToVdf(screenDocument, element);
+
+    public HudVisualElement? MaterializeChildSubBlock(
+        HudScreenDocument screenDocument,
+        HudVisualElement parent,
+        string childKey,
+        string controlName,
+        Action<VdfBlockNode>? configureDefaults = null) =>
+        _screenParser.MaterializeChildSubBlock(screenDocument, parent, childKey, controlName, configureDefaults);
 
     public async Task<Result> SaveScreenAsync(
         HudScreenDocument screenDocument,
