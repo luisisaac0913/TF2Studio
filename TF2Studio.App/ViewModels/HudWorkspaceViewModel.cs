@@ -58,6 +58,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
     private readonly HudCanvasViewportState _viewportState = new();
     private readonly Dictionary<HudCanvasItemViewModel, HudElementSnapshot> _batchMoveStartSnapshots = [];
     private readonly Dictionary<HudCanvasItemViewModel, HudElementSnapshot> _inspectorPairedBaselines = [];
+    private readonly Dictionary<HudVisualElement, HudCanvasItemViewModel> _nestedChildVmCache = [];
     private HudScreenDocument? _activeScreenDocument;
     private VdfDocument? _clientSchemeDocument;
     private bool _isSyncingInspector;
@@ -181,6 +182,135 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
 
     [ObservableProperty]
     private string _inspectorActionCommand = string.Empty;
+
+    [ObservableProperty]
+    private string _inspectorImagePath = string.Empty;
+
+    [ObservableProperty]
+    private string _inspectorDefaultBgColor = string.Empty;
+
+    [ObservableProperty]
+    private string _inspectorArmedBgColor = string.Empty;
+
+    [ObservableProperty]
+    private string _inspectorDepressedBgColor = string.Empty;
+
+    [ObservableProperty]
+    private string _inspectorDefaultFgColor = string.Empty;
+
+    [ObservableProperty]
+    private string _inspectorArmedFgColor = string.Empty;
+
+    [ObservableProperty]
+    private string _inspectorDepressedFgColor = string.Empty;
+
+    [ObservableProperty]
+    private string _inspectorImageDrawColor = string.Empty;
+
+    [ObservableProperty]
+    private string _inspectorImageArmedColor = string.Empty;
+
+    [ObservableProperty]
+    private string _inspectorBorderDefault = string.Empty;
+
+    [ObservableProperty]
+    private string _inspectorBorderArmed = string.Empty;
+
+    [ObservableProperty]
+    private string _inspectorPaintBackgroundType = string.Empty;
+
+    [ObservableProperty]
+    private Brush _inspectorDefaultBgSwatchBrush = Brushes.Transparent;
+
+    [ObservableProperty]
+    private Brush _inspectorArmedBgSwatchBrush = Brushes.Transparent;
+
+    [ObservableProperty]
+    private Brush _inspectorDepressedBgSwatchBrush = Brushes.Transparent;
+
+    [ObservableProperty]
+    private Brush _inspectorDefaultFgSwatchBrush = Brushes.White;
+
+    [ObservableProperty]
+    private Brush _inspectorArmedFgSwatchBrush = Brushes.White;
+
+    [ObservableProperty]
+    private Brush _inspectorDepressedFgSwatchBrush = Brushes.White;
+
+    [ObservableProperty]
+    private Brush _inspectorImageDrawSwatchBrush = Brushes.White;
+
+    [ObservableProperty]
+    private Brush _inspectorImageArmedSwatchBrush = Brushes.White;
+
+    [ObservableProperty]
+    private HudCanvasItemViewModel? _hoveredElement;
+
+    [ObservableProperty]
+    private bool _hasSelectionOverlay;
+
+    [ObservableProperty]
+    private double _selectionOverlayX;
+
+    [ObservableProperty]
+    private double _selectionOverlayY;
+
+    [ObservableProperty]
+    private double _selectionOverlayWidth;
+
+    [ObservableProperty]
+    private double _selectionOverlayHeight;
+
+    [ObservableProperty]
+    private string _selectionOverlayLabel = string.Empty;
+
+    [ObservableProperty]
+    private double _selectionLabelX;
+
+    [ObservableProperty]
+    private double _selectionLabelY;
+
+    [ObservableProperty]
+    private bool _hasSelectedParentOutline;
+
+    [ObservableProperty]
+    private double _selectedParentX;
+
+    [ObservableProperty]
+    private double _selectedParentY;
+
+    [ObservableProperty]
+    private double _selectedParentWidth;
+
+    [ObservableProperty]
+    private double _selectedParentHeight;
+
+    [ObservableProperty]
+    private bool _hasHoverOverlay;
+
+    [ObservableProperty]
+    private double _hoverOverlayX;
+
+    [ObservableProperty]
+    private double _hoverOverlayY;
+
+    [ObservableProperty]
+    private double _hoverOverlayWidth;
+
+    [ObservableProperty]
+    private double _hoverOverlayHeight;
+
+    [ObservableProperty]
+    private string _hoverOverlayLabel = string.Empty;
+
+    [ObservableProperty]
+    private double _hoverLabelX;
+
+    [ObservableProperty]
+    private double _hoverLabelY;
+
+    private HudCanvasItemViewModel? _watchedOverlaySelectedItem;
+    private HudControlCapabilities? _selectedCapabilities;
 
     // Propiedades dedicadas Killfeed (HudDeathNotice)
     [ObservableProperty]
@@ -318,6 +448,8 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
     public ObservableCollection<HudTreeNodeViewModel> ProjectTreeRoots { get; } = [];
     public ObservableCollection<HudCanvasItemViewModel> CanvasItems { get; } = [];
     public ObservableCollection<HudCanvasItemViewModel> LayerItems { get; } = [];
+    public ObservableCollection<HudCanvasItemViewModel> InspectorChildElements { get; } = [];
+    public ObservableCollection<HudBreadcrumbItem> BreadcrumbPath { get; } = [];
     public ObservableCollection<HudCanvasItemViewModel> SelectedItems { get; } = [];
     public ObservableCollection<SnapGuideLine> ActiveSnapLines { get; } = [];
     public ObservableCollection<string> AvailableFonts { get; } = [];
@@ -334,6 +466,23 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
     public double ActiveCanvasHeight => VguiLayoutResolver.DefaultCanvasHeight;
 
     public bool HasSelectedItem => SelectedItem is not null;
+    public bool HasInspectorChildElements => InspectorChildElements.Count > 0;
+    public bool HasBreadcrumbNavigation =>
+        SelectedItem is not null &&
+        (SelectedItem.Model.IsNestedChild || !string.IsNullOrWhiteSpace(SelectedItem.Model.ParentContainerId));
+    public string SelectedCategoryDisplayName => _selectedCapabilities?.CategoryDisplayName ?? string.Empty;
+    public bool InspectorSupportsText => _selectedCapabilities?.SupportsText == true;
+    public bool InspectorSupportsFont => _selectedCapabilities?.SupportsFont == true;
+    public bool InspectorSupportsImage => _selectedCapabilities?.SupportsImage == true;
+    public bool InspectorSupportsButtonStates => _selectedCapabilities?.SupportsButtonStates == true;
+    public bool InspectorSupportsButtonImageColors => _selectedCapabilities?.SupportsButtonImageColors == true;
+    public bool InspectorSupportsImageDrawColor => InspectorSupportsButtonImageColors || InspectorSupportsImage;
+    public bool InspectorSupportsBackgroundColor => _selectedCapabilities?.SupportsBackgroundColor == true;
+    public bool InspectorSupportsForegroundColor => _selectedCapabilities?.SupportsForegroundColor == true;
+    public bool InspectorSupportsBorder => _selectedCapabilities?.SupportsBorder == true;
+    public bool InspectorSupportsPaintBackgroundType => _selectedCapabilities?.SupportsPaintBackgroundType == true;
+    public bool CanMaterializeInheritedBlock => SelectedItem?.Model.IsInheritedFromBase == true;
+    public bool CanMaterializeSubImage => SelectedItem?.Model.CanMaterializeSubImage == true;
     public bool HasMultipleSelectedItems => SelectedItems.Count > 1;
     public string SelectionCountLabel => $"{SelectedItems.Count} seleccionados";
     public IReadOnlyList<Tf2MenuActionOption> AvailableMenuActions => Tf2MenuActionCatalog.All;
@@ -397,6 +546,8 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         RefreshTopBarLiveAnchors();
         RefreshAllCanvasVisibilities();
         SyncInspectorFromSelection();
+        RefreshSelectionOverlay();
+        RefreshHoverOverlay();
         StatusMessage = value
             ? "Vista previa: Modo compacto (cl_hud_minmode 1)."
             : "Vista previa: Modo normal.";
@@ -428,6 +579,8 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
             RefreshTopBarLiveAnchors();
             RefreshAllCanvasVisibilities();
             SyncInspectorFromSelection();
+            RefreshSelectionOverlay();
+            RefreshHoverOverlay();
         }
 
         StatusMessage = $"Vista previa ajustada a {(int)ActiveCanvasWidth}×{(int)ActiveCanvasHeight}.";
@@ -469,8 +622,27 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         OnPropertyChanged(nameof(SelectedItemPositionLockedNotice));
         OnPropertyChanged(nameof(SelectedItemPositionSyncNotice));
         OnPropertyChanged(nameof(HasSelectedItemPositionSyncNotice));
+        OnPropertyChanged(nameof(CanMaterializeInheritedBlock));
+        OnPropertyChanged(nameof(CanMaterializeSubImage));
+        OnPropertyChanged(nameof(HasBreadcrumbNavigation));
         DeleteSelectedElementCommand.NotifyCanExecuteChanged();
+
+        if (_watchedOverlaySelectedItem is not null && !CanvasItems.Contains(_watchedOverlaySelectedItem))
+        {
+            _watchedOverlaySelectedItem.PropertyChanged -= OnWatchedSelectedOverlayItemPropertyChanged;
+        }
+
+        _watchedOverlaySelectedItem = newValue;
+        if (_watchedOverlaySelectedItem is not null && !CanvasItems.Contains(_watchedOverlaySelectedItem))
+        {
+            _watchedOverlaySelectedItem.PropertyChanged += OnWatchedSelectedOverlayItemPropertyChanged;
+        }
+
+        RefreshSelectionOverlay();
+        RefreshHoverOverlay();
     }
+
+    partial void OnHoveredElementChanged(HudCanvasItemViewModel? value) => RefreshHoverOverlay();
 
     partial void OnGlobalFontColorTextChanged(string value) => RefreshGlobalColorSwatch();
 
@@ -501,6 +673,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         }
 
         SelectedItem.RefreshVisualBrushesAndFont();
+        RefreshNestedAncestorPreview(SelectedItem);
         MarkDirty();
     }
 
@@ -514,6 +687,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
 
         SelectedItem.FgColorText = value;
         SelectedItem.Model.FgColorRaw = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        SelectedItem.Model.SpecialTextOrFontModifiedByUser = true;
         if (SelectedItem.Model.IsDamageAccountPanel)
         {
             SelectedItem.Model.NegativeColorRaw = SelectedItem.Model.FgColorRaw;
@@ -526,6 +700,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         }
 
         SelectedItem.RefreshVisualBrushesAndFont();
+        RefreshNestedAncestorPreview(SelectedItem);
         MarkDirty();
     }
 
@@ -538,6 +713,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
 
         SelectedItem.Font = value;
         SelectedItem.Model.Font = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        SelectedItem.Model.SpecialTextOrFontModifiedByUser = true;
         if (SelectedItem.Model.IsKillfeedPanel)
         {
             SelectedItem.Model.SpecialPropertiesModifiedByUser = true;
@@ -556,6 +732,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         }
 
         SelectedItem.RefreshVisualBrushesAndFont();
+        RefreshNestedAncestorPreview(SelectedItem);
         MarkDirty();
     }
 
@@ -661,6 +838,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         SelectedItem.CanvasWidth = nextW;
         SelectedItem.CommitBoundsToModel(IsMinmodePreview);
         SyncContainerLayoutAndRefresh(SelectedItem);
+        RefreshNestedAncestorPreview(SelectedItem);
         MarkDirty();
     }
 
@@ -681,6 +859,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         SelectedItem.CanvasHeight = nextH;
         SelectedItem.CommitBoundsToModel(IsMinmodePreview);
         SyncContainerLayoutAndRefresh(SelectedItem);
+        RefreshNestedAncestorPreview(SelectedItem);
         MarkDirty();
     }
 
@@ -696,6 +875,8 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         SelectedItem.OpacityPercent = clamped;
         SelectedItem.PreviewOpacity = alpha / 255.0;
         SelectedItem.Model.Alpha = alpha;
+        SelectedItem.Model.OpacityModifiedByUser = true;
+        RefreshNestedAncestorPreview(SelectedItem);
         MarkDirty();
     }
 
@@ -715,6 +896,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         SelectedItem.CanvasX = value;
         SelectedItem.CommitBoundsToModel(IsMinmodePreview);
         SyncContainerLayoutAndRefresh(SelectedItem);
+        RefreshNestedAncestorPreview(SelectedItem);
         MarkDirty();
     }
 
@@ -734,6 +916,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         SelectedItem.CanvasY = value;
         SelectedItem.CommitBoundsToModel(IsMinmodePreview);
         SyncContainerLayoutAndRefresh(SelectedItem);
+        RefreshNestedAncestorPreview(SelectedItem);
         MarkDirty();
     }
 
@@ -746,7 +929,9 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
 
         SelectedItem.LabelText = value;
         SelectedItem.Model.LabelText = value;
+        SelectedItem.Model.SpecialTextOrFontModifiedByUser = true;
         SelectedItem.SyncFromModel();
+        RefreshNestedAncestorPreview(SelectedItem);
         MarkDirty();
     }
 
@@ -760,7 +945,13 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         SelectedItem.Visible = value;
         SelectedItem.Model.Visible = value;
         SelectedItem.Model.IsHiddenByUser = !value;
+        SelectedItem.Model.VisibleModifiedByUser = true;
+        if (value && SelectedItem.Model.Alpha == 0 && !SelectedItem.Model.OpacityModifiedByUser)
+        {
+            SelectedItem.Model.Alpha = 255;
+        }
         SelectedItem.SyncFromModel();
+        RefreshNestedAncestorPreview(SelectedItem);
         RefreshAllCanvasVisibilities();
         MarkDirty();
     }
@@ -773,8 +964,116 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         }
 
         SelectedItem.Model.CommandRaw = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        RefreshNestedAncestorPreview(SelectedItem);
         MarkDirty();
     }
+
+    partial void OnInspectorImagePathChanged(string value)
+    {
+        if (_isSyncingInspector || SelectedItem is null)
+        {
+            return;
+        }
+
+        var trimmed = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        SelectedItem.Model.Image = trimmed;
+        SelectedItem.Model.ImageModifiedByUser = true;
+        if (!string.IsNullOrWhiteSpace(trimmed))
+        {
+            SelectedItem.Model.ScaleImage = true;
+        }
+
+        SelectedItem.Image = trimmed ?? string.Empty;
+        SelectedItem.SyncFromModel(IsMinmodePreview);
+        RefreshNestedAncestorPreview(SelectedItem);
+        MarkDirty();
+    }
+
+    partial void OnInspectorDefaultBgColorChanged(string value) => ApplyInspectorButtonStateEdit(m => m.DefaultBgColorRaw = TrimOrNull(value));
+    partial void OnInspectorArmedBgColorChanged(string value) => ApplyInspectorButtonStateEdit(m => m.ArmedBgColorRaw = TrimOrNull(value));
+    partial void OnInspectorDepressedBgColorChanged(string value) => ApplyInspectorButtonStateEdit(m => m.DepressedBgColorRaw = TrimOrNull(value));
+    partial void OnInspectorDefaultFgColorChanged(string value) => ApplyInspectorButtonStateEdit(m => m.DefaultFgColorRaw = TrimOrNull(value));
+    partial void OnInspectorArmedFgColorChanged(string value) => ApplyInspectorButtonStateEdit(m => m.ArmedFgColorRaw = TrimOrNull(value));
+    partial void OnInspectorDepressedFgColorChanged(string value) => ApplyInspectorButtonStateEdit(m => m.DepressedFgColorRaw = TrimOrNull(value));
+
+    partial void OnInspectorImageDrawColorChanged(string value)
+    {
+        if (_isSyncingInspector || SelectedItem is null)
+        {
+            RefreshInspectorSwatches();
+            return;
+        }
+
+        SelectedItem.Model.ImageDrawColorRaw = TrimOrNull(value);
+        SelectedItem.Model.ImageModifiedByUser = true;
+        if (InspectorSupportsButtonStates)
+        {
+            SelectedItem.Model.ButtonStatesModifiedByUser = true;
+        }
+
+        SelectedItem.SyncFromModel(IsMinmodePreview);
+        SelectedItem.RefreshVisualBrushesAndFont();
+        SelectedItem.RefreshPreviewSubElements();
+        RefreshInspectorSwatches();
+        RefreshNestedAncestorPreview(SelectedItem);
+        MarkDirty();
+    }
+
+    partial void OnInspectorImageArmedColorChanged(string value) =>
+        ApplyInspectorButtonStateEdit(m => m.ImageArmedColorRaw = TrimOrNull(value));
+
+    partial void OnInspectorBorderDefaultChanged(string value) =>
+        ApplyInspectorButtonStateEdit(m =>
+        {
+            m.BorderDefaultName = TrimOrNull(value);
+            if (!string.IsNullOrWhiteSpace(value))
+            {
+                m.BorderModifiedByUser = true;
+                m.PaintBorder = true;
+            }
+        });
+
+    partial void OnInspectorBorderArmedChanged(string value) =>
+        ApplyInspectorButtonStateEdit(m =>
+        {
+            m.BorderArmedName = TrimOrNull(value);
+            if (!string.IsNullOrWhiteSpace(value))
+            {
+                m.BorderModifiedByUser = true;
+            }
+        });
+
+    partial void OnInspectorPaintBackgroundTypeChanged(string value)
+    {
+        if (_isSyncingInspector || SelectedItem is null)
+        {
+            return;
+        }
+
+        SelectedItem.Model.PaintBackgroundTypeRaw = TrimOrNull(value);
+        SelectedItem.Model.ButtonStatesModifiedByUser = true;
+        SelectedItem.RefreshVisualBrushesAndFont();
+        RefreshNestedAncestorPreview(SelectedItem);
+        MarkDirty();
+    }
+
+    private void ApplyInspectorButtonStateEdit(Action<HudVisualElement> mutate)
+    {
+        RefreshInspectorSwatches();
+        if (_isSyncingInspector || SelectedItem is null)
+        {
+            return;
+        }
+
+        mutate(SelectedItem.Model);
+        SelectedItem.Model.ButtonStatesModifiedByUser = true;
+        SelectedItem.RefreshVisualBrushesAndFont();
+        SelectedItem.RefreshPreviewSubElements();
+        RefreshNestedAncestorPreview(SelectedItem);
+        MarkDirty();
+    }
+
+    private static string? TrimOrNull(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     [RelayCommand]
     private async Task SelectTreeNodeAsync(object? nodeObj)
@@ -1286,6 +1585,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         CommitInspectorUndoIfChanged();
         SelectedItem = item;
 
+        var navigableChildren = GetNavigableChildren(item);
         var detailVm = new ElementDetailViewModel(
             item,
             CanvasItems.ToList(),
@@ -1299,7 +1599,8 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
             _dialogService,
             _fontRegistry,
             _textureCache,
-            _localizationService);
+            _localizationService,
+            navigableChildren);
 
         var accepted = await _dialogService.ShowElementDetailDialogAsync(detailVm);
         if (!accepted)
@@ -1367,6 +1668,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
                     () =>
                     {
                         SyncContainerLayoutAndRefresh(item);
+                        RefreshNestedAncestorPreview(item);
                         RefreshAllCanvasVisibilities();
                         SyncInspectorFromSelection();
                         MarkDirty();
@@ -1389,8 +1691,154 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
                 canvasItem.UpdateScheme(_clientSchemeDocument);
             }
 
+            foreach (var cachedChild in _nestedChildVmCache.Values)
+            {
+                cachedChild.UpdateScheme(_clientSchemeDocument);
+            }
+
             StatusMessage = $"Cambios y borde personalizado guardados para {item.FriendlyName}.";
         }
+
+        if (detailVm.RequestedMaterializeSubImage)
+        {
+            MaterializeSubImageCore(item, selectCreatedChild: true);
+        }
+        else if (detailVm.RequestedChildToSelect is { } requestedChild)
+        {
+            SelectedItem = requestedChild;
+            StatusMessage = $"Editando elemento interno '{requestedChild.FriendlyName}'.";
+        }
+    }
+
+    [RelayCommand]
+    private void HoverLayerOrChildElement(HudCanvasItemViewModel? item) => HoveredElement = item;
+
+    [RelayCommand]
+    private void ClearHoveredElement(HudCanvasItemViewModel? item)
+    {
+        if (item is null || ReferenceEquals(HoveredElement, item))
+        {
+            HoveredElement = null;
+        }
+    }
+
+    [RelayCommand]
+    private void SelectChildElement(HudCanvasItemViewModel? child)
+    {
+        if (child is null)
+        {
+            return;
+        }
+
+        CommitInspectorUndoIfChanged();
+        SelectedItem = child;
+        StatusMessage = $"Editando '{child.FriendlyName}' ({child.Model.ControlName}).";
+    }
+
+    [RelayCommand]
+    private void NavigateToBreadcrumb(HudCanvasItemViewModel? target)
+    {
+        if (target is null)
+        {
+            return;
+        }
+
+        CommitInspectorUndoIfChanged();
+        SelectedItem = target;
+        StatusMessage = $"Regresaste a '{target.FriendlyName}'.";
+    }
+
+    [RelayCommand]
+    private void NavigateBackToParent()
+    {
+        if (SelectedItem is null)
+        {
+            return;
+        }
+
+        if (SelectedItem.Model.ParentContainerElement is { } parentModel)
+        {
+            CommitInspectorUndoIfChanged();
+            SelectedItem = GetOrCreateChildCanvasItem(parentModel);
+            StatusMessage = $"Contenedor '{SelectedItem.FriendlyName}' seleccionado.";
+            return;
+        }
+
+        SelectParentContainer(SelectedItem);
+    }
+
+    [RelayCommand]
+    private void MaterializeInheritedBlock()
+    {
+        if (_activeScreenDocument is null || SelectedItem is null || !SelectedItem.Model.IsInheritedFromBase)
+        {
+            return;
+        }
+
+        _hudScreenService.EnsureElementMaterialized(_activeScreenDocument, SelectedItem.Model);
+        SelectedItem.SyncFromModel(IsMinmodePreview);
+        OnPropertyChanged(nameof(CanMaterializeInheritedBlock));
+        RebuildInspectorChildrenAndBreadcrumbs();
+        RefreshLayerItems();
+        MarkDirty();
+        StatusMessage = $"Bloque '{SelectedItem.FriendlyName}' copiado a {ActiveScreenRelativePath}.";
+    }
+
+    [RelayCommand]
+    private void MaterializeSubImage()
+    {
+        if (SelectedItem is null)
+        {
+            return;
+        }
+
+        MaterializeSubImageCore(SelectedItem, selectCreatedChild: true);
+    }
+
+    private void MaterializeSubImageCore(HudCanvasItemViewModel parentItem, bool selectCreatedChild)
+    {
+        if (_activeScreenDocument is null)
+        {
+            return;
+        }
+
+        var createdModel = _hudScreenService.MaterializeChildSubBlock(
+            _activeScreenDocument,
+            parentItem.Model,
+            "SubImage",
+            "ImagePanel",
+            block =>
+            {
+                block.SetProperty("xpos", "6");
+                block.SetProperty("ypos", "6");
+                block.SetProperty("wide", "14");
+                block.SetProperty("tall", "14");
+            });
+
+        parentItem.SyncFromModel(IsMinmodePreview);
+        RefreshNestedAncestorPreview(parentItem);
+        RebuildInspectorChildrenAndBreadcrumbs();
+        RefreshSelectedCapabilities();
+        RefreshLayerItems();
+        MarkDirty();
+
+        if (selectCreatedChild && createdModel is not null)
+        {
+            SelectedItem = GetOrCreateChildCanvasItem(createdModel);
+            StatusMessage = $"SubImage materializado y abierto para '{parentItem.FriendlyName}'.";
+        }
+    }
+
+    [RelayCommand]
+    private void ToggleLayerExpanded(HudCanvasItemViewModel? item)
+    {
+        if (item is null || !item.HasExpandableChildren)
+        {
+            return;
+        }
+
+        item.IsLayerExpanded = !item.IsLayerExpanded;
+        RefreshLayerItems();
     }
 
     [RelayCommand]
@@ -1419,6 +1867,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
     private bool CanDeleteSelectedElement(HudCanvasItemViewModel? targetItem) =>
         _activeScreenDocument is not null &&
         (targetItem ?? SelectedItem) is { } target &&
+        !target.Model.IsNestedChild &&
         !target.Model.IsHudLayoutContainer &&
         !target.Model.IsRootScreenLocked;
 
@@ -1868,6 +2317,92 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
     }
 
     [RelayCommand]
+    private async Task PickButtonStateColorAsync(string? targetKey)
+    {
+        if (SelectedItem is null || string.IsNullOrWhiteSpace(targetKey))
+        {
+            return;
+        }
+
+        var currentRaw = targetKey switch
+        {
+            "DefaultBg" => InspectorDefaultBgColor,
+            "ArmedBg" => InspectorArmedBgColor,
+            "DepressedBg" => InspectorDepressedBgColor,
+            "DefaultFg" => InspectorDefaultFgColor,
+            "ArmedFg" => InspectorArmedFgColor,
+            "DepressedFg" => InspectorDepressedFgColor,
+            "ImageDraw" => InspectorImageDrawColor,
+            "ImageArmed" => InspectorImageArmedColor,
+            _ => null
+        };
+
+        if (currentRaw is null)
+        {
+            return;
+        }
+
+        var resolved = _schemeService.ResolveColor(_clientSchemeDocument, currentRaw)?.ToRgbaString() ?? currentRaw;
+        var picked = await _dialogService.ShowColorPickerDialogAsync(resolved);
+        if (string.IsNullOrWhiteSpace(picked))
+        {
+            return;
+        }
+
+        switch (targetKey)
+        {
+            case "DefaultBg": InspectorDefaultBgColor = picked; break;
+            case "ArmedBg": InspectorArmedBgColor = picked; break;
+            case "DepressedBg": InspectorDepressedBgColor = picked; break;
+            case "DefaultFg": InspectorDefaultFgColor = picked; break;
+            case "ArmedFg": InspectorArmedFgColor = picked; break;
+            case "DepressedFg": InspectorDepressedFgColor = picked; break;
+            case "ImageDraw": InspectorImageDrawColor = picked; break;
+            case "ImageArmed": InspectorImageArmedColor = picked; break;
+        }
+
+        CommitInspectorUndoIfChanged();
+    }
+
+    [RelayCommand]
+    private async Task PickInspectorImageAsync()
+    {
+        if (SelectedItem is null)
+        {
+            return;
+        }
+
+        var selectedFile = _filePickerService.PickMediaFile(isGif: false);
+        if (string.IsNullOrWhiteSpace(selectedFile))
+        {
+            return;
+        }
+
+        var importResult = await _hudScreenService.ImportMediaAssetAsync(Project, selectedFile);
+        if (importResult.IsFailure)
+        {
+            await _dialogService.ShowMessageAsync("Error al importar imagen PNG", importResult.ErrorMessage!, isError: true);
+            return;
+        }
+
+        SelectedItem.Model.ScaleImage = true;
+        InspectorImagePath = importResult.Value!.VguiImageValue;
+        CommitInspectorUndoIfChanged();
+    }
+
+    [RelayCommand]
+    private void ClearInspectorImage()
+    {
+        if (SelectedItem is null)
+        {
+            return;
+        }
+
+        InspectorImagePath = string.Empty;
+        CommitInspectorUndoIfChanged();
+    }
+
+    [RelayCommand]
     private void ToggleTheme() => _themeService.ToggleTheme();
 
     [RelayCommand]
@@ -2142,11 +2677,13 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
 
         var result = await _hudScreenService.LoadScreenAsync(Project, definition);
         ClearCanvasItemsWithHooks();
+        _nestedChildVmCache.Clear();
         _batchMoveStartSnapshots.Clear();
         _inspectorPairedBaselines.Clear();
         ClearMultiSelectionState();
         IsMarqueeVisible = false;
         ActiveSnapLines.Clear();
+        HoveredElement = null;
         SelectedItem = null;
         _undoRedoService.Clear();
         _viewportState.Reset();
@@ -2475,6 +3012,21 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
                 InspectorLabelText = string.Empty;
                 InspectorVisible = true;
                 InspectorActionCommand = string.Empty;
+                InspectorImagePath = string.Empty;
+                InspectorDefaultBgColor = string.Empty;
+                InspectorArmedBgColor = string.Empty;
+                InspectorDepressedBgColor = string.Empty;
+                InspectorDefaultFgColor = string.Empty;
+                InspectorArmedFgColor = string.Empty;
+                InspectorDepressedFgColor = string.Empty;
+                InspectorImageDrawColor = string.Empty;
+                InspectorImageArmedColor = string.Empty;
+                InspectorBorderDefault = string.Empty;
+                InspectorBorderArmed = string.Empty;
+                InspectorPaintBackgroundType = string.Empty;
+                RebuildInspectorChildrenAndBreadcrumbs();
+                RefreshSelectedCapabilities();
+                RefreshInspectorSwatches();
                 return;
             }
 
@@ -2504,6 +3056,18 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
             InspectorLabelText = SelectedItem.LabelText;
             InspectorVisible = SelectedItem.Visible;
             InspectorActionCommand = SelectedItem.Model.CommandRaw ?? string.Empty;
+            InspectorImagePath = SelectedItem.Image;
+            InspectorDefaultBgColor = SelectedItem.Model.DefaultBgColorRaw ?? string.Empty;
+            InspectorArmedBgColor = SelectedItem.Model.ArmedBgColorRaw ?? string.Empty;
+            InspectorDepressedBgColor = SelectedItem.Model.DepressedBgColorRaw ?? string.Empty;
+            InspectorDefaultFgColor = SelectedItem.Model.DefaultFgColorRaw ?? string.Empty;
+            InspectorArmedFgColor = SelectedItem.Model.ArmedFgColorRaw ?? string.Empty;
+            InspectorDepressedFgColor = SelectedItem.Model.DepressedFgColorRaw ?? string.Empty;
+            InspectorImageDrawColor = SelectedItem.Model.ImageDrawColorRaw ?? string.Empty;
+            InspectorImageArmedColor = SelectedItem.Model.ImageArmedColorRaw ?? string.Empty;
+            InspectorBorderDefault = SelectedItem.Model.BorderDefaultName ?? string.Empty;
+            InspectorBorderArmed = SelectedItem.Model.BorderArmedName ?? string.Empty;
+            InspectorPaintBackgroundType = SelectedItem.Model.PaintBackgroundTypeRaw ?? string.Empty;
 
             if (SelectedItem.Model.IsKillfeedPanel)
             {
@@ -2530,11 +3094,179 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
                 DamageEndY = SelectedItem.Model.DeltaItemEndYRaw ?? "0";
             }
 
+            RebuildInspectorChildrenAndBreadcrumbs();
+            RefreshSelectedCapabilities();
             RefreshInspectorSwatches();
         }
         finally
         {
             _isSyncingInspector = false;
+        }
+    }
+
+    private void RebuildInspectorChildrenAndBreadcrumbs()
+    {
+        InspectorChildElements.Clear();
+        BreadcrumbPath.Clear();
+
+        if (SelectedItem is null)
+        {
+            OnPropertyChanged(nameof(HasInspectorChildElements));
+            OnPropertyChanged(nameof(HasBreadcrumbNavigation));
+            return;
+        }
+
+        foreach (var child in GetNavigableChildren(SelectedItem))
+        {
+            InspectorChildElements.Add(child);
+        }
+
+        var crumbs = new List<HudBreadcrumbItem>();
+        var cursor = SelectedItem;
+        var guard = 0;
+        while (cursor is not null && guard++ < 8)
+        {
+            crumbs.Add(new HudBreadcrumbItem(cursor.FriendlyName, cursor));
+            if (cursor.Model.ParentContainerElement is { } parentModel)
+            {
+                cursor = GetOrCreateChildCanvasItem(parentModel);
+            }
+            else if (!string.IsNullOrWhiteSpace(cursor.Model.ParentContainerId))
+            {
+                cursor = CanvasItems.FirstOrDefault(c =>
+                    c.Model.IsParentContainer &&
+                    string.Equals(c.Model.Id, cursor.Model.ParentContainerId, StringComparison.OrdinalIgnoreCase));
+            }
+            else
+            {
+                cursor = null;
+            }
+        }
+
+        crumbs.Reverse();
+        foreach (var crumb in crumbs)
+        {
+            BreadcrumbPath.Add(crumb);
+        }
+
+        OnPropertyChanged(nameof(HasInspectorChildElements));
+        OnPropertyChanged(nameof(HasBreadcrumbNavigation));
+    }
+
+    private void RefreshSelectedCapabilities()
+    {
+        _selectedCapabilities = SelectedItem?.Model.GetCapabilities(InspectorChildElements.Count > 0);
+        OnPropertyChanged(nameof(SelectedCategoryDisplayName));
+        OnPropertyChanged(nameof(InspectorSupportsText));
+        OnPropertyChanged(nameof(InspectorSupportsFont));
+        OnPropertyChanged(nameof(InspectorSupportsImage));
+        OnPropertyChanged(nameof(InspectorSupportsButtonStates));
+        OnPropertyChanged(nameof(InspectorSupportsButtonImageColors));
+        OnPropertyChanged(nameof(InspectorSupportsImageDrawColor));
+        OnPropertyChanged(nameof(InspectorSupportsBackgroundColor));
+        OnPropertyChanged(nameof(InspectorSupportsForegroundColor));
+        OnPropertyChanged(nameof(InspectorSupportsBorder));
+        OnPropertyChanged(nameof(InspectorSupportsPaintBackgroundType));
+        OnPropertyChanged(nameof(CanMaterializeInheritedBlock));
+        OnPropertyChanged(nameof(CanMaterializeSubImage));
+    }
+
+    private HudCanvasItemViewModel GetOrCreateChildCanvasItem(HudVisualElement childModel)
+    {
+        var canvasExisting = CanvasItems.FirstOrDefault(c => ReferenceEquals(c.Model, childModel));
+        if (canvasExisting is not null)
+        {
+            return canvasExisting;
+        }
+
+        if (_nestedChildVmCache.TryGetValue(childModel, out var cached))
+        {
+            return cached;
+        }
+
+        var vm = new HudCanvasItemViewModel(
+            childModel,
+            Project.RootDirectory,
+            _layoutResolver,
+            _schemeService,
+            _clientSchemeDocument,
+            _fontRegistry,
+            _textureCache,
+            _localizationService);
+        _nestedChildVmCache[childModel] = vm;
+        return vm;
+    }
+
+    private List<HudCanvasItemViewModel> GetNavigableChildren(HudCanvasItemViewModel? item)
+    {
+        var result = new List<HudCanvasItemViewModel>();
+        if (item is null)
+        {
+            return result;
+        }
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var screenChild in CanvasItems.Where(c =>
+                     !ReferenceEquals(c, item) &&
+                     string.Equals(c.Model.ParentContainerId, item.Model.Id, StringComparison.OrdinalIgnoreCase)))
+        {
+            if (seen.Add(screenChild.Model.Id))
+            {
+                result.Add(screenChild);
+            }
+        }
+
+        foreach (var nested in item.Model.NestedChildren)
+        {
+            var vm = GetOrCreateChildCanvasItem(nested);
+            if (seen.Add(vm.Model.Id))
+            {
+                result.Add(vm);
+            }
+        }
+
+        return result;
+    }
+
+    private void RefreshNestedAncestorPreview(HudCanvasItemViewModel item)
+    {
+        if (!item.Model.IsNestedChild || _activeScreenDocument is null)
+        {
+            return;
+        }
+
+        var rootModel = item.Model;
+        while (rootModel.ParentContainerElement is { } parentModel)
+        {
+            rootModel = parentModel;
+        }
+
+        _hudScreenService.EnsureElementMaterialized(_activeScreenDocument, rootModel);
+        SyncModifiedTreeToVdf(_activeScreenDocument, rootModel);
+
+        var previewSource = rootModel.SourceBlock ?? rootModel.PreviewTemplateBlock;
+        if (previewSource is not null)
+        {
+            HudScreenParser.PopulateSubElements(_layoutResolver, rootModel, previewSource, useMinmode: IsMinmodePreview);
+        }
+
+        var rootVm = CanvasItems.FirstOrDefault(c => ReferenceEquals(c.Model, rootModel));
+        rootVm?.SyncFromModel(IsMinmodePreview);
+        item.RefreshVisualBrushesAndFont();
+    }
+
+    private void SyncModifiedTreeToVdf(HudScreenDocument screenDoc, HudVisualElement node)
+    {
+        if (node.HasAnyUserEdits)
+        {
+            _hudScreenService.SyncElementToVdf(screenDoc, node);
+            return;
+        }
+
+        foreach (var child in node.NestedChildren)
+        {
+            SyncModifiedTreeToVdf(screenDoc, child);
         }
     }
 
@@ -2555,6 +3287,23 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         var fg = _schemeService.ResolveColor(_clientSchemeDocument, InspectorFgColor)
             ?? new HudColor(235, 226, 202, 255);
         InspectorFgSwatchBrush = CreateFrozenSwatch(fg);
+
+        InspectorDefaultBgSwatchBrush = ResolveInspectorColorSwatch(InspectorDefaultBgColor, Colors.Transparent);
+        InspectorArmedBgSwatchBrush = ResolveInspectorColorSwatch(InspectorArmedBgColor, Colors.Transparent);
+        InspectorDepressedBgSwatchBrush = ResolveInspectorColorSwatch(InspectorDepressedBgColor, Colors.Transparent);
+        InspectorDefaultFgSwatchBrush = ResolveInspectorColorSwatch(InspectorDefaultFgColor, Color.FromRgb(235, 226, 202));
+        InspectorArmedFgSwatchBrush = ResolveInspectorColorSwatch(InspectorArmedFgColor, Colors.White);
+        InspectorDepressedFgSwatchBrush = ResolveInspectorColorSwatch(InspectorDepressedFgColor, Color.FromRgb(235, 226, 202));
+        InspectorImageDrawSwatchBrush = ResolveInspectorColorSwatch(InspectorImageDrawColor, Colors.White);
+        InspectorImageArmedSwatchBrush = ResolveInspectorColorSwatch(InspectorImageArmedColor, Colors.White);
+    }
+
+    private Brush ResolveInspectorColorSwatch(string? raw, Color fallback)
+    {
+        var resolved = _schemeService.ResolveColor(_clientSchemeDocument, raw);
+        return CreateFrozenSwatch(resolved is not null
+            ? resolved.Value
+            : new HudColor(fallback.R, fallback.G, fallback.B, fallback.A));
     }
 
     private static Brush CreateFrozenSwatch(HudColor color)
@@ -2627,11 +3376,13 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
                 () =>
                 {
                     SyncContainerLayoutAndRefresh(item);
+                    RefreshNestedAncestorPreview(item);
                     RefreshAllCanvasVisibilities();
                     SyncInspectorFromSelection();
                     MarkDirty();
                 }));
 
+        RefreshNestedAncestorPreview(item);
         RefreshAllCanvasVisibilities();
     }
 
@@ -2658,6 +3409,8 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
 
         RefreshTopBarDynamicPreviewPositions();
         RefreshTopBarLiveAnchors();
+        RefreshSelectionOverlay();
+        RefreshHoverOverlay();
     }
 
     private void ClearCanvasItemsWithHooks()
@@ -2817,8 +3570,125 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         }
     }
 
+    private void OnWatchedSelectedOverlayItemPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(HudCanvasItemViewModel.CanvasX) or
+                              nameof(HudCanvasItemViewModel.CanvasY) or
+                              nameof(HudCanvasItemViewModel.CanvasWidth) or
+                              nameof(HudCanvasItemViewModel.CanvasHeight) or
+                              nameof(HudCanvasItemViewModel.FriendlyName))
+        {
+            RefreshSelectionOverlay();
+        }
+    }
+
+    private void RefreshSelectionOverlay()
+    {
+        var state = HudOverlayGeometry.BuildSelectionState(
+            SelectedItem?.Model,
+            ActiveCanvasWidth,
+            ActiveCanvasHeight,
+            ResolveLiveCanvasRect,
+            ResolveLiveContainerRectById);
+
+        HasSelectionOverlay = state.HasSelection;
+        SelectionOverlayX = state.SelectionBounds.X;
+        SelectionOverlayY = state.SelectionBounds.Y;
+        SelectionOverlayWidth = state.SelectionBounds.Width;
+        SelectionOverlayHeight = state.SelectionBounds.Height;
+        SelectionOverlayLabel = state.Label;
+        SelectionLabelX = state.LabelX;
+        SelectionLabelY = state.LabelY;
+        HasSelectedParentOutline = state.HasParentOutline;
+        SelectedParentX = state.ParentBounds.X;
+        SelectedParentY = state.ParentBounds.Y;
+        SelectedParentWidth = state.ParentBounds.Width;
+        SelectedParentHeight = state.ParentBounds.Height;
+    }
+
+    private void RefreshHoverOverlay()
+    {
+        var state = HudOverlayGeometry.BuildHoverState(
+            HoveredElement?.Model,
+            SelectedItem?.Model,
+            ActiveCanvasWidth,
+            ActiveCanvasHeight,
+            ResolveLiveCanvasRect);
+
+        HasHoverOverlay = state.HasHover;
+        HoverOverlayX = state.HoverBounds.X;
+        HoverOverlayY = state.HoverBounds.Y;
+        HoverOverlayWidth = state.HoverBounds.Width;
+        HoverOverlayHeight = state.HoverBounds.Height;
+        HoverOverlayLabel = state.Label;
+        HoverLabelX = state.LabelX;
+        HoverLabelY = state.LabelY;
+    }
+
+    private HudOverlayRect? ResolveLiveCanvasRect(HudVisualElement model)
+    {
+        var vm = CanvasItems.FirstOrDefault(c => ReferenceEquals(c.Model, model));
+        if (vm is null && _nestedChildVmCache.TryGetValue(model, out var cachedChild))
+        {
+            vm = cachedChild;
+        }
+
+        return vm is not null
+            ? new HudOverlayRect(vm.CanvasX, vm.CanvasY, vm.CanvasWidth, vm.CanvasHeight)
+            : null;
+    }
+
+    private HudOverlayRect? ResolveLiveContainerRectById(string containerId)
+    {
+        var vm = CanvasItems.FirstOrDefault(c =>
+            c.Model.IsParentContainer &&
+            string.Equals(c.Model.Id, containerId, StringComparison.OrdinalIgnoreCase))
+            ?? CanvasItems.FirstOrDefault(c =>
+                string.Equals(c.Model.Id, containerId, StringComparison.OrdinalIgnoreCase));
+
+        return vm is not null
+            ? new HudOverlayRect(vm.CanvasX, vm.CanvasY, vm.CanvasWidth, vm.CanvasHeight)
+            : null;
+    }
+
+    private static bool IsAncestorOrSame(HudVisualElement candidateAncestor, HudVisualElement node)
+    {
+        var current = node;
+        var guard = 0;
+        while (current is not null && guard++ < 16)
+        {
+            if (ReferenceEquals(current, candidateAncestor))
+            {
+                return true;
+            }
+
+            current = current.ParentContainerElement;
+        }
+
+        return false;
+    }
+
     private void OnCanvasItemPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
+        if (sender is HudCanvasItemViewModel changedItem &&
+            e.PropertyName is nameof(HudCanvasItemViewModel.CanvasX) or
+                              nameof(HudCanvasItemViewModel.CanvasY) or
+                              nameof(HudCanvasItemViewModel.CanvasWidth) or
+                              nameof(HudCanvasItemViewModel.CanvasHeight))
+        {
+            if (SelectedItem is not null &&
+                (ReferenceEquals(changedItem, SelectedItem) || IsAncestorOrSame(changedItem.Model, SelectedItem.Model)))
+            {
+                RefreshSelectionOverlay();
+            }
+
+            if (HoveredElement is not null &&
+                (ReferenceEquals(changedItem, HoveredElement) || IsAncestorOrSame(changedItem.Model, HoveredElement.Model)))
+            {
+                RefreshHoverOverlay();
+            }
+        }
+
         if (_isSyncingTopBarLive ||
             _isSyncingInspector ||
             sender is not HudCanvasItemViewModel item ||
@@ -3040,20 +3910,58 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
     private void RefreshLayerItems()
     {
         var query = LayerSearchText?.Trim();
-        var filtered = CanvasItems
-            .Where(item => string.IsNullOrEmpty(query) ||
-                           item.FriendlyName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                           item.TechnicalId.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                           item.DisplayLabel.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                           item.LayerKindLabel.Contains(query, StringComparison.OrdinalIgnoreCase))
+        var orderedTopLevel = CanvasItems
             .OrderByDescending(item => item.CanvasZPos)
             .ThenBy(item => item.FriendlyName, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
         LayerItems.Clear();
-        foreach (var item in filtered)
+
+        void AddItemAndChildren(HudCanvasItemViewModel current, int depth)
         {
-            LayerItems.Add(item);
+            var nestedChildren = current.Model.NestedChildren
+                .Select(GetOrCreateChildCanvasItem)
+                .OrderByDescending(c => c.ZPos)
+                .ThenBy(c => c.FriendlyName, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            current.LayerIndentLevel = depth;
+            current.HasExpandableChildren = nestedChildren.Count > 0;
+
+            var matchesSelf = string.IsNullOrEmpty(query) ||
+                              current.FriendlyName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                              current.TechnicalId.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                              current.DisplayLabel.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                              current.LayerKindLabel.Contains(query, StringComparison.OrdinalIgnoreCase);
+
+            if (string.IsNullOrEmpty(query))
+            {
+                LayerItems.Add(current);
+                if (current.IsLayerExpanded)
+                {
+                    foreach (var child in nestedChildren)
+                    {
+                        AddItemAndChildren(child, depth + 1);
+                    }
+                }
+
+                return;
+            }
+
+            if (matchesSelf)
+            {
+                LayerItems.Add(current);
+            }
+
+            foreach (var child in nestedChildren)
+            {
+                AddItemAndChildren(child, depth + 1);
+            }
+        }
+
+        foreach (var item in orderedTopLevel)
+        {
+            AddItemAndChildren(item, 0);
         }
     }
 
@@ -3086,3 +3994,5 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         _themeService.ThemeChanged -= OnThemeChanged;
     }
 }
+
+public sealed record HudBreadcrumbItem(string Label, HudCanvasItemViewModel Item);

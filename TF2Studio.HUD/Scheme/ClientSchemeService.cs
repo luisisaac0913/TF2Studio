@@ -78,51 +78,51 @@ public sealed class ClientSchemeService
         new(StringComparer.OrdinalIgnoreCase)
         {
             // Textos
-            ["TanLight"] = (1, new("Textos", "Texto principal claro", "Textos principales, números claros y etiquetas del HUD.", true)),
-            ["HudWhite"] = (2, new("Textos", "Texto blanco puro", "Reloj de partida, munición destacada e íconos claros.", true)),
-            ["TanDark"] = (3, new("Textos", "Texto secundario / atenuado", "Subtítulos, detalles y textos secundarios de tarjetas.", true)),
+            ["TanLight"] = (1, new("Textos", "Texto principal claro", "Textos principales, nÃºmeros claros y etiquetas del HUD.", true)),
+            ["HudWhite"] = (2, new("Textos", "Texto blanco puro", "Reloj de partida, municiÃ³n destacada e Ã­conos claros.", true)),
+            ["TanDark"] = (3, new("Textos", "Texto secundario / atenuado", "SubtÃ­tulos, detalles y textos secundarios de tarjetas.", true)),
             ["HudOffWhite"] = (4, new("Textos", "Texto crema suave", "Nombres en paneles y textos informativos en partida.", true)),
 
             // Fondos y bordes
-            ["TanDarker"] = (10, new("Fondos y bordes", "Fondo oscuro de paneles", "Fondo base de menús, botones y tarjetas.", true)),
-            ["FooterBGBlack"] = (11, new("Fondos y bordes", "Fondo de barras y pies", "Franjas inferiores y fondos oscuros de menú.", true)),
-            ["HudPanelBorder"] = (12, new("Fondos y bordes", "Borde claro de tarjetas", "Contornos y líneas divisorias en paneles del HUD.", true)),
-            ["TransparentBlack"] = (13, new("Fondos y bordes", "Fondo semitransparente oscuro", "Cajas translúcidas del marcador, avisos y menús.", true)),
+            ["TanDarker"] = (10, new("Fondos y bordes", "Fondo oscuro de paneles", "Fondo base de menÃºs, botones y tarjetas.", true)),
+            ["FooterBGBlack"] = (11, new("Fondos y bordes", "Fondo de barras y pies", "Franjas inferiores y fondos oscuros de menÃº.", true)),
+            ["HudPanelBorder"] = (12, new("Fondos y bordes", "Borde claro de tarjetas", "Contornos y lÃ­neas divisorias en paneles del HUD.", true)),
+            ["TransparentBlack"] = (13, new("Fondos y bordes", "Fondo semitransparente oscuro", "Cajas translÃºcidas del marcador, avisos y menÃºs.", true)),
 
             // Salud y combate
-            ["HUDDeathWarning"] = (20, new("Salud y combate", "Salud crítica", "Números y alerta cuando tu vida está baja.", true)),
-            ["LowHealthRed"] = (21, new("Salud y combate", "Rojo de peligro / daño", "Barras de vida baja e indicadores de daño.", true)),
-            ["CreditsGreen"] = (22, new("Salud y combate", "Verde positivo / curación", "Indicadores positivos, mejoras y curación.", true)),
-            ["Orange"] = (23, new("Salud y combate", "Naranja destacado de TF2", "Botones activos, selecciones y acentos de menú.", true)),
+            ["HUDDeathWarning"] = (20, new("Salud y combate", "Salud crÃ­tica", "NÃºmeros y alerta cuando tu vida estÃ¡ baja.", true)),
+            ["LowHealthRed"] = (21, new("Salud y combate", "Rojo de peligro / daÃ±o", "Barras de vida baja e indicadores de daÃ±o.", true)),
+            ["CreditsGreen"] = (22, new("Salud y combate", "Verde positivo / curaciÃ³n", "Indicadores positivos, mejoras y curaciÃ³n.", true)),
+            ["Orange"] = (23, new("Salud y combate", "Naranja destacado de TF2", "Botones activos, selecciones y acentos de menÃº.", true)),
             ["BrightYellow"] = (24, new("Salud y combate", "Amarillo de alerta y carga", "Tiempos extra, avisos y resaltados importantes.", true)),
 
             // Equipos
             ["HUDBlueTeamSolid"] = (30, new("Equipos", "Color equipo BLU", "Encabezados del marcador, Killfeed e insignias BLU.", true)),
             ["HUDRedTeamSolid"] = (31, new("Equipos", "Color equipo RED", "Encabezados del marcador, Killfeed e insignias RED.", true)),
-            ["HUDBlueTeam"] = (32, new("Equipos", "Fondo equipo BLU (suave)", "Tarjetas y paneles translúcidos del equipo BLU.", true)),
-            ["HUDRedTeam"] = (33, new("Equipos", "Fondo equipo RED (suave)", "Tarjetas y paneles translúcidos del equipo RED.", true))
+            ["HUDBlueTeam"] = (32, new("Equipos", "Fondo equipo BLU (suave)", "Tarjetas y paneles translÃºcidos del equipo BLU.", true)),
+            ["HUDRedTeam"] = (33, new("Equipos", "Fondo equipo RED (suave)", "Tarjetas y paneles translÃºcidos del equipo RED.", true))
         };
 
     private static readonly Dictionary<string, (int Order, SchemeStyleMetadata Meta)> KnownFontStyles =
         new(StringComparer.OrdinalIgnoreCase)
         {
-            // Salud y Munición
-            ["HudFontGiantBold"] = (1, new("Salud y Munición", "Números grandes de salud y munición", "Número principal de vida y cargador en pantalla.", true)),
-            ["HudFontMediumBold"] = (2, new("Salud y Munición", "Números medianos destacados", "Porcentaje de ÜberCarga, contadores y encabezados.", true)),
-            ["HudFontMediumSmall"] = (3, new("Salud y Munición", "Números medianos de reserva", "Munición de reserva, medidores de ítem y estadísticas.", true)),
-            ["HudFontMedium"] = (4, new("Salud y Munición", "Números de daño", "Números flotantes de daño sobre enemigos y avisos medianos.", true)),
+            // Salud y MuniciÃ³n
+            ["HudFontGiantBold"] = (1, new("Salud y MuniciÃ³n", "NÃºmeros grandes de salud y municiÃ³n", "NÃºmero principal de vida y cargador en pantalla.", true)),
+            ["HudFontMediumBold"] = (2, new("Salud y MuniciÃ³n", "NÃºmeros medianos destacados", "Porcentaje de ÃœberCarga, contadores y encabezados.", true)),
+            ["HudFontMediumSmall"] = (3, new("Salud y MuniciÃ³n", "NÃºmeros medianos de reserva", "MuniciÃ³n de reserva, medidores de Ã­tem y estadÃ­sticas.", true)),
+            ["HudFontMedium"] = (4, new("Salud y MuniciÃ³n", "NÃºmeros de daÃ±o", "NÃºmeros flotantes de daÃ±o sobre enemigos y avisos medianos.", true)),
 
-            // Títulos y menús
-            ["HudFontBiggerBold"] = (10, new("Títulos y menús", "Títulos principales del HUD", "Encabezados grandes de menús, victoria y pantallas.", true)),
-            ["MenuMainTitle"] = (11, new("Títulos y menús", "Título del menú principal", "Cabeceras principales en el menú de inicio y selección.", true)),
-            ["HudFontSmallBold"] = (12, new("Títulos y menús", "Textos de botones y menús", "Botones de menú, equipamiento, tienda y opciones.", true)),
-            ["HudFontSmall"] = (13, new("Títulos y menús", "Textos generales del HUD", "Etiquetas comunes, avisos y descripciones en partida.", true)),
+            // TÃ­tulos y menÃºs
+            ["HudFontBiggerBold"] = (10, new("TÃ­tulos y menÃºs", "TÃ­tulos principales del HUD", "Encabezados grandes de menÃºs, victoria y pantallas.", true)),
+            ["MenuMainTitle"] = (11, new("TÃ­tulos y menÃºs", "TÃ­tulo del menÃº principal", "Cabeceras principales en el menÃº de inicio y selecciÃ³n.", true)),
+            ["HudFontSmallBold"] = (12, new("TÃ­tulos y menÃºs", "Textos de botones y menÃºs", "Botones de menÃº, equipamiento, tienda y opciones.", true)),
+            ["HudFontSmall"] = (13, new("TÃ­tulos y menÃºs", "Textos generales del HUD", "Etiquetas comunes, avisos y descripciones en partida.", true)),
 
             // Marcador y detalles
-            ["ScoreboardSmall"] = (20, new("Marcador y detalles", "Nombres y estadísticas del marcador", "Filas de jugadores, puntuación y ping en el marcador.", true)),
+            ["ScoreboardSmall"] = (20, new("Marcador y detalles", "Nombres y estadÃ­sticas del marcador", "Filas de jugadores, puntuaciÃ³n y ping en el marcador.", true)),
             ["ScoreboardMedium"] = (21, new("Marcador y detalles", "Encabezados del marcador", "Nombres de equipo y totales en la tabla de puntos.", true)),
             ["TargetID"] = (22, new("Marcador y detalles", "Texto al apuntar (Target ID)", "Nombre y vida del jugador al apuntar con la mira.", true)),
-            ["HudFontSmallest"] = (23, new("Marcador y detalles", "Textos compactos y pequeños", "Detalles finos, subtítulos de tiempo y notas breves.", true))
+            ["HudFontSmallest"] = (23, new("Marcador y detalles", "Textos compactos y pequeÃ±os", "Detalles finos, subtÃ­tulos de tiempo y notas breves.", true))
         };
 
     public static SchemeStyleMetadata GetColorStyleInfo(string key)
@@ -149,7 +149,7 @@ public sealed class ClientSchemeService
         return new SchemeStyleMetadata(
             "Otros estilos",
             FormatTechnicalStyleName(fontName),
-            "Estilo tipográfico adicional del tema del juego.",
+            "Estilo tipogrÃ¡fico adicional del tema del juego.",
             IsPrimaryStyle: false);
     }
 
@@ -198,6 +198,11 @@ public sealed class ClientSchemeService
         if (lookedUp is not null && HudColor.TryParseRgba(lookedUp, out var resolved))
         {
             return resolved;
+        }
+
+        if (string.Equals(rawValue.Trim(), "Blank", StringComparison.OrdinalIgnoreCase))
+        {
+            return new HudColor(0, 0, 0, 0);
         }
 
         return null;

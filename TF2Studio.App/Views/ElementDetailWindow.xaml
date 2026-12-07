@@ -4,6 +4,7 @@
                  xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
                  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 xmlns:behaviors="clr-namespace:TF2Studio.App.Behaviors"
                  xmlns:controls="clr-namespace:TF2Studio.App.Controls"
                  mc:Ignorable="d"
                  Title="Editar en detalle"
@@ -65,23 +66,96 @@
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
-                        <StackPanel Grid.Row="0">
-                            <TextBlock Text="{Binding ElementTitle}"
-                                       FontSize="15"
-                                       FontWeight="SemiBold"
-                                       Foreground="#F3F4F6" />
-                            <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
-                                <TextBlock Text="{Binding TechnicalId}"
-                                           FontSize="12"
-                                           Foreground="#A5ADBA" />
-                                <TextBlock Text=" · "
-                                           FontSize="12"
-                                           Foreground="#A5ADBA" />
-                                <TextBlock Text="{Binding ControlTypeName}"
-                                           FontSize="12"
-                                           Foreground="#A5ADBA" />
+                        <DockPanel Grid.Row="0">
+                            <StackPanel DockPanel.Dock="Right"
+                                        Orientation="Horizontal"
+                                        VerticalAlignment="Top"
+                                        Visibility="{Binding SupportsButtonStates, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <ui:Button Content="Normal"
+                                           Command="{Binding SetPreviewStateCommand}"
+                                           CommandParameter="Default"
+                                           FontSize="11"
+                                           Padding="9,4"
+                                           Margin="0,0,4,0"
+                                           CornerRadius="7">
+                                    <ui:Button.Style>
+                                        <Style TargetType="ui:Button" BasedOn="{StaticResource PillToolButtonStyle}">
+                                            <Setter Property="Background" Value="#242934" />
+                                            <Setter Property="Foreground" Value="#D4D4D8" />
+                                            <Setter Property="BorderBrush" Value="#3F3F46" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsDefaultPreviewState}" Value="True">
+                                                    <Setter Property="Background" Value="#FAFAFA" />
+                                                    <Setter Property="Foreground" Value="#09090B" />
+                                                    <Setter Property="BorderBrush" Value="#FAFAFA" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </ui:Button.Style>
+                                </ui:Button>
+                                <ui:Button Content="Hover"
+                                           Command="{Binding SetPreviewStateCommand}"
+                                           CommandParameter="Armed"
+                                           FontSize="11"
+                                           Padding="9,4"
+                                           Margin="0,0,4,0"
+                                           CornerRadius="7">
+                                    <ui:Button.Style>
+                                        <Style TargetType="ui:Button" BasedOn="{StaticResource PillToolButtonStyle}">
+                                            <Setter Property="Background" Value="#242934" />
+                                            <Setter Property="Foreground" Value="#D4D4D8" />
+                                            <Setter Property="BorderBrush" Value="#3F3F46" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsArmedPreviewState}" Value="True">
+                                                    <Setter Property="Background" Value="#FAFAFA" />
+                                                    <Setter Property="Foreground" Value="#09090B" />
+                                                    <Setter Property="BorderBrush" Value="#FAFAFA" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </ui:Button.Style>
+                                </ui:Button>
+                                <ui:Button Content="Clic"
+                                           Command="{Binding SetPreviewStateCommand}"
+                                           CommandParameter="Depressed"
+                                           FontSize="11"
+                                           Padding="9,4"
+                                           CornerRadius="7">
+                                    <ui:Button.Style>
+                                        <Style TargetType="ui:Button" BasedOn="{StaticResource PillToolButtonStyle}">
+                                            <Setter Property="Background" Value="#242934" />
+                                            <Setter Property="Foreground" Value="#D4D4D8" />
+                                            <Setter Property="BorderBrush" Value="#3F3F46" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsDepressedPreviewState}" Value="True">
+                                                    <Setter Property="Background" Value="#FAFAFA" />
+                                                    <Setter Property="Foreground" Value="#09090B" />
+                                                    <Setter Property="BorderBrush" Value="#FAFAFA" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </ui:Button.Style>
+                                </ui:Button>
                             </StackPanel>
-                        </StackPanel>
+
+                            <StackPanel>
+                                <TextBlock Text="{Binding ElementTitle}"
+                                           FontSize="15"
+                                           FontWeight="SemiBold"
+                                           Foreground="#F3F4F6" />
+                                <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                    <TextBlock Text="{Binding TechnicalId}"
+                                               FontSize="12"
+                                               Foreground="#A5ADBA" />
+                                    <TextBlock Text=" · "
+                                               FontSize="12"
+                                               Foreground="#A5ADBA" />
+                                    <TextBlock Text="{Binding ControlTypeName}"
+                                               FontSize="12"
+                                               Foreground="#A5ADBA" />
+                                </StackPanel>
+                            </StackPanel>
+                        </DockPanel>
 
                         <Viewbox Grid.Row="1"
                                  Stretch="Uniform"
@@ -281,6 +355,42 @@
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
 
+                                <!-- Resaltado hover en vivo sobre hijos internos -->
+                                <Canvas IsHitTestVisible="False"
+                                        Panel.ZIndex="999"
+                                        Visibility="{Binding HasDetailHoverOverlay, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <Grid Canvas.Left="{Binding DetailHoverX}"
+                                          Canvas.Top="{Binding DetailHoverY}"
+                                          Width="{Binding DetailHoverWidth}"
+                                          Height="{Binding DetailHoverHeight}">
+                                        <Rectangle Fill="#18FFFFFF"
+                                                   Stroke="#D909090B"
+                                                   StrokeThickness="2.4"
+                                                   StrokeDashArray="4,3"
+                                                   RadiusX="1"
+                                                   RadiusY="1" />
+                                        <Rectangle Stroke="#F5FAFAFA"
+                                                   StrokeThickness="1.3"
+                                                   StrokeDashArray="4,3"
+                                                   RadiusX="1"
+                                                   RadiusY="1" />
+                                    </Grid>
+                                    <Border Canvas.Left="{Binding DetailHoverLabelX}"
+                                            Canvas.Top="{Binding DetailHoverLabelY}"
+                                            Background="#EB18181B"
+                                            BorderBrush="#E4E4E7"
+                                            BorderThickness="1"
+                                            CornerRadius="4"
+                                            Padding="6,1.5">
+                                        <TextBlock Text="{Binding DetailHoverLabel}"
+                                                   Foreground="#FAFAFA"
+                                                   FontSize="9"
+                                                   FontWeight="SemiBold"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   MaxWidth="240" />
+                                    </Border>
+                                </Canvas>
+
                                 <!-- Contenido simulado superpuesto suavemente encima del fondo/borde real si el panel es dinámico de C++ -->
                                 <Grid Visibility="{Binding ShouldShowMockOverlay, Converter={StaticResource BoolToVisibilityConverter}}"
                                       Opacity="{Binding MockOverlayOpacity}"
@@ -479,7 +589,7 @@
                                         IsHitTestVisible="False" />
 
                                 <!-- Guías sutiles de contorno en vista aislada -->
-                                <Border BorderBrush="#553B82F6"
+                                <Border BorderBrush="#33FFFFFF"
                                         BorderThickness="1"
                                         IsHitTestVisible="False" />
                             </Grid>
@@ -495,10 +605,8 @@
 
                 <!-- Control de capas (zpos) -->
                 <Border Grid.Row="2"
-                        Background="{DynamicResource SurfaceBrush}"
-                        BorderBrush="{DynamicResource BorderBrush}"
-                        BorderThickness="1"
-                        CornerRadius="10"
+                        Style="{StaticResource FloatingCardBorderStyle}"
+                        CornerRadius="14"
                         Padding="14,12">
                     <Grid>
                         <Grid.RowDefinitions>
@@ -533,6 +641,7 @@
                         <ListBox Grid.Row="2"
                                  ItemsSource="{Binding Layers}"
                                  Height="128"
+                                 ItemContainerStyle="{StaticResource PaperListBoxItemStyle}"
                                  Background="{DynamicResource SurfaceSubCardBrush}"
                                  BorderBrush="{DynamicResource BorderBrush}"
                                  BorderThickness="1"
@@ -547,8 +656,8 @@
                                                 <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
                                                 <Style.Triggers>
                                                     <DataTrigger Binding="{Binding IsCurrentElement}" Value="True">
-                                                        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
-                                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                                        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                                                        <Setter Property="FontWeight" Value="Bold" />
                                                     </DataTrigger>
                                                 </Style.Triggers>
                                             </Style>
@@ -561,7 +670,7 @@
                 </Border>
             </Grid>
 
-            <!-- Columna derecha: Propiedades detalladas + Bordes -->
+            <!-- Columna derecha: Propiedades detalladas + Estados + Hijos + Bordes -->
             <Grid Grid.Column="2">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="*" />
@@ -570,42 +679,261 @@
 
                 <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" Padding="0,0,6,0">
                     <StackPanel>
-                        <TextBlock Text="Color de fondo" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
-                        <Grid Margin="0,0,0,10">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="8" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <ui:TextBox Grid.Column="0" Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding BgColorText, UpdateSourceTrigger=PropertyChanged}" />
-                            <Button Grid.Column="2"
-                                    Style="{StaticResource ColorSwatchButtonStyle}"
-                                    Background="{Binding BgSwatchBrush}"
-                                    Command="{Binding PickBgColorCommand}"
-                                    ToolTip="Abrir selector visual de color" />
-                        </Grid>
+                        <DockPanel Margin="0,0,0,10">
+                            <Border DockPanel.Dock="Right"
+                                    Background="{DynamicResource SurfaceInputBrush}"
+                                    BorderBrush="{DynamicResource BorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="6"
+                                    Padding="8,2"
+                                    VerticalAlignment="Center">
+                                <TextBlock Text="{Binding ControlCategoryDisplayName}"
+                                           FontSize="11"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" />
+                            </Border>
+                            <TextBlock Text="PROPIEDADES DEL CONTROL"
+                                       Style="{StaticResource PanelHeaderEyebrowStyle}"
+                                       VerticalAlignment="Center" />
+                        </DockPanel>
 
-                        <TextBlock Text="Color de fuente" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
-                        <Grid Margin="0,0,0,10">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="8" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <ui:TextBox Grid.Column="0" Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding FgColorText, UpdateSourceTrigger=PropertyChanged}" />
-                            <Button Grid.Column="2"
-                                    Style="{StaticResource ColorSwatchButtonStyle}"
-                                    Background="{Binding FgSwatchBrush}"
-                                    Command="{Binding PickFgColorCommand}"
-                                    ToolTip="Abrir selector visual de color" />
-                        </Grid>
+                        <!-- Elementos internos (hijos) -->
+                        <Border Visibility="{Binding HasNavigableChildren, Converter={StaticResource BoolToVisibilityConverter}}"
+                                Background="{DynamicResource SurfaceBrush}"
+                                BorderBrush="{DynamicResource BorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="14"
+                                Effect="{StaticResource FloatingCardShadow}"
+                                Padding="12"
+                                Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock Text="Elementos internos (hijos)"
+                                           FontSize="13"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextPrimaryBrush}"
+                                           Margin="0,0,0,8" />
+                                <ItemsControl ItemsSource="{Binding NavigableChildItems}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <ui:Button Style="{StaticResource PillToolButtonStyle}"
+                                                       Command="{Binding DataContext.EditChildElementCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                       CommandParameter="{Binding}"
+                                                       behaviors:HoverCommandBehavior.HoverTarget="{Binding}"
+                                                       behaviors:HoverCommandBehavior.HoverEnterCommand="{Binding DataContext.HoverChildElementCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                       behaviors:HoverCommandBehavior.HoverLeaveCommand="{Binding DataContext.ClearHoveredChildCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                       HorizontalAlignment="Stretch"
+                                                       HorizontalContentAlignment="Stretch"
+                                                       Padding="10,6"
+                                                       Margin="0,0,0,5">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Grid.Column="0">
+                                                        <TextBlock Text="{Binding FriendlyName}"
+                                                                   FontSize="12"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                        <TextBlock FontSize="10.5"
+                                                                   Foreground="{DynamicResource TextMutedBrush}">
+                                                            <Run Text="{Binding TechnicalId, Mode=OneWay}" />
+                                                            <Run Text=" · " />
+                                                            <Run Text="{Binding Model.ControlName, Mode=OneWay}" />
+                                                        </TextBlock>
+                                                    </StackPanel>
+                                                    <TextBlock Grid.Column="1"
+                                                               Text="Editar en inspector ›"
+                                                               FontSize="11"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource TextSecondaryBrush}"
+                                                               VerticalAlignment="Center"
+                                                               Margin="8,0,0,0" />
+                                                </Grid>
+                                            </ui:Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
 
-                        <TextBlock Text="Tipo de fuente" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
-                        <ComboBox Style="{StaticResource PaperComboBoxStyle}"
-                                  ItemsSource="{Binding AvailableFonts}"
-                                  Text="{Binding Font, UpdateSourceTrigger=PropertyChanged}"
-                                  IsEditable="True"
-                                  Margin="0,0,0,10" />
+                        <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
+                                   Content="Crear / personalizar SubImage"
+                                   Command="{Binding MaterializeSubImageCommand}"
+                                   Visibility="{Binding CanMaterializeSubImage, Converter={StaticResource BoolToVisibilityConverter}}"
+                                   HorizontalAlignment="Stretch"
+                                   Padding="10,7"
+                                   Margin="0,0,0,10" />
+
+                        <StackPanel Visibility="{Binding SupportsBackgroundColor, Converter={StaticResource BoolToVisibilityConverter}}">
+                            <TextBlock Text="Color de fondo" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="8" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ui:TextBox Grid.Column="0" Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding BgColorText, UpdateSourceTrigger=PropertyChanged}" />
+                                <Button Grid.Column="2"
+                                        Style="{StaticResource ColorSwatchButtonStyle}"
+                                        Background="{Binding BgSwatchBrush}"
+                                        Command="{Binding PickBgColorCommand}"
+                                        ToolTip="Abrir selector visual de color" />
+                            </Grid>
+                        </StackPanel>
+
+                        <StackPanel Visibility="{Binding SupportsForegroundColor, Converter={StaticResource BoolToVisibilityConverter}}">
+                            <TextBlock Text="Color de fuente" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="8" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ui:TextBox Grid.Column="0" Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding FgColorText, UpdateSourceTrigger=PropertyChanged}" />
+                                <Button Grid.Column="2"
+                                        Style="{StaticResource ColorSwatchButtonStyle}"
+                                        Background="{Binding FgSwatchBrush}"
+                                        Command="{Binding PickFgColorCommand}"
+                                        ToolTip="Abrir selector visual de color" />
+                            </Grid>
+                        </StackPanel>
+
+                        <!-- Estados del botón (TF2) -->
+                        <Border Visibility="{Binding SupportsButtonStates, Converter={StaticResource BoolToVisibilityConverter}}"
+                                Background="{DynamicResource SurfaceBrush}"
+                                BorderBrush="{DynamicResource BorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="14"
+                                Effect="{StaticResource FloatingCardShadow}"
+                                Padding="13"
+                                Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock Text="Estados del botón (Normal / Hover / Clic)"
+                                           FontSize="13"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextPrimaryBrush}"
+                                           Margin="0,0,0,8" />
+
+                                <TextBlock Text="Fondo Normal (defaultBgColor_override)" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,3" />
+                                <Grid Margin="0,0,0,7">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="6" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ui:TextBox Grid.Column="0" Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding DefaultBgColorText, UpdateSourceTrigger=PropertyChanged}" />
+                                    <Button Grid.Column="2" Style="{StaticResource ColorSwatchButtonStyle}" Background="{Binding DefaultBgSwatchBrush}" Command="{Binding PickButtonColorCommand}" CommandParameter="DefaultBg" />
+                                </Grid>
+
+                                <TextBlock Text="Fondo Hover (armedBgColor_override)" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,3" />
+                                <Grid Margin="0,0,0,7">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="6" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ui:TextBox Grid.Column="0" Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding ArmedBgColorText, UpdateSourceTrigger=PropertyChanged}" />
+                                    <Button Grid.Column="2" Style="{StaticResource ColorSwatchButtonStyle}" Background="{Binding ArmedBgSwatchBrush}" Command="{Binding PickButtonColorCommand}" CommandParameter="ArmedBg" />
+                                </Grid>
+
+                                <TextBlock Text="Fondo Clic (depressedBgColor_override)" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,3" />
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="6" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ui:TextBox Grid.Column="0" Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding DepressedBgColorText, UpdateSourceTrigger=PropertyChanged}" />
+                                    <Button Grid.Column="2" Style="{StaticResource ColorSwatchButtonStyle}" Background="{Binding DepressedBgSwatchBrush}" Command="{Binding PickButtonColorCommand}" CommandParameter="DepressedBg" />
+                                </Grid>
+
+                                <TextBlock Text="Texto Normal (defaultFgColor_override)" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,3" />
+                                <Grid Margin="0,0,0,7">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="6" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ui:TextBox Grid.Column="0" Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding DefaultFgColorText, UpdateSourceTrigger=PropertyChanged}" />
+                                    <Button Grid.Column="2" Style="{StaticResource ColorSwatchButtonStyle}" Background="{Binding DefaultFgSwatchBrush}" Command="{Binding PickButtonColorCommand}" CommandParameter="DefaultFg" />
+                                </Grid>
+
+                                <TextBlock Text="Texto Hover (armedFgColor_override)" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,3" />
+                                <Grid Margin="0,0,0,7">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="6" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ui:TextBox Grid.Column="0" Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding ArmedFgColorText, UpdateSourceTrigger=PropertyChanged}" />
+                                    <Button Grid.Column="2" Style="{StaticResource ColorSwatchButtonStyle}" Background="{Binding ArmedFgSwatchBrush}" Command="{Binding PickButtonColorCommand}" CommandParameter="ArmedFg" />
+                                </Grid>
+
+                                <TextBlock Text="Texto Clic (depressedFgColor_override)" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,3" />
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="6" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ui:TextBox Grid.Column="0" Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding DepressedFgColorText, UpdateSourceTrigger=PropertyChanged}" />
+                                    <Button Grid.Column="2" Style="{StaticResource ColorSwatchButtonStyle}" Background="{Binding DepressedFgSwatchBrush}" Command="{Binding PickButtonColorCommand}" CommandParameter="DepressedFg" />
+                                </Grid>
+
+                                <Grid Margin="0,0,0,7">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Borde Normal (border_default)" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,3" />
+                                        <ui:TextBox Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding BorderDefaultText, UpdateSourceTrigger=PropertyChanged}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Borde Hover (border_armed)" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,3" />
+                                        <ui:TextBox Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding BorderArmedText, UpdateSourceTrigger=PropertyChanged}" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <TextBlock Text="Tipo de fondo (PaintBackgroundType)" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,3" />
+                                <ui:TextBox Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding PaintBackgroundTypeText, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="0 = plano, 2 = redondeado" />
+                            </StackPanel>
+                        </Border>
+
+                        <StackPanel Visibility="{Binding SupportsButtonImageColors, Converter={StaticResource BoolToVisibilityConverter}}">
+                            <TextBlock Text="Color ícono (image_drawcolor)" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="8" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ui:TextBox Grid.Column="0" Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding ImageDrawColorText, UpdateSourceTrigger=PropertyChanged}" />
+                                <Button Grid.Column="2" Style="{StaticResource ColorSwatchButtonStyle}" Background="{Binding ImageDrawSwatchBrush}" Command="{Binding PickButtonColorCommand}" CommandParameter="ImageDraw" />
+                            </Grid>
+
+                            <TextBlock Text="Color ícono Hover (image_armedcolor)" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="8" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ui:TextBox Grid.Column="0" Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding ImageArmedColorText, UpdateSourceTrigger=PropertyChanged}" />
+                                <Button Grid.Column="2" Style="{StaticResource ColorSwatchButtonStyle}" Background="{Binding ImageArmedSwatchBrush}" Command="{Binding PickButtonColorCommand}" CommandParameter="ImageArmed" />
+                            </Grid>
+                        </StackPanel>
+
+                        <StackPanel Visibility="{Binding SupportsFont, Converter={StaticResource BoolToVisibilityConverter}}">
+                            <TextBlock Text="Tipo de fuente" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
+                            <ComboBox Style="{StaticResource PaperComboBoxStyle}"
+                                      ItemsSource="{Binding AvailableFonts}"
+                                      Text="{Binding Font, UpdateSourceTrigger=PropertyChanged}"
+                                      IsEditable="True"
+                                      Margin="0,0,0,10" />
+                        </StackPanel>
 
                         <TextBlock Text="Tamaño (Ancho / Alto)" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
                         <Grid Margin="0,0,0,10">
@@ -650,8 +978,10 @@
                                    Margin="0,-4,0,10"
                                    Visibility="{Binding HasPositionSyncNotice, Converter={StaticResource BoolToVisibilityConverter}}" />
 
-                        <TextBlock Text="Texto" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
-                        <ui:TextBox Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding LabelText, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,10" />
+                        <StackPanel Visibility="{Binding SupportsText, Converter={StaticResource BoolToVisibilityConverter}}">
+                            <TextBlock Text="Texto" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
+                            <ui:TextBox Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding LabelText, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,10" />
+                        </StackPanel>
 
                         <StackPanel Visibility="{Binding IsActionButton, Converter={StaticResource BoolToVisibilityConverter}}"
                                     Margin="0,0,0,10">
@@ -663,32 +993,45 @@
                                       SelectedValue="{Binding ActionCommand, Mode=TwoWay}" />
                         </StackPanel>
 
-                        <TextBlock Text="Imagen del elemento (PNG → .vtf)" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
-                        <Grid Margin="0,0,0,10">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="6" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="6" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <ui:TextBox Grid.Column="0"
-                                        Style="{StaticResource PaperInputTextBoxStyle}"
-                                        Text="{Binding ElementImagePath, UpdateSourceTrigger=PropertyChanged}"
-                                        PlaceholderText="Ej. ../hud/team_red o tf2studio/logo" />
-                            <ui:Button Grid.Column="2"
-                                       Style="{StaticResource SecondaryActionButtonStyle}"
-                                       Content="Elegir PNG..."
-                                       Command="{Binding PickElementImageCommand}"
-                                       ToolTip="Importar PNG convertido a .vtf/.vmt para la propiedad image de este control"
-                                       Padding="10,6" />
-                            <ui:Button Grid.Column="4"
-                                       Style="{StaticResource SecondaryActionButtonStyle}"
-                                       Content="Quitar"
-                                       Command="{Binding ClearElementImageCommand}"
-                                       ToolTip="Quitar imagen del elemento"
-                                       Padding="10,6" />
-                        </Grid>
+                        <StackPanel Visibility="{Binding SupportsImage, Converter={StaticResource BoolToVisibilityConverter}}">
+                            <TextBlock Text="Imagen del elemento (PNG → .vtf)" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="6" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="6" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ui:TextBox Grid.Column="0"
+                                            Style="{StaticResource PaperInputTextBoxStyle}"
+                                            Text="{Binding ElementImagePath, UpdateSourceTrigger=PropertyChanged}"
+                                            PlaceholderText="Ej. ../hud/team_red o tf2studio/logo" />
+                                <ui:Button Grid.Column="2"
+                                           Style="{StaticResource SecondaryActionButtonStyle}"
+                                           Content="Elegir PNG..."
+                                           Command="{Binding PickElementImageCommand}"
+                                           ToolTip="Importar PNG convertido a .vtf/.vmt para la propiedad image de este control"
+                                           Padding="10,6" />
+                                <ui:Button Grid.Column="4"
+                                           Style="{StaticResource SecondaryActionButtonStyle}"
+                                           Content="Quitar"
+                                           Command="{Binding ClearElementImageCommand}"
+                                           ToolTip="Quitar imagen del elemento"
+                                           Padding="10,6" />
+                            </Grid>
+
+                            <TextBlock Text="Color de tinte (drawColor)" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="8" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ui:TextBox Grid.Column="0" Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding ImageDrawColorText, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="255 255 255 255" />
+                                <Button Grid.Column="2" Style="{StaticResource ColorSwatchButtonStyle}" Background="{Binding ImageDrawSwatchBrush}" Command="{Binding PickButtonColorCommand}" CommandParameter="ImageDraw" />
+                            </Grid>
+                        </StackPanel>
 
                         <Grid Margin="0,2,0,14">
                             <Grid.ColumnDefinitions>
@@ -706,7 +1049,8 @@
                         </Grid>
 
                         <!-- Sección: Bordes personalizados -->
-                        <Border Background="{DynamicResource SurfaceBrush}"
+                        <Border Visibility="{Binding SupportsBorder, Converter={StaticResource BoolToVisibilityConverter}}"
+                                Background="{DynamicResource SurfaceBrush}"
                                 BorderBrush="{DynamicResource BorderBrush}"
                                 BorderThickness="1"
                                 CornerRadius="14"
