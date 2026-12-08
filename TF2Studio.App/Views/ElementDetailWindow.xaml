@@ -23,6 +23,7 @@
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -36,7 +37,65 @@
                          ShowMinimize="False" />
         </Border>
 
-        <Grid Grid.Row="1" Margin="20,16">
+        <!-- Barra de navegación in-place (miga de pan + volver al contenedor + hermanos) -->
+        <Border Grid.Row="1"
+                Visibility="{Binding CanNavigateBack, Converter={StaticResource BoolToVisibilityConverter}}"
+                Background="{DynamicResource SurfaceSubCardBrush}"
+                BorderBrush="{DynamicResource BorderBrush}"
+                BorderThickness="0,0,0,1"
+                Padding="20,8">
+            <DockPanel LastChildFill="True">
+                <ui:Button DockPanel.Dock="Left"
+                           Style="{StaticResource SecondaryActionButtonStyle}"
+                           Content="← Volver al contenedor"
+                           Command="{Binding NavigateBackCommand}"
+                           Padding="10,5"
+                           Margin="0,0,12,0" />
+
+                <ItemsControl DockPanel.Dock="Right"
+                              ItemsSource="{Binding SiblingNavigationItems}"
+                              Visibility="{Binding HasSiblingNavigationItems, Converter={StaticResource BoolToVisibilityConverter}}"
+                              VerticalAlignment="Center"
+                              Margin="12,0,0,0">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel Orientation="Horizontal" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <ui:Button Command="{Binding DataContext.SelectSiblingElementCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                       CommandParameter="{Binding Item}"
+                                       Content="{Binding DisplayName}"
+                                       Padding="9,4"
+                                       FontSize="11"
+                                       Margin="0,0,4,0">
+                                <ui:Button.Style>
+                                    <Style TargetType="ui:Button" BasedOn="{StaticResource PillToolButtonStyle}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                                <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+                                                <Setter Property="Foreground" Value="{DynamicResource TextOnAccentBrush}" />
+                                                <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </ui:Button.Style>
+                            </ui:Button>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <TextBlock Text="{Binding BreadcrumbText}"
+                           FontSize="12"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextPrimaryBrush}"
+                           VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis" />
+            </DockPanel>
+        </Border>
+
+        <Grid Grid.Row="2" Margin="20,16">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="1.15*" />
                 <ColumnDefinition Width="20" />
@@ -743,7 +802,7 @@
                                                         </TextBlock>
                                                     </StackPanel>
                                                     <TextBlock Grid.Column="1"
-                                                               Text="Editar en inspector ›"
+                                                               Text="Editar aquí ›"
                                                                FontSize="11"
                                                                FontWeight="SemiBold"
                                                                Foreground="{DynamicResource TextSecondaryBrush}"
@@ -889,11 +948,17 @@
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Grid.Column="0">
                                         <TextBlock Text="Borde Normal (border_default)" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,3" />
-                                        <ui:TextBox Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding BorderDefaultText, UpdateSourceTrigger=PropertyChanged}" />
+                                        <ComboBox Style="{StaticResource PaperComboBoxStyle}"
+                                                  ItemsSource="{Binding AvailableBorders}"
+                                                  Text="{Binding BorderDefaultText, UpdateSourceTrigger=PropertyChanged}"
+                                                  IsEditable="True" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="2">
                                         <TextBlock Text="Borde Hover (border_armed)" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,3" />
-                                        <ui:TextBox Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding BorderArmedText, UpdateSourceTrigger=PropertyChanged}" />
+                                        <ComboBox Style="{StaticResource PaperComboBoxStyle}"
+                                                  ItemsSource="{Binding AvailableBorders}"
+                                                  Text="{Binding BorderArmedText, UpdateSourceTrigger=PropertyChanged}"
+                                                  IsEditable="True" />
                                     </StackPanel>
                                 </Grid>
 
@@ -1076,6 +1141,13 @@
                                 <TextBlock Text="{Binding BorderStatusText}"
                                            Style="{StaticResource MutedTextStyle}"
                                            Margin="0,0,0,10" />
+
+                                <TextBlock Text="Borde del esquema (ClientScheme.res)" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
+                                <ComboBox Style="{StaticResource PaperComboBoxStyle}"
+                                          ItemsSource="{Binding AvailableBorders}"
+                                          Text="{Binding BorderNameText, UpdateSourceTrigger=PropertyChanged}"
+                                          IsEditable="True"
+                                          Margin="0,0,0,10" />
 
                                 <TextBlock Text="Color del borde" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
                                 <Grid Margin="0,0,0,8">

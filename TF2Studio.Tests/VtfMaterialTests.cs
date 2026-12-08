@@ -50,17 +50,23 @@ public sealed class VtfMaterialTests : IDisposable
         Assert.Equal((ushort)8, width);
         Assert.Equal((ushort)4, height);
 
-        Assert.Equal(0u, BinaryPrimitives.ReadUInt32LittleEndian(vtf.AsSpan(52, 4))); // RGBA8888
+        Assert.Equal(VtfGenerator.ImageFormatBgra8888, BinaryPrimitives.ReadUInt32LittleEndian(vtf.AsSpan(52, 4))); // BGRA8888 (DX9)
         Assert.Equal(1, vtf[56]); // mipmapCount
         Assert.Equal(-1, BinaryPrimitives.ReadInt32LittleEndian(vtf.AsSpan(57, 4))); // lowRes = None
         Assert.Equal((ushort)1, BinaryPrimitives.ReadUInt16LittleEndian(vtf.AsSpan(63, 2))); // depth
         Assert.Equal(80 + width * height * 4, vtf.Length);
 
-        // Primer píxel RGBA8888
-        Assert.Equal(240, vtf[80]);
+        // Primer píxel BGRA8888 en disco y round-trip decodificado a RGBA
+        Assert.Equal(40, vtf[80]);
         Assert.Equal(120, vtf[81]);
-        Assert.Equal(40, vtf[82]);
+        Assert.Equal(240, vtf[82]);
         Assert.Equal(255, vtf[83]);
+
+        var decoded = VtfDecoder.Decode(vtf);
+        Assert.Equal(240, decoded.Pixels[0]);
+        Assert.Equal(120, decoded.Pixels[1]);
+        Assert.Equal(40, decoded.Pixels[2]);
+        Assert.Equal(255, decoded.Pixels[3]);
     }
 
     [Fact]

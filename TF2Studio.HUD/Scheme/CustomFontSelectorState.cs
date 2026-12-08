@@ -35,6 +35,7 @@ public sealed class CustomFontSelectorState : INotifyPropertyChanged
     private bool _isCustomMode;
     private string _primaryText = string.Empty;
     private ProjectCustomFont? _selectedCustomFont;
+    private int _customFontSize = 16;
 
     public CustomFontSelectorState(
         FontPickerTargetMode targetMode,
@@ -65,6 +66,29 @@ public sealed class CustomFontSelectorState : INotifyPropertyChanged
     public string CustomFontsEmptyHint => "Sin fuentes cargadas";
 
     public bool IsCustomSectionVisible => _isCustomMode || SelectedCustomFont is not null;
+
+    public int CustomFontSize
+    {
+        get => _customFontSize;
+        set
+        {
+            var clamped = Math.Clamp(value, 6, 160);
+            if (_customFontSize == clamped && !_isSyncing)
+            {
+                return;
+            }
+
+            _customFontSize = clamped;
+            OnPropertyChanged();
+
+            if (_isSyncing)
+            {
+                return;
+            }
+
+            ApplyCustomFontSizeChange(clamped);
+        }
+    }
 
     public string PrimaryText
     {
@@ -211,6 +235,8 @@ public sealed class CustomFontSelectorState : INotifyPropertyChanged
             OnPropertyChanged(nameof(PrimaryText));
             OnPropertyChanged(nameof(SelectedCustomFont));
             OnPropertyChanged(nameof(IsCustomSectionVisible));
+            _customFontSize = ResolveCurrentCustomFontSize(schemeDocument, underlyingValue);
+            OnPropertyChanged(nameof(CustomFontSize));
         }
         finally
         {
@@ -313,17 +339,99 @@ public sealed class CustomFontSelectorState : INotifyPropertyChanged
             valueToCommit = _schemeService.EnsureCustomSchemeFontStyle(
                 schemeDocument,
                 selected.FamilyName,
-                referenceKey);
+                referenceKey,
+                defaultTall: _customFontSize);
+            _schemeService.UpdateFontTall(schemeDocument, valueToCommit, _customFontSize);
+            _isSyncing = true;
+            _customFontSize = _schemeService.ResolveFontTall(schemeDocument, valueToCommit, _customFontSize);
+            OnPropertyChanged(nameof(CustomFontSize));
+            _isSyncing = false;
             _onSchemeModified?.Invoke(true);
         }
         else
         {
             valueToCommit = selected.FamilyName;
+            _isSyncing = true;
+            _customFontSize = ResolveCurrentCustomFontSize(schemeDocument, valueToCommit);
+            OnPropertyChanged(nameof(CustomFontSize));
+            _isSyncing = false;
             _onSchemeModified?.Invoke(false);
         }
 
         _commitUnderlyingValue(valueToCommit);
         return valueToCommit;
+    }
+
+    private int ResolveCurrentCustomFontSize(VdfDocument? schemeDocument, string? underlyingValue)
+    {
+        if (TargetMode == FontPickerTargetMode.SchemeStyleKey)
+        {
+            return _schemeService.ResolveFontTall(schemeDocument, underlyingValue, _customFontSize);
+        }
+
+        var family = _selectedCustomFont?.FamilyName ?? underlyingValue?.Trim();
+        if (!string.IsNullOrWhiteSpace(family) && schemeDocument is not null)
+        {
+            var matchingFont = _schemeService.ListFonts(schemeDocument)
+                .FirstOrDefault(f => string.Equals(f.FamilyName, family, StringComparison.OrdinalIgnoreCase));
+            if (matchingFont is not null)
+            {
+                return Math.Clamp(matchingFont.Tall, 6, 160);
+            }
+        }
+
+        return _schemeService.ResolveFontTall(schemeDocument, "HudFontMediumBold", 16);
+    }
+
+    private void ApplyCustomFontSizeChange(int newTall)
+    {
+        var schemeDocument = _getSchemeDocument();
+        if (schemeDocument is null)
+        {
+            return;
+        }
+
+        if (TargetMode == FontPickerTargetMode.SchemeStyleKey)
+        {
+            var underlying = _getCurrentUnderlyingValue()?.Trim();
+            if (!string.IsNullOrWhiteSpace(underlying) &&
+                _schemeService.UpdateFontTall(schemeDocument, underlying, newTall))
+            {
+                _onSchemeModified?.Invoke(true);
+                return;
+            }
+
+            if (SelectedCustomFont is not null)
+            {
+                var styleKey = _schemeService.EnsureCustomSchemeFontStyle(
+                    schemeDocument,
+                    SelectedCustomFont.FamilyName,
+                    underlying,
+                    defaultTall: newTall);
+                _schemeService.UpdateFontTall(schemeDocument, styleKey, newTall);
+                _onSchemeModified?.Invoke(true);
+                _commitUnderlyingValue(styleKey);
+            }
+
+            return;
+        }
+
+        var targetFamily = SelectedCustomFont?.FamilyName ?? _getCurrentUnderlyingValue()?.Trim();
+        var updatedAny = false;
+        foreach (var fontEntry in _schemeService.ListFonts(schemeDocument))
+        {
+            if (string.Equals(fontEntry.FamilyName, targetFamily, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(fontEntry.Name, "HudFontMediumBold", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(fontEntry.Name, "Default", StringComparison.OrdinalIgnoreCase))
+            {
+                updatedAny |= _schemeService.UpdateFontTall(schemeDocument, fontEntry.Name, newTall);
+            }
+        }
+
+        if (updatedAny)
+        {
+            _onSchemeModified?.Invoke(true);
+        }
     }
 
     private void SyncPrimaryOptionsCollection(IReadOnlyList<string> presets)

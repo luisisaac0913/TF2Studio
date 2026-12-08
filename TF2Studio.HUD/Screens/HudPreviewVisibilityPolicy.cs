@@ -30,7 +30,9 @@ public static class HudPreviewVisibilityPolicy
         "ChargeMeter1",
         "ChargeMeter2",
         "ChargeMeter3",
-        "ChargeMeter4"
+        "ChargeMeter4",
+        "SpectatorGUIHealth",
+        "KillStreakIcon"
     };
 
     public static bool ShouldShowHiddenElement(

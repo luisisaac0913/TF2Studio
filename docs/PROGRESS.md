@@ -945,3 +945,164 @@ Implementación completa de la Rama 2 de `docs/PLAN_SIGUIENTE_NIVEL.md`:
 - Añadidas pruebas unitarias en `TF2Studio.Tests/Phase33ExportInstallProgressTests.cs` (`3` casos cubriendo avance monótono `0–100` en exportación, instalación nueva y sobrescritura con `Backups/`, y verificación de vistas XAML con BOM).
 - `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **0 advertencias, 0 errores**.
 - `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **253/253 pruebas superadas** (`0` con error, `0` omitidas).
+
+---
+
+## Fase 37 — Editor de Bordes de `ClientScheme.res` y Asignación Directa (`feat/editor-bordes-clientscheme`)
+
+### Cambios realizados
+
+- [x] **Lectura modular `#base` y API completa de `Borders` en `TF2Studio.HUD` (`VdfNode.cs`, `HudScreenService.cs`, `ClientSchemeService.cs`):**
+  - Añadida `VdfDocument.BaseDocuments` y carga recursiva de esquemas modulares (`#base "clientscheme_borders.res"`, `clientscheme_colors.res`, etc.) en [HudScreenService.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.HUD/Services/HudScreenService.cs) sin aplanar directivas `#base`, comentarios ni entradas no editadas.
+  - Implementados `ListBorders`, `ListBorderNames`, `UpdateBorder` y `CreateOrDuplicateBorder` en [ClientSchemeService.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.HUD/Scheme/ClientSchemeService.cs), con soporte completo para cajas sólidas/redondeadas (`backgroundtype "0"/"2"`, `backgroundcolor`/`color`), marcos de 4 líneas (`Left`/`Right`/`Top`/`Bottom` con relleno opcional) e imágenes 9-slice / textura tintable (`bordertype "scalable_image"`, `image "White"` o `.vtf`, `src_corner_*`, `draw_corner_*`, `inset`) y resolución de claves simbólicas de `Colors` y RGBA de 4 componentes.
+  - Ampliado `ResolveBorderPreview` (y [HudCanvasItemViewModel.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.App/ViewModels/HudCanvasItemViewModel.cs)) para reflejar rellenos de borde y grosores exactos (`0` px en `White` sin contorno falso) en la vista previa del lienzo.
+- [x] **Nueva pestaña `Bordes` en `ClientSchemeEditorWindow` (`ClientSchemeEditorViewModel.cs`, `ClientSchemeEditorWindow.xaml`):**
+  - Añadidos `SchemeBorderItemViewModel`, filtro por texto + toggle global de estilos, creación (**Nuevo borde**) y duplicación (**Duplicar**), selector visual de tipo de borde, esquinas redondeadas, colores de relleno/contorno (clave simbólica editable + selector RGBA), grosor, `inset`, soporte PNG 9-slice / `"White"` con controles `src_corner`/`draw_corner`, y vista previa en vivo sobre fondo oscuro y superficie contrastada con paleta Blanco y Negro `{DynamicResource}`.
+- [x] **Asignación directa en Inspector derecho y Modal de detalle (`HudWorkspaceViewModel.cs`, `HudWorkspaceView.xaml`, `ElementDetailViewModel.cs`, `ElementDetailWindow.xaml`):**
+  - Añadido selector editable `Borde (ClientScheme.res)` (`InspectorSupportsBorder` / `SupportsBorder`) y convertidos `border_default` / `border_armed` (`SupportsButtonStates`) a `ComboBox` editables alimentados con `AvailableBorders` (`NoBorder` + bordes de `ClientScheme.res`), sincronizando inmediatamente el lienzo e Inspector al aplicar cambios en `ClientSchemeEditorWindow`.
+
+### Verificación
+
+- Verificado **UTF-8 con BOM (`BOM=True`)** en [ClientSchemeEditorWindow.xaml](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.App/Views/ClientSchemeEditorWindow.xaml), [HudWorkspaceView.xaml](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.App/Views/HudWorkspaceView.xaml) y [ElementDetailWindow.xaml](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.App/Views/ElementDetailWindow.xaml).
+- Añadidas pruebas unitarias en [Phase34SchemeBordersTests.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.Tests/Phase34SchemeBordersTests.cs) (`5` casos: carga modular `#base` y colores simbólicos, actualización sin pérdida preservando `#base` y comentarios, creación/duplicación y tipos `LineSides` / `ScalableImage`, persistencia de `border`/`border_default`/`border_armed` en `.res`, y verificación BOM UTF-8).
+- `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **0 advertencias, 0 errores**.
+- `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **258/258 pruebas superadas** (`0` con error, `0` omitidas).
+
+---
+
+## Fase 38 — Corrección de `TargetID` y Contenedor `CMainTargetID` en Juego (`feat/editor-bordes-clientscheme`)
+
+### Diagnóstico raíz (inspección de `tf/custom/lolo` vs `Templates/DefaultTF2/`)
+
+- En `tf/custom/lolo`, `CMainTargetID` en `scripts/hudlayout.res` (`xpos "c-81"`, `ypos "326"`, `wide "340"`, `tall "58"`) no formaba parte de `AutoExpandableParentContainerNames` en [HudScreenParser.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.HUD/Screens/HudScreenParser.cs): al mover hijos en el lienzo, `TargetNameLabel` (`xpos "-132"`, `ypos "-83"`), `TargetIDBG` (`xpos "-39"`, `ypos "-59"`), `TargetDataLabel` (`ypos "67"`) y `SpectatorGUIHealth` (`xpos "-66"`) quedaron 100% fuera de `[0..340, 0..58]`, provocando que Source Engine VGUI2 recortara por completo el panel dentro de TF2.
+- Adicionalmente, `TargetIDBG_Spec_Blue` y `TargetIDBG_Spec_Red` habían recibido `"tf2studio_hidden" "1"` (`enabled "0"`, `alpha "0"`, `wide "0"`, `tall "0"`, `xpos "9999"`), y `SyncHudLayoutContainer` no reforzaba `"enabled" "1"`, `"alpha" "255"` ni dimensiones mínimas positivas al guardar `CMainTargetID` en `scripts/hudlayout.res`.
+
+### Cambios realizados
+
+- [x] **Auto-expansión, rebasado sin recorte y guardado seguro de `CMainTargetID` ([HudScreenParser.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.HUD/Screens/HudScreenParser.cs)):**
+  - Añadido `"CMainTargetID"` a `AutoExpandableParentContainerNames` y ampliado `ComputeEnclosingContainerRect` para abarcar hijos activos y dinámicos (`TargetNameLabel`, `TargetDataLabel`, `TargetIDBG`, `MoveableSubPanel`, `SpectatorGUIHealth`, `AmmoIcon`, `KillStreakIcon`) sin inflar `CMainTargetID` por el buffer de texto `"640"` de los `Label` (incluyendo `*_minmode`).
+  - Reforzado `SyncHudLayoutContainer` para mantener dimensiones positivas válidas (`wide`, `tall`), preservar `visible` (`"0"` de fábrica) y garantizar `"enabled" "1"` y `"alpha" "255"` en `CMainTargetID` dentro de `scripts/hudlayout.res` (conservando intactos `CSpectatorTargetID` y `CSecondaryTargetID`).
+- [x] **Blindaje contra ocultación accidental de contenedores `hudlayout.res` ([HudWorkspaceViewModel.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.App/ViewModels/HudWorkspaceViewModel.cs), [ElementDetailViewModel.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.App/ViewModels/ElementDetailViewModel.cs)):**
+  - Evitado que alternar `Visible` sobre un contenedor `IsHudLayoutContainer` (`CMainTargetID`) marque `IsHiddenByUser = true`; controles nativos con `"visible" "0"` de fábrica solo reciben neutralización si el usuario los oculta explícitamente (`IsHiddenByUser`).
+
+### Verificación
+
+- Añadida suite en [Phase35TargetIdVisibilityAndLayoutTests.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.Tests/Phase35TargetIdVisibilityAndLayoutTests.cs) (`2` casos: preservación de `"enabled" "1"` / cotas en controles `"visible" "0"` de fábrica + expansión de `CMainTargetID` y rebasado sin recorte de hijos; y saneamiento automático de un layout tipo `lolo` con hijos en coordenadas negativas/fuera de área).
+- `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **0 advertencias, 0 errores**.
+- `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **260/260 pruebas superadas** (`0` con error, `0` omitidas).
+
+---
+
+## Fase 39 — Transparencia Alpha PNG/VTF, Mira del HUD en `hudlayout.res` y Tamaño Rápido de Fuente (`feat/editor-bordes-clientscheme`)
+
+### Cambios realizados
+
+- [x] **PNGs transparentes sin fondo negro en TF2 ([PngDecoder.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.HUD/Materials/PngDecoder.cs), [VtfGenerator.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.HUD/Materials/VtfGenerator.cs), [HudScreenParser.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.HUD/Screens/HudScreenParser.cs)):**
+  - Añadido soporte del chunk `tRNS` para PNGs RGB (`colorType = 2`, 8 y 16 bits) y escala de grises (`colorType = 0`), manteniendo intactos los RGBA (`6`) e indexados `PLTE+tRNS` (`3`).
+  - Añadido flag `TEXTUREFLAGS_EIGHTBITALPHA` (`0x2000`, `DefaultUiFlags = 0x0000230C`) en la cabecera VTF v7.2, reescalado bilineal premultiplicado por alpha para evitar halos oscuros y `"$nolod" "1"` en `.vmt` (`UnlitGeneric` con `"$translucent" "1"`, `"$vertexalpha" "1"`, `"$vertexcolor" "1"`, `"$ignorez" "1"`).
+  - Forzado `"paintbackground" "0"` cuando se asigna una imagen PNG a un `ImagePanel` (`PlayerStatusHealthImage`, etc.) sin fondo explícito elegido por el usuario ([HudScreenParser.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.HUD/Screens/HudScreenParser.cs), [HudWorkspaceViewModel.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.App/ViewModels/HudWorkspaceViewModel.cs), [ElementDetailViewModel.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.App/ViewModels/ElementDetailViewModel.cs)).
+- [x] **Mira personalizada del HUD visible y centrada en TF2 ([HudCrosshairService.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.HUD/Services/HudCrosshairService.cs), [ClientSchemeService.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.HUD/Scheme/ClientSchemeService.cs)):**
+  - Reemplazado `cs-0.5` / `proportionaltoparent "1"` por coordenadas reales centradas compatibles con la raíz `HudLayout` (`xpos "c-30"`, `ypos "c-30"`, `wide "60"`, `tall "60"`, `zpos "10"`, `visible "1"`, `enabled "1"`, `textAlignment "center"`).
+  - Añadido `EnsureCrosshairFontStyle` en `ClientSchemeService` para registrar y actualizar `TF2StudioCrosshairFont` dentro de `resource/clientscheme.res` (`Fonts`) con el `"tall"` exacto elegido por el usuario.
+- [x] **Tamaño rápido (px) en fuente personalizada y prevención de desbordes en Medic ([CustomFontSelectorState.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.HUD/Scheme/CustomFontSelectorState.cs), [CustomFontSectionControl.xaml](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.App/Controls/CustomFontSectionControl.xaml), [HudWorkspaceView.xaml](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.App/Views/HudWorkspaceView.xaml)):**
+  - Añadida propiedad `CustomFontSize` y caja numérica compacta **Tamaño (px)** junto al selector personalizado (visible en Inspector derecho, *Editar en detalle...* y *Ajustes globales*; oculta con `ShowFontSize="False"` en *Colores y Fuentes del HUD*), actualizando `"tall"` en `ClientScheme.res` y refrescando el lienzo al instante.
+  - Reducido `Padding` de `IsTextKind` en lienzo a `1,0` y añadido `HudScreenParser.EnsureMedicLabelFitsFontHeight` para expandir `ChargeLabel` e `IndividualChargesLabel` en `hudmediccharge.res` (y su contenedor `HudMedicCharge` en `hudlayout.res`) al usar fuentes grandes o anchas.
+
+### Verificación
+
+- Verificado **UTF-8 con BOM (`BOM=True`)** en [CustomFontSectionControl.xaml](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.App/Controls/CustomFontSectionControl.xaml), [HudWorkspaceView.xaml](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.App/Views/HudWorkspaceView.xaml) y [ClientSchemeEditorWindow.xaml](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.App/Views/ClientSchemeEditorWindow.xaml).
+- Añadida suite en [Phase36PngAlphaCrosshairAndFontSizeTests.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.Tests/Phase36PngAlphaCrosshairAndFontSizeTests.cs) (`4` casos) y actualizado [Phase21MultiSelectAspectAndCrosshairTests.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.Tests/Phase21MultiSelectAspectAndCrosshairTests.cs).
+- `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **0 advertencias, 0 errores**.
+- `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **264/264 pruebas superadas** (`0` con error, `0` omitidas).
+
+---
+
+## Fase 40 — Formato Nativo `BGRA8888` en VTF, Mira HUD con Respaldo de Glifos y Vista Previa Fiel de `TargetID` (`feat/editor-bordes-clientscheme`)
+
+### Diagnóstico raíz (inspección de `tf/custom/lolo` y VTFs de TF2)
+
+- **Corazón PNG transparente (`heart-minecraft-transparent-pixel-heart-971617_1.vtf`):** Los píxeles decodificados y reescalados eran válidos (`alpha=0` en esquinas y rojo opaco `(213, 0, 0, 255)` en el corazón), pero `VtfGenerator` escribía `fmt=0` (`RGBA8888`) junto con `TEXTUREFLAGS_EIGHTBITALPHA` (`0x230C`), mientras que los VTFs sin compresión de `tf2_textures_dir.vpk` utilizan **`fmt=12` (`BGRA8888`, formato nativo DX9 `D3DFMT_A8R8G8B8`)**.
+- **Mira HUD (`TF2StudioCrosshair`):** `TF2StudioCrosshairFont` en `clientscheme.res` heredó `"Minecrafter Alt"` desde `HudFontMediumBold`, cuyo archivo `Minecrafter_Alt.ttf` carece de los glifos `+`, `·`, `⊕` y `¤` (`glyphIdx=0`), y `TF2StudioCrosshair` en `hudlayout.res` omitía `fgcolor_override`, `bgcolor_override` y `paintbackground "0"`.
+- **`Target ID` (`targetid.res` + `CMainTargetID`):** `TargetIDBG` mostraba `../hud/color_panel_brown` plano en vez de su borde 9-slice activo de `ClientScheme.res` (`TFFatLineBorderBlueBG` / `TFFatLineBorderRedBG`), `SpectatorGUIHealth` y `KillStreakIcon` no estaban incluidos en `HudPreviewVisibilityPolicy`, y `CMainTargetID` conservaba anchos inflados (`662×183`) al tomar `container.CanvasWidth` como piso de `ClampTargetIdLabelBuffer`.
+
+### Cambios realizados
+
+- [x] **VTF `BGRA8888` DX9 nativo ([VtfGenerator.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.HUD/Materials/VtfGenerator.cs)):**
+  - Cambiado `CreateVtfFromRgba` a `ImageFormatBgra8888 = 12` con conversión RGBA→BGRA (`[B, G, R, A]`) y `DefaultUiFlags = 0x0000230C`, manteniendo intacto el decodificador `VtfDecoder.Decode` y la transparencia PNG `RGBA`/`RGB+tRNS`/`PLTE+tRNS`.
+- [x] **Fuente de mira HUD compatible con glifos y override de color ([TtfGlyphSupportHelper.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.HUD/Scheme/TtfGlyphSupportHelper.cs), [ClientSchemeService.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.HUD/Scheme/ClientSchemeService.cs), [HudCrosshairService.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.HUD/Services/HudCrosshairService.cs)):**
+  - Añadido `TtfGlyphSupportHelper` en C# puro (tabla `cmap` formatos 4 y 12) para detectar si una fuente personalizada en `CustomFontFiles` carece del glifo seleccionado (`+`, `·`, `⊕`, `¤`) y respaldar `TF2StudioCrosshairFont` con `"Verdana"` (Latin-1/ASCII) o `"Segoe UI Symbol"` (`> U+00FF`), eliminando restricciones `"range"`.
+  - Añadidos `fgcolor_override`, `bgcolor_override "0 0 0 0"`, `paintbackground "0"`, `paintborder "0"` y `auto_wide_tocontents "0"` al bloque `TF2StudioCrosshair`.
+- [x] **Vista previa fiel de `Target ID` y compacidad de `CMainTargetID` ([HudPreviewVisibilityPolicy.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.HUD/Screens/HudPreviewVisibilityPolicy.cs), [HudCanvasItemViewModel.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.App/ViewModels/HudCanvasItemViewModel.cs), [HudScreenParser.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.HUD/Screens/HudScreenParser.cs)):**
+  - Incluidos `SpectatorGUIHealth` (con fallback `"125"`) y `KillStreakIcon` en `KeyHiddenPreviewIds`.
+  - Resuelto el borde real 9-slice activo de `TargetIDBG` (`TFFatLineBorderBlueBG` / `TFFatLineBorderRedBG` o borde elegido en `ClientScheme.res`, más soporte 9-slice `src_corner_*` / `draw_corner_*` en `CTFImagePanel`) evitando que `color_panel_brown` plano tape el marco.
+  - Ajustado `ComputeEnclosingContainerRect` para `CMainTargetID` excluyendo overlays contextuales (`TargetIDBG_Spec_*`) y `AmmoIcon` no visibles, y acotando el buffer `"640"` de `TargetNameLabel` contra el ancho útil real del contenido (`252–360 px`) para re-compactar contenedores previamente inflados.
+
+### Verificación
+
+- Actualizados y ampliados [VtfMaterialTests.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.Tests/VtfMaterialTests.cs), [Phase18ProjectExtrasTests.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.Tests/Phase18ProjectExtrasTests.cs), [Phase35TargetIdVisibilityAndLayoutTests.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.Tests/Phase35TargetIdVisibilityAndLayoutTests.cs) y [Phase36PngAlphaCrosshairAndFontSizeTests.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.Tests/Phase36PngAlphaCrosshairAndFontSizeTests.cs).
+- `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **0 advertencias, 0 errores**.
+- `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **265/265 pruebas superadas** (`0` con error, `0` omitidas).
+
+---
+
+## Fase 41 — Navegación In-Place de Hijos en *Editar en detalle* y Movimiento en Bloque de `TopBar` (`feat/editor-bordes-clientscheme`)
+
+### Cambios realizados
+
+- [x] **Navegación de hijos/hermanos sin cerrar *Editar en detalle...* ([HudDetailNavigationSession.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.HUD/Screens/HudDetailNavigationSession.cs), [ElementDetailViewModel.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.App/ViewModels/ElementDetailViewModel.cs), [ElementDetailWindow.xaml](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.App/Views/ElementDetailWindow.xaml), [HudWorkspaceViewModel.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.App/ViewModels/HudWorkspaceViewModel.cs)):**
+  - Extraída la pila de navegación y borradores `HudDetailNavigationSession<TItem, TDraft>` en C# puro dentro de `TF2Studio.HUD` manteniendo abiertos los cambios en progreso al navegar `Padre › Hijo › Hermano`.
+  - Añadida barra superior con **← Volver al contenedor**, miga de pan (`BreadcrumbText`) y píldoras de cambio rápido entre hermanos con paleta Blanco y Negro `{DynamicResource}` y UTF-8 con BOM verificado en `ElementDetailWindow.xaml`.
+  - Actualización en vivo de vista previa aislada (incluyendo borradores de hijos editados en `ContainerChildItems`), capacidades, propiedades editables y bordes; al pulsar **Aplicar**, se persisten todos los cambios acumulados (hijos y padre) con soporte `Undo/Redo`.
+- [x] **Movimiento limpio en bloque de `TopBar` / `FindAGameButton` / `QuitButton` ([MatchmakingTopBarSync.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.HUD/Screens/MatchmakingTopBarSync.cs), [HudScreenParser.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.HUD/Screens/HudScreenParser.cs), [HudWorkspaceViewModel.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.App/ViewModels/HudWorkspaceViewModel.cs)):**
+  - Reemplazado el desplazamiento incremental acumulado por recálculo limpio de hijos de `TopBar` desde su posición local VDF (`MoveTopBarAndChildrenInBlock`), eliminando el doble desplazamiento en `SyncChildrenOffsetFromContainer` y preservando `MMDashboard` en `-5` cuando `targetY == 0`.
+  - Añadido `ApplyQuitButtonPairBounds` y sincronización bidireccional en vivo/commit/inspector entre `QuitButton`, `FindAGameButton`, `ResumeButton`, `BGPanel`, `PartySlot0..5`, `TopBar` y `MMDashboard`, manteniendo altura compacta coherente (`35 px`) y `FindAGameButton.X = QuitButton.X - FindAGameButton.Width`, con captura pre-arrastre para `Undo/Redo`.
+
+### Verificación
+
+- Añadida suite en [Phase37DetailNavAndTopBarBlockMoveTests.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.Tests/Phase37DetailNavAndTopBarBlockMoveTests.cs) (`3` casos: navegación Padre → Hijo → Hermano → Padre con acumulación de borradores sin cerrar modal, movimientos combinados `FindAGameButton` + `QuitButton` en `matchmakingdashboard.res` sin estiramiento ni desfase tras recarga, y verificación BOM UTF-8 en `ElementDetailWindow.xaml`).
+- `dotnet build TF2Studio.Tests\TF2Studio.Tests.csproj --no-restore --disable-build-servers -m:1`: **0 advertencias, 0 errores**.
+- `dotnet test TF2Studio.Tests\TF2Studio.Tests.csproj --no-build --disable-build-servers -m:1`: **268/268 pruebas superadas** (`0` con error, `0` omitidas).
+- `dotnet build TF2Studio.App\TF2Studio.App.csproj --no-restore --disable-build-servers -m:1 -p:OutDir=obj\verify-out\`: **0 advertencias, 0 errores** (compilación verificada aparte por bloqueo de archivo en `bin\Debug\net10.0-windows\TF2Studio.HUD.dll` mientras `TF2Studio.App.exe` PID `24932` estaba abierto).
+
+---
+
+## Fase 42 — Diagnóstico `PPRR`: Anclajes de Hijos sin Recorte, Integridad VDF y Fuentes Globales (`feat/editor-bordes-clientscheme`)
+
+### Diagnóstico raíz (inspección de `tf/custom/PPRR` y `Documentos/TF2Studio/PPRR` vs `Templates/DefaultTF2/`)
+
+- **Recorte total en `hudplayerhealth.res` y `hudammoweapons.res`:** `HudPlayerHealth` (`0`, `r294`, `241×289`) y `HudWeaponAmmo` (`r491`, `r304`, `491×296`) no son paneles de pantalla completa ni tienen `proportionaltoparent "1"`. En TF2 Source VGUI2, los tokens `c` y `r` sin `proportionaltoparent "1"` se calculan respecto a toda la pantalla (`854×480`) y no respecto al contenedor padre, por lo que `PlayerStatusHealthValue` (`r138`, `r47` -> `716, 433`), `TF2Studio_ImagenPng_1` (`c-23`, `r66` -> `404, 414`), `PlayerStatus_WheelOfDoom` (`c-5`), `PlayerStatus_SpyMarked` (`c29`), `AmmoInClip` (`c76`), `AmmoInReserve` (`c90`, `c89`), `AmmoNoClip` (`c76`) y `TF2Studio_ImagenPng_2` (`r116`, `r66`) quedaban 100 % recortados fuera de sus contenedores en partida mientras el usuario ocultó las imágenes base.
+- **Formato/trivia en `VdfNode` (`resource/clientscheme.res`):** Eliminar la primera propiedad de un bloque (`TFFatLineBorder` al perder `"bordertype"`) o agregar bloques/propiedades sobre un bloque recién creado (`"TF2StudioCrosshairFont"\t{\t\t\t"1"`, `"18"` en `CustomFontFiles`) dejaba `{` pegado en la misma línea que la clave hija o con indentación de 1 tabulación.
+- **Fuentes globales en `ClientSchemeService.ApplyGlobalSettings`:** Reemplazaba `"name"` en fuentes bitmap (`"bitmap" "1"`, como `"Buttons"`/`"ButtonsSC"`) y dejaba `"OCR A Extended" [$WINDOWS]` en `QuestMap_*` junto a la fuente global elegida.
+
+### Cambios realizados
+
+- [x] **Anclajes seguros por contenedor ([HudAnchorCalculator.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.HUD/Layout/HudAnchorCalculator.cs), [VguiLayoutResolver.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.HUD/Layout/VguiLayoutResolver.cs), [HudVisualElement.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.HUD/Models/HudVisualElement.cs), [HudScreenParser.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.HUD/Screens/HudScreenParser.cs), [HudCanvasItemViewModel.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.App/ViewModels/HudCanvasItemViewModel.cs), [ElementDetailViewModel.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.App/ViewModels/ElementDetailViewModel.cs), [HudWorkspaceViewModel.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.App/ViewModels/HudWorkspaceViewModel.cs)):**
+  - Añadidos `HudVisualElement.ProportionalToParent`, `HudAnchorCalculator.CanChildUseRelativeAnchors` y `UsesRelativeVguiToken`: los hijos dentro de contenedores delimitados sin `proportionaltoparent "1"` usan siempre coordenadas enteras locales relativas al contenedor (y se sanean automáticamente al guardar/rebasar si tenían `c`/`r`/`f`/`p` heredados), manteniendo `c`/`r` intactos en contenedores raíz (`HudPlayerHealth`, `HudWeaponAmmo`, `TF2StudioCrosshair`) y en hijos con `proportionaltoparent "1"` (`TopBar`).
+- [x] **Preservación de saltos de línea e indentación VDF ([VdfNode.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.HUD/Vdf/VdfNode.cs)):**
+  - Corregidos `SetProperty`, `AddBlock` y `RemoveChildrenWhere` (`RemoveProperty`/`RemoveBlock`/`DeduplicateUnconditionalProperty`) para nunca unir `{` con el primer nodo hijo tras inserciones o eliminaciones.
+- [x] **Protección de fuentes bitmap y condicionales en `ClientScheme.res` ([ClientSchemeService.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.HUD/Scheme/ClientSchemeService.cs)):**
+  - `ApplyGlobalSettings` ahora omite entradas `"bitmap" "1"` y actualiza entradas `"name"` activas en Windows (`[$WINDOWS]`/sin condición) sin corromper condicionales de otras plataformas; `RegisterCustomFontFile` agrega primero el bloque a `CustomFontFiles` antes de escribir sus propiedades para heredar la indentación correcta.
+
+### Verificación
+
+- Añadida prueba integral en [Phase38NewProjectHealthAndVdfIntegrityTests.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.Tests/Phase38NewProjectHealthAndVdfIntegrityTests.cs) simulando creación desde `DefaultTF2`, edición de `ClientScheme.res` + fuente personalizada + crosshair + `hudplayerhealth.res` + `hudammoweapons.res`, instalación en `tf/custom/` y validación estricta de sintaxis/formato VDF, ausencia de BOM UTF-8, preservación de fuentes bitmap y coordenadas locales sin recorte.
+- `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **0 advertencias, 0 errores**.
+- `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **269/269 pruebas superadas** (`0` con error, `0` omitidas).
+
+---
+
+## Fase 43 — Referencia VGUI `DefaultTF2` y Auditoría de Viewmodels Transparentes (`feat/editor-bordes-clientscheme`)
+
+### Cambios y verificaciones realizadas
+
+- [x] **Documento de referencia VGUI ([VGUI_DEFAULTS_REFERENCE.md](file:///C:/Users/luisi/source/repos/TF2Studio/docs/VGUI_DEFAULTS_REFERENCE.md)):**
+  - Catalogados controles por `ControlName` (`CExButton`, `CExImageButton`, `Button`, `EditablePanel`, `CExLabel`, `ImagePanel`, `CTFImagePanel`, `ScalableImagePanel`, `ContinuousProgressBar`), matriz de diferencias de botones/tarjetas especiales y reglas de jerarquía Z y contenedores de `hudlayout.res` (incluyendo controles fijados por C++ en `TopBar`).
+- [x] **Auditoría de Viewmodels Transparentes (`https://www.tf2hud.com/transparent-viewmodels`):**
+  - Verificado que [TransparentViewmodelService.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.HUD/Services/TransparentViewmodelService.cs) (`CreateFlatNormalVtf4x4`) delega en [VtfGenerator.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.HUD/Materials/VtfGenerator.cs) (`CreateVtfFromRgba`) produciendo `tf2studio_refract.vtf` en **`fmt=12` (`BGRA8888`, bytes `[255, 128, 128, maskAlpha]`)** con `DefaultUiFlags = 0x0000230C` (`FlagEightBitAlpha = 0x2000`), `.vmt` con shader `"Refract"` (`$refractamount "0.0"`, `$refracttint "{255 255 255}"`, `$refractblur "0.0"`, `$scale "[1 1]"`, `$normalmap "vgui/replay/thumbnails/tf2studio_refract"`) y bloque `TF2StudioTransparentViewmodel` al final de `scripts/hudlayout.res` (`ControlName "ImagePanel"`, `zpos "-100"`, `wide "f0"`, `tall "480"`, `visible "1"`, `enabled "1"`, `scaleImage "1"`).
+  - Verificados los 6 comandos en [Tf2CfgGeneratorService.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.HUD/Services/Tf2CfgGeneratorService.cs) (`mat_motion_blur_enabled "1"`, `mat_motion_blur_strength "0"`, `mat_disable_bloom "1"`, `mat_hdr_level "0"`, `mat_colcorrection_disableentities "1"`, `mat_colorcorrection "0"`).
+  - Ampliadas aserciones en [Phase18ProjectExtrasTests.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.Tests/Phase18ProjectExtrasTests.cs) para validar explícitamente `4×4`, `FlagEightBitAlpha` (`0x2000`), `fmt=12` (`BGRA8888`) y todos los atributos de `TF2StudioTransparentViewmodel` en `scripts/hudlayout.res`.
+
+### Verificación
+
+- `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **0 advertencias, 0 errores**.
+- `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **269/269 pruebas superadas** (`0` con error, `0` omitidas).

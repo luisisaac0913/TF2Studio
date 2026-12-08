@@ -761,7 +761,7 @@
 
                                                     <Border Background="{Binding PreviewBackgroundBrush}"
                                                             CornerRadius="{Binding PreviewCornerRadius}"
-                                                            Padding="4,2"
+                                                            Padding="1,0"
                                                             Visibility="{Binding IsTextKind, Converter={StaticResource BoolToVisibilityConverter}}">
                                                         <TextBlock Text="{Binding DisplayLabel}"
                                                                    Foreground="{Binding PreviewForegroundBrush}"
@@ -1729,11 +1729,17 @@
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Grid.Column="0">
                                             <TextBlock Text="Borde Normal" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,3" />
-                                            <ui:TextBox Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding InspectorBorderDefault, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="NoBorder" />
+                                            <ComboBox Style="{StaticResource PaperComboBoxStyle}"
+                                                      ItemsSource="{Binding AvailableBorders}"
+                                                      Text="{Binding InspectorBorderDefault, UpdateSourceTrigger=PropertyChanged}"
+                                                      IsEditable="True" />
                                         </StackPanel>
                                         <StackPanel Grid.Column="2">
                                             <TextBlock Text="Borde Hover" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,3" />
-                                            <ui:TextBox Style="{StaticResource PaperInputTextBoxStyle}" Text="{Binding InspectorBorderArmed, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="MainMenuButtonArmed" />
+                                            <ComboBox Style="{StaticResource PaperComboBoxStyle}"
+                                                      ItemsSource="{Binding AvailableBorders}"
+                                                      Text="{Binding InspectorBorderArmed, UpdateSourceTrigger=PropertyChanged}"
+                                                      IsEditable="True" />
                                         </StackPanel>
                                     </Grid>
 
@@ -1743,6 +1749,16 @@
                                                 PlaceholderText="0 = plano, 2 = redondeado" />
                                 </StackPanel>
                             </Border>
+
+                            <!-- Borde de ClientScheme.res -->
+                            <StackPanel Visibility="{Binding InspectorSupportsBorder, Converter={StaticResource BoolToVisibilityConverter}}"
+                                        Margin="0,0,0,11">
+                                <TextBlock Text="Borde (ClientScheme.res)" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,5" />
+                                <ComboBox Style="{StaticResource PaperComboBoxStyle}"
+                                          ItemsSource="{Binding AvailableBorders}"
+                                          Text="{Binding InspectorBorder, UpdateSourceTrigger=PropertyChanged}"
+                                          IsEditable="True" />
+                            </StackPanel>
 
                             <!-- Imagen y tinte para ImagePanel / Botón con imagen -->
                             <StackPanel Visibility="{Binding InspectorSupportsImage, Converter={StaticResource BoolToVisibilityConverter}}"

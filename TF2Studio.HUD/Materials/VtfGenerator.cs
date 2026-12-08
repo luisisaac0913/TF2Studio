@@ -4,19 +4,21 @@ using System.Text;
 namespace TF2Studio.HUD.Materials;
 
 /// <summary>
-/// Genera archivos binarios Valve Texture Format (VTF v7.2 RGBA8888 sin compresión)
-/// y materiales VMT UnlitGeneric compatibles con Team Fortress 2.
+/// Genera archivos binarios Valve Texture Format (VTF v7.2 BGRA8888 sin compresión)
+/// y materiales VMT UnlitGeneric compatibles con Team Fortress 2 (Direct3D 9).
 /// </summary>
 public static class VtfGenerator
 {
     public const int VtfHeaderSize = 80;
     private const uint VtfVersionMajor = 7;
     private const uint VtfVersionMinor = 2;
-    private const uint ImageFormatRgba8888 = 0;
+    public const uint ImageFormatBgra8888 = 12;
     private const int ImageFormatNone = -1;
 
-    // CLAMPS (0x4) | CLAMPT (0x8) | NOMIP (0x100) | NOLOD (0x200)
-    private const uint DefaultUiFlags = 0x0000030C;
+    public const uint FlagEightBitAlpha = 0x00002000;
+
+    // CLAMPS (0x4) | CLAMPT (0x8) | NOMIP (0x100) | NOLOD (0x200) | EIGHTBITALPHA (0x2000)
+    public const uint DefaultUiFlags = 0x0000230C;
 
     public static byte[] CreateVtfFromPngBytes(byte[] pngBytes)
     {
@@ -66,7 +68,7 @@ public static class VtfGenerator
         BinaryPrimitives.WriteSingleLittleEndian(span[40..44], 0.5f); // reflectivity B
         // 44..48 padding1 = 0
         BinaryPrimitives.WriteSingleLittleEndian(span[48..52], 1.0f); // bumpmapScale
-        BinaryPrimitives.WriteUInt32LittleEndian(span[52..56], ImageFormatRgba8888);
+        BinaryPrimitives.WriteUInt32LittleEndian(span[52..56], ImageFormatBgra8888);
         span[56] = 1; // mipmapCount
         BinaryPrimitives.WriteInt32LittleEndian(span[57..61], ImageFormatNone); // lowResImageFormat
         span[61] = 0; // lowResImageWidth
@@ -74,8 +76,19 @@ public static class VtfGenerator
         BinaryPrimitives.WriteUInt16LittleEndian(span[63..65], 1); // depth
         // 65..80 padding2 = 0
 
-        pixels.AsSpan().CopyTo(span[VtfHeaderSize..]);
+        ConvertRgbaToBgra(pixels, span[VtfHeaderSize..]);
         return output;
+    }
+
+    private static void ConvertRgbaToBgra(ReadOnlySpan<byte> rgba, Span<byte> bgra)
+    {
+        for (var i = 0; i + 3 < rgba.Length; i += 4)
+        {
+            bgra[i] = rgba[i + 2];     // B
+            bgra[i + 1] = rgba[i + 1]; // G
+            bgra[i + 2] = rgba[i];     // R
+            bgra[i + 3] = rgba[i + 3]; // A
+        }
     }
 
     public static byte[] CreateSolidWhiteVtf4x4()
@@ -97,6 +110,7 @@ public static class VtfGenerator
         sb.AppendLine("\t\"$vertexalpha\"\t\t\"1\"");
         sb.AppendLine("\t\"$no_fullbright\"\t\"1\"");
         sb.AppendLine("\t\"$ignorez\"\t\t\"1\"");
+        sb.AppendLine("\t\"$nolod\"\t\t\"1\"");
         sb.AppendLine("}");
         return sb.ToString();
     }
@@ -144,12 +158,37 @@ public static class VtfGenerator
                 var idx11 = (y1 * src.Width + x1) * 4;
                 var outIdx = (y * dstW + x) * 4;
 
-                for (var c = 0; c < 4; c++)
+                var w00 = (1.0 - fx) * (1.0 - fy);
+                var w10 = fx * (1.0 - fy);
+                var w01 = (1.0 - fx) * fy;
+                var w11 = fx * fy;
+
+                var a00 = src.Pixels[idx00 + 3] / 255.0;
+                var a10 = src.Pixels[idx10 + 3] / 255.0;
+                var a01 = src.Pixels[idx01 + 3] / 255.0;
+                var a11 = src.Pixels[idx11 + 3] / 255.0;
+
+                var alphaSum = w00 * a00 + w10 * a10 + w01 * a01 + w11 * a11;
+                if (alphaSum <= 1e-6)
                 {
-                    var top = src.Pixels[idx00 + c] * (1.0 - fx) + src.Pixels[idx10 + c] * fx;
-                    var bottom = src.Pixels[idx01 + c] * (1.0 - fx) + src.Pixels[idx11 + c] * fx;
-                    dst[outIdx + c] = (byte)Math.Clamp(Math.Round(top * (1.0 - fy) + bottom * fy), 0, 255);
+                    dst[outIdx] = 0;
+                    dst[outIdx + 1] = 0;
+                    dst[outIdx + 2] = 0;
+                    dst[outIdx + 3] = 0;
+                    continue;
                 }
+
+                for (var c = 0; c < 3; c++)
+                {
+                    var premul =
+                        w00 * a00 * src.Pixels[idx00 + c] +
+                        w10 * a10 * src.Pixels[idx10 + c] +
+                        w01 * a01 * src.Pixels[idx01 + c] +
+                        w11 * a11 * src.Pixels[idx11 + c];
+                    dst[outIdx + c] = (byte)Math.Clamp(Math.Round(premul / alphaSum), 0, 255);
+                }
+
+                dst[outIdx + 3] = (byte)Math.Clamp(Math.Round(alphaSum * 255.0), 0, 255);
             }
         }
 

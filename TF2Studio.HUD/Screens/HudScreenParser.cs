@@ -54,6 +54,7 @@ public sealed class HudScreenParser
         "HudWeaponAmmo",
         "HudMedicCharge",
         "HudItemEffectMeter",
+        "CMainTargetID",
         "TopBar",
         "HudMenuEngyBuild",
         "HudMenuEngyDestroy",
@@ -1249,6 +1250,11 @@ public sealed class HudScreenParser
             var nextX = _layoutResolver.ResolveCoordinate(element.XPosRaw, coordParentW, element.CanvasWidth);
             var nextY = _layoutResolver.ResolveCoordinate(element.YPosRaw, coordParentH, element.CanvasHeight);
 
+            var allowMinmodeRelative = HudAnchorCalculator.CanChildUseRelativeAnchors(
+                element,
+                _layoutResolver.CanvasWidth,
+                _layoutResolver.CanvasHeight);
+
             ShiftExistingMinmodeCoordinates(
                 targetBlock,
                 nextX - prevX,
@@ -1256,10 +1262,86 @@ public sealed class HudScreenParser
                 coordParentW,
                 coordParentH,
                 element.CanvasWidth,
-                element.CanvasHeight);
+                element.CanvasHeight,
+                allowRelativeTokens: allowMinmodeRelative);
         }
 
         ClearAnchoringOnManualMove(targetBlock, element, prevXRaw, prevYRaw);
+
+        var allowRelative = HudAnchorCalculator.CanChildUseRelativeAnchors(
+            element,
+            _layoutResolver.CanvasWidth,
+            _layoutResolver.CanvasHeight);
+        if (!allowRelative && !element.IsHiddenByUser)
+        {
+            var coordParentW = element.ParentContainerWidth ?? _layoutResolver.CanvasWidth;
+            var coordParentH = element.ParentContainerHeight ?? _layoutResolver.CanvasHeight;
+
+            if (HudAnchorCalculator.UsesRelativeVguiToken(element.XPosRaw))
+            {
+                element.XPosRaw = _layoutResolver.ToVguiCoordinate(
+                    element.CanvasX - element.ParentOffsetX,
+                    coordParentW,
+                    element.CanvasWidth,
+                    element.XPosRaw,
+                    autoAnchorByZone: false,
+                    isHorizontal: true,
+                    allowRelativeTokens: false);
+            }
+
+            if (HudAnchorCalculator.UsesRelativeVguiToken(element.YPosRaw))
+            {
+                element.YPosRaw = _layoutResolver.ToVguiCoordinate(
+                    element.CanvasY - element.ParentOffsetY,
+                    coordParentH,
+                    element.CanvasHeight,
+                    element.YPosRaw,
+                    autoAnchorByZone: false,
+                    isHorizontal: false,
+                    allowRelativeTokens: false);
+            }
+
+            if (HudAnchorCalculator.UsesRelativeVguiToken(element.WideRaw))
+            {
+                element.WideRaw = _layoutResolver.ToVguiSize(element.CanvasWidth, coordParentW, previousRaw: null);
+            }
+
+            if (HudAnchorCalculator.UsesRelativeVguiToken(element.TallRaw))
+            {
+                element.TallRaw = _layoutResolver.ToVguiSize(element.CanvasHeight, coordParentH, previousRaw: null);
+            }
+
+            if (element.MinmodeBoundsModifiedByUser)
+            {
+                if (HudAnchorCalculator.UsesRelativeVguiToken(element.XPosMinmodeRaw))
+                {
+                    var minX = _layoutResolver.ResolveCoordinate(element.XPosMinmodeRaw, coordParentW, element.CanvasWidth);
+                    element.XPosMinmodeRaw = _layoutResolver.ToVguiCoordinate(
+                        minX, coordParentW, element.CanvasWidth, element.XPosMinmodeRaw,
+                        autoAnchorByZone: false, isHorizontal: true, allowRelativeTokens: false);
+                }
+
+                if (HudAnchorCalculator.UsesRelativeVguiToken(element.YPosMinmodeRaw))
+                {
+                    var minY = _layoutResolver.ResolveCoordinate(element.YPosMinmodeRaw, coordParentH, element.CanvasHeight);
+                    element.YPosMinmodeRaw = _layoutResolver.ToVguiCoordinate(
+                        minY, coordParentH, element.CanvasHeight, element.YPosMinmodeRaw,
+                        autoAnchorByZone: false, isHorizontal: false, allowRelativeTokens: false);
+                }
+
+                if (HudAnchorCalculator.UsesRelativeVguiToken(element.WideMinmodeRaw))
+                {
+                    var minW = _layoutResolver.ResolveSize(element.WideMinmodeRaw, coordParentW, element.CanvasWidth);
+                    element.WideMinmodeRaw = _layoutResolver.ToVguiSize(minW, coordParentW, previousRaw: null);
+                }
+
+                if (HudAnchorCalculator.UsesRelativeVguiToken(element.TallMinmodeRaw))
+                {
+                    var minH = _layoutResolver.ResolveSize(element.TallMinmodeRaw, coordParentH, element.CanvasHeight);
+                    element.TallMinmodeRaw = _layoutResolver.ToVguiSize(minH, coordParentH, previousRaw: null);
+                }
+            }
+        }
 
         if (ShouldWriteOverrideProperty(targetBlock, baseForDiff, "xpos", element.XPosRaw, "0"))
         {
@@ -1753,6 +1835,16 @@ public sealed class HudScreenParser
             ShouldWriteOverrideProperty(targetBlock, baseForDiff, "scaleImage", "1", "0"))
         {
             targetBlock.SetProperty("scaleImage", "1");
+        }
+
+        if (element.ImageModifiedByUser &&
+            !string.IsNullOrWhiteSpace(element.Image) &&
+            !element.BgColorModifiedByUser &&
+            element.PaintBackground != true &&
+            element.Kind is not (HudElementKind.Rectangle or HudElementKind.Circle or HudElementKind.ActionButton))
+        {
+            element.PaintBackground = false;
+            targetBlock.SetProperty("paintbackground", "0");
         }
 
         var clampedAlpha = Math.Clamp(element.Alpha, 0, 255);
@@ -2468,16 +2560,54 @@ public sealed class HudScreenParser
 
         SyncExistingContainerMinmodeSize(containerBlock, container, children);
 
+        // Asegurar dimensiones positivas válidas en contenedores de hudlayout.res
+        if (!container.IsHiddenByUser && (container.CanvasWidth < 1.0 || IsZeroDimensionToken(container.WideRaw)))
+        {
+            var fallback = ResolvePreviewContainerFallbackRect(container.Id);
+            container.CanvasWidth = fallback.Width;
+            container.WideRaw = _layoutResolver.ToVguiSize(container.CanvasWidth, _layoutResolver.CanvasWidth, container.WideRaw);
+        }
+
+        if (!container.IsHiddenByUser && (container.CanvasHeight < 1.0 || IsZeroDimensionToken(container.TallRaw)))
+        {
+            var fallback = ResolvePreviewContainerFallbackRect(container.Id);
+            container.CanvasHeight = fallback.Height;
+            container.TallRaw = _layoutResolver.ToVguiSize(container.CanvasHeight, _layoutResolver.CanvasHeight, container.TallRaw);
+        }
+
         containerBlock.SetProperty("xpos", container.XPosRaw);
         containerBlock.SetProperty("ypos", container.YPosRaw);
         containerBlock.SetProperty("wide", container.WideRaw);
         containerBlock.SetProperty("tall", container.TallRaw);
 
-        if (!container.IsHudLayoutContainer)
+        if (container.IsHudLayoutContainer)
+        {
+            // Mantener CMainTargetID (y contenedores de hudlayout.res no ocultados por el usuario) habilitados para TF2
+            if (!container.IsHiddenByUser)
+            {
+                if (containerBlock.FindProperty("visible") is null)
+                {
+                    containerBlock.SetProperty("visible", container.Visible ? "1" : "0");
+                }
+
+                containerBlock.SetProperty("enabled", "1");
+
+                if (string.Equals(container.Id, "CMainTargetID", StringComparison.OrdinalIgnoreCase))
+                {
+                    var effectiveAlpha = container.Alpha > 0 && container.OpacityModifiedByUser
+                        ? Math.Clamp(container.Alpha, 1, 255)
+                        : 255;
+                    containerBlock.SetProperty("alpha", effectiveAlpha.ToString(CultureInfo.InvariantCulture));
+                }
+            }
+        }
+        else
         {
             SyncElementToVdf(screenDocument, container);
         }
-        else if (screenDocument.RootBlock?.FindBlock(container.Id) is { } localMirroredBlock)
+
+        if (container.IsHudLayoutContainer &&
+            screenDocument.RootBlock?.FindBlock(container.Id) is { } localMirroredBlock)
         {
             localMirroredBlock.SetProperty("xpos", container.XPosRaw);
             localMirroredBlock.SetProperty("ypos", container.YPosRaw);
@@ -2783,14 +2913,35 @@ public sealed class HudScreenParser
         var currentLocalX = _layoutResolver.ResolveCoordinate(child.XPosRaw, containerW, child.CanvasWidth);
         var currentLocalY = _layoutResolver.ResolveCoordinate(child.YPosRaw, containerH, child.CanvasHeight);
 
-        if (Math.Abs(expectedX - currentLocalX) > 0.01)
+        var allowRelative = HudAnchorCalculator.CanChildUseRelativeAnchors(
+            child,
+            _layoutResolver.CanvasWidth,
+            _layoutResolver.CanvasHeight);
+
+        if (Math.Abs(expectedX - currentLocalX) > 0.01 ||
+            (!allowRelative && !child.IsHiddenByUser && HudAnchorCalculator.UsesRelativeVguiToken(child.XPosRaw)))
         {
-            child.XPosRaw = _layoutResolver.ToVguiCoordinate(expectedX, containerW, child.CanvasWidth, child.XPosRaw);
+            child.XPosRaw = _layoutResolver.ToVguiCoordinate(
+                expectedX,
+                containerW,
+                child.CanvasWidth,
+                child.XPosRaw,
+                autoAnchorByZone: false,
+                isHorizontal: true,
+                allowRelativeTokens: allowRelative);
         }
 
-        if (Math.Abs(expectedY - currentLocalY) > 0.01)
+        if (Math.Abs(expectedY - currentLocalY) > 0.01 ||
+            (!allowRelative && !child.IsHiddenByUser && HudAnchorCalculator.UsesRelativeVguiToken(child.YPosRaw)))
         {
-            child.YPosRaw = _layoutResolver.ToVguiCoordinate(expectedY, containerH, child.CanvasHeight, child.YPosRaw);
+            child.YPosRaw = _layoutResolver.ToVguiCoordinate(
+                expectedY,
+                containerH,
+                child.CanvasHeight,
+                child.YPosRaw,
+                autoAnchorByZone: false,
+                isHorizontal: false,
+                allowRelativeTokens: allowRelative);
         }
     }
 
@@ -2804,12 +2955,41 @@ public sealed class HudScreenParser
             return ComputeTopBarEnclosingRect(container, children);
         }
 
-        var seedFromContainer = container.CanvasWidth <= CorruptedContainerMaxWidth &&
+        var isTargetIdContainer = string.Equals(container.Id, "CMainTargetID", StringComparison.OrdinalIgnoreCase);
+
+        var seedFromContainer = !isTargetIdContainer &&
+                                container.CanvasWidth <= CorruptedContainerMaxWidth &&
                                 container.CanvasX >= CorruptedContainerMinX;
         var minX = seedFromContainer ? container.CanvasX : double.PositiveInfinity;
         var minY = seedFromContainer ? container.CanvasY : double.PositiveInfinity;
         var maxX = seedFromContainer ? container.CanvasX + container.CanvasWidth : double.NegativeInfinity;
         var maxY = seedFromContainer ? container.CanvasY + container.CanvasHeight : double.NegativeInfinity;
+
+        var targetIdContentWidth = 252.0;
+        if (isTargetIdContainer)
+        {
+            foreach (var candidate in children)
+            {
+                if (ShouldIgnoreChildForContainerLayout(candidate, container) ||
+                    candidate.IsHiddenByUser ||
+                    HudPreviewVisibilityPolicy.IsContextualOverlay(candidate) ||
+                    string.Equals(candidate.Id, "AmmoIcon", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (candidate.ControlName.Contains("Label", StringComparison.OrdinalIgnoreCase) &&
+                    candidate.CanvasWidth >= 480)
+                {
+                    continue;
+                }
+
+                if (candidate.CanvasWidth is > 0 and <= 360)
+                {
+                    targetIdContentWidth = Math.Max(targetIdContentWidth, candidate.CanvasWidth);
+                }
+            }
+        }
 
         foreach (var child in children)
         {
@@ -2818,8 +2998,28 @@ public sealed class HudScreenParser
                 continue;
             }
 
+            if (isTargetIdContainer &&
+                !child.Visible &&
+                !child.BoundsModifiedByUser &&
+                !child.IsAddedByEditor &&
+                (HudPreviewVisibilityPolicy.IsContextualOverlay(child) ||
+                 string.Equals(child.Id, "AmmoIcon", StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            var isDynamicTargetIdChild = isTargetIdContainer &&
+                                         !child.IsHiddenByUser &&
+                                         child.CanvasWidth > 0 &&
+                                         child.CanvasHeight > 0 &&
+                                         child.CanvasX >= -128 &&
+                                         child.CanvasY >= -128 &&
+                                         child.CanvasX <= _layoutResolver.CanvasWidth + 128 &&
+                                         child.CanvasY <= _layoutResolver.CanvasHeight + 128;
+
             var shouldInclude = child.BoundsModifiedByUser ||
                                 child.IsAddedByEditor ||
+                                isDynamicTargetIdChild ||
                                 ((child.Visible || HudPreviewVisibilityPolicy.ShouldAutoPreview(screenDocument.Elements, child)) &&
                                  child.CanvasX >= -64 &&
                                  child.CanvasY >= -64 &&
@@ -2831,9 +3031,20 @@ public sealed class HudScreenParser
                 continue;
             }
 
+            double ClampTargetIdLabelBuffer(double rawWidth) =>
+                isTargetIdContainer &&
+                rawWidth >= 480 &&
+                child.ControlName.Contains("Label", StringComparison.OrdinalIgnoreCase)
+                    ? Math.Min(rawWidth, targetIdContentWidth)
+                    : rawWidth;
+
+            // Los Labels de TargetID (p. ej. TargetNameLabel) usan buffers anchos (640 px) para no truncar texto;
+            // evitar inflar CMainTargetID a 700+ px mientras conservamos su origen y ancho útil dentro del contenedor.
+            var effectiveChildWidth = ClampTargetIdLabelBuffer(child.CanvasWidth);
+
             minX = Math.Min(minX, child.CanvasX);
             minY = Math.Min(minY, child.CanvasY);
-            maxX = Math.Max(maxX, child.CanvasX + child.CanvasWidth);
+            maxX = Math.Max(maxX, child.CanvasX + effectiveChildWidth);
             maxY = Math.Max(maxY, child.CanvasY + child.CanvasHeight);
 
             if (child.SourceBlock is { } block &&
@@ -2861,7 +3072,7 @@ public sealed class HudScreenParser
                         minY = Math.Min(minY, minCanvasY);
                     }
 
-                    maxX = Math.Max(maxX, minCanvasX + minRect.Width);
+                    maxX = Math.Max(maxX, minCanvasX + ClampTargetIdLabelBuffer(minRect.Width));
                     maxY = Math.Max(maxY, minCanvasY + minRect.Height);
                 }
             }
@@ -2870,14 +3081,14 @@ public sealed class HudScreenParser
         if (double.IsInfinity(minX) || double.IsInfinity(maxX) || double.IsInfinity(minY) || double.IsInfinity(maxY))
         {
             return new ResolvedRect(
-                seedFromContainer ? container.CanvasX : 0,
-                seedFromContainer ? container.CanvasY : 0,
-                seedFromContainer ? container.CanvasWidth : 250,
-                seedFromContainer ? container.CanvasHeight : 120);
+                seedFromContainer || isTargetIdContainer ? container.CanvasX : 0,
+                seedFromContainer || isTargetIdContainer ? container.CanvasY : 0,
+                isTargetIdContainer ? 252 : (seedFromContainer ? container.CanvasWidth : 250),
+                isTargetIdContainer ? 35 : (seedFromContainer ? container.CanvasHeight : 120));
         }
 
-        var minWidth = seedFromContainer ? container.CanvasWidth : 0;
-        var minHeight = seedFromContainer ? container.CanvasHeight : 0;
+        var minWidth = isTargetIdContainer ? 252 : (seedFromContainer ? container.CanvasWidth : 0);
+        var minHeight = isTargetIdContainer ? 35 : (seedFromContainer ? container.CanvasHeight : 0);
         return new ResolvedRect(
             minX,
             minY,
@@ -3078,10 +3289,16 @@ public sealed class HudScreenParser
             }
         }
 
-        if (mmElement is not null && !hasMovedTopBarVertically)
+        if (mmElement is not null)
         {
             mmElement.TallRaw = heightText;
             mmElement.CanvasHeight = expandedHeight;
+            if (hasMovedTopBarVertically)
+            {
+                var yText = topBarY.ToString(CultureInfo.InvariantCulture);
+                mmElement.YPosRaw = yText;
+                mmElement.CanvasY = topBarY;
+            }
         }
     }
 
@@ -3185,10 +3402,16 @@ public sealed class HudScreenParser
 
             var localX = child.CanvasX - container.CanvasX;
             var localY = child.CanvasY - container.CanvasY;
+            var allowRelative = HudAnchorCalculator.CanChildUseRelativeAnchors(
+                child,
+                _layoutResolver.CanvasWidth,
+                _layoutResolver.CanvasHeight);
             child.XPosRaw = _layoutResolver.ToVguiCoordinate(
-                localX, container.CanvasWidth, child.CanvasWidth, child.XPosRaw);
+                localX, container.CanvasWidth, child.CanvasWidth, child.XPosRaw,
+                autoAnchorByZone: false, isHorizontal: true, allowRelativeTokens: allowRelative);
             child.YPosRaw = _layoutResolver.ToVguiCoordinate(
-                localY, container.CanvasHeight, child.CanvasHeight, child.YPosRaw);
+                localY, container.CanvasHeight, child.CanvasHeight, child.YPosRaw,
+                autoAnchorByZone: false, isHorizontal: false, allowRelativeTokens: allowRelative);
 
             if (child.SourceBlock is not null)
             {
@@ -3199,7 +3422,8 @@ public sealed class HudScreenParser
                     container.CanvasWidth,
                     container.CanvasHeight,
                     child.CanvasWidth,
-                    child.CanvasHeight);
+                    child.CanvasHeight,
+                    allowRelativeTokens: allowRelative);
 
                 // Ya ajustamos *_minmode manualmente por (-originShiftX, -originShiftY);
                 // alinear xpos/ypos antes de SyncElementToVdf evita un segundo delta en minmode.
@@ -3218,19 +3442,24 @@ public sealed class HudScreenParser
         double parentW,
         double parentH,
         double elementW,
-        double elementH)
+        double elementH,
+        bool allowRelativeTokens = true)
     {
         if (Math.Abs(deltaX) > 0.01 && block.FindProperty("xpos_minmode") is { } minXProp)
         {
             var prevMinX = _layoutResolver.ResolveCoordinate(minXProp.Value, parentW, elementW);
-            var updatedMinX = _layoutResolver.ToVguiCoordinate(prevMinX + deltaX, parentW, elementW, minXProp.Value);
+            var updatedMinX = _layoutResolver.ToVguiCoordinate(
+                prevMinX + deltaX, parentW, elementW, minXProp.Value,
+                autoAnchorByZone: false, isHorizontal: true, allowRelativeTokens: allowRelativeTokens);
             block.SetProperty("xpos_minmode", updatedMinX);
         }
 
         if (Math.Abs(deltaY) > 0.01 && block.FindProperty("ypos_minmode") is { } minYProp)
         {
             var prevMinY = _layoutResolver.ResolveCoordinate(minYProp.Value, parentH, elementH);
-            var updatedMinY = _layoutResolver.ToVguiCoordinate(prevMinY + deltaY, parentH, elementH, minYProp.Value);
+            var updatedMinY = _layoutResolver.ToVguiCoordinate(
+                prevMinY + deltaY, parentH, elementH, minYProp.Value,
+                autoAnchorByZone: false, isHorizontal: false, allowRelativeTokens: allowRelativeTokens);
             block.SetProperty("ypos_minmode", updatedMinY);
         }
     }
@@ -3639,6 +3868,7 @@ public sealed class HudScreenParser
             TeamRedColorRaw = teamRedColor,
             IconColorRaw = iconColor,
             LocalPlayerColorRaw = localPlayerColor,
+            ProportionalToParent = ParseBoolFlag(block.GetPropertyValue("proportionaltoparent"), defaultValue: false),
             IsInheritedFromBase = inherited,
             IsAddedByEditor = block.Key.StartsWith("TF2Studio_", StringComparison.OrdinalIgnoreCase),
             IsHiddenByUser = isHiddenByUser,
@@ -4352,6 +4582,81 @@ public sealed class HudScreenParser
 
         ClearAnchoringOnManualMove(targetBlock, element, prevXRaw, prevYRaw);
 
+        var allowRelative = HudAnchorCalculator.CanChildUseRelativeAnchors(
+            element,
+            _layoutResolver.CanvasWidth,
+            _layoutResolver.CanvasHeight);
+        if (!allowRelative && !element.IsHiddenByUser)
+        {
+            var coordParentW = element.ParentContainerWidth ?? _layoutResolver.CanvasWidth;
+            var coordParentH = element.ParentContainerHeight ?? _layoutResolver.CanvasHeight;
+
+            if (HudAnchorCalculator.UsesRelativeVguiToken(element.XPosRaw))
+            {
+                element.XPosRaw = _layoutResolver.ToVguiCoordinate(
+                    element.CanvasX - element.ParentOffsetX,
+                    coordParentW,
+                    element.CanvasWidth,
+                    element.XPosRaw,
+                    autoAnchorByZone: false,
+                    isHorizontal: true,
+                    allowRelativeTokens: false);
+            }
+
+            if (HudAnchorCalculator.UsesRelativeVguiToken(element.YPosRaw))
+            {
+                element.YPosRaw = _layoutResolver.ToVguiCoordinate(
+                    element.CanvasY - element.ParentOffsetY,
+                    coordParentH,
+                    element.CanvasHeight,
+                    element.YPosRaw,
+                    autoAnchorByZone: false,
+                    isHorizontal: false,
+                    allowRelativeTokens: false);
+            }
+
+            if (HudAnchorCalculator.UsesRelativeVguiToken(element.WideRaw))
+            {
+                element.WideRaw = _layoutResolver.ToVguiSize(element.CanvasWidth, coordParentW, previousRaw: null);
+            }
+
+            if (HudAnchorCalculator.UsesRelativeVguiToken(element.TallRaw))
+            {
+                element.TallRaw = _layoutResolver.ToVguiSize(element.CanvasHeight, coordParentH, previousRaw: null);
+            }
+
+            if (element.MinmodeBoundsModifiedByUser)
+            {
+                if (HudAnchorCalculator.UsesRelativeVguiToken(element.XPosMinmodeRaw))
+                {
+                    var minX = _layoutResolver.ResolveCoordinate(element.XPosMinmodeRaw, coordParentW, element.CanvasWidth);
+                    element.XPosMinmodeRaw = _layoutResolver.ToVguiCoordinate(
+                        minX, coordParentW, element.CanvasWidth, element.XPosMinmodeRaw,
+                        autoAnchorByZone: false, isHorizontal: true, allowRelativeTokens: false);
+                }
+
+                if (HudAnchorCalculator.UsesRelativeVguiToken(element.YPosMinmodeRaw))
+                {
+                    var minY = _layoutResolver.ResolveCoordinate(element.YPosMinmodeRaw, coordParentH, element.CanvasHeight);
+                    element.YPosMinmodeRaw = _layoutResolver.ToVguiCoordinate(
+                        minY, coordParentH, element.CanvasHeight, element.YPosMinmodeRaw,
+                        autoAnchorByZone: false, isHorizontal: false, allowRelativeTokens: false);
+                }
+
+                if (HudAnchorCalculator.UsesRelativeVguiToken(element.WideMinmodeRaw))
+                {
+                    var minW = _layoutResolver.ResolveSize(element.WideMinmodeRaw, coordParentW, element.CanvasWidth);
+                    element.WideMinmodeRaw = _layoutResolver.ToVguiSize(minW, coordParentW, previousRaw: null);
+                }
+
+                if (HudAnchorCalculator.UsesRelativeVguiToken(element.TallMinmodeRaw))
+                {
+                    var minH = _layoutResolver.ResolveSize(element.TallMinmodeRaw, coordParentH, element.CanvasHeight);
+                    element.TallMinmodeRaw = _layoutResolver.ToVguiSize(minH, coordParentH, previousRaw: null);
+                }
+            }
+        }
+
         targetBlock.SetProperty("xpos", element.XPosRaw);
         targetBlock.SetProperty("ypos", element.YPosRaw);
         targetBlock.SetProperty("wide", element.WideRaw);
@@ -4512,8 +4817,16 @@ public sealed class HudScreenParser
             ? element.TallMinmodeRaw
             : element.TallRaw;
 
-        var detachedXRaw = _layoutResolver.ToVguiCoordinate(localX, containerW, visualW, activeXRaw);
-        var detachedYRaw = _layoutResolver.ToVguiCoordinate(localY, containerH, visualH, activeYRaw);
+        var allowRelative = HudAnchorCalculator.CanChildUseRelativeAnchors(
+            element,
+            _layoutResolver.CanvasWidth,
+            _layoutResolver.CanvasHeight);
+        var detachedXRaw = _layoutResolver.ToVguiCoordinate(
+            localX, containerW, visualW, activeXRaw,
+            autoAnchorByZone: false, isHorizontal: true, allowRelativeTokens: allowRelative);
+        var detachedYRaw = _layoutResolver.ToVguiCoordinate(
+            localY, containerH, visualH, activeYRaw,
+            autoAnchorByZone: false, isHorizontal: false, allowRelativeTokens: allowRelative);
         var detachedWideRaw = PreserveOrFreezeDetachedSize(activeWideRaw, visualW, containerW);
         var detachedTallRaw = PreserveOrFreezeDetachedSize(activeTallRaw, visualH, containerH);
 
@@ -4591,8 +4904,16 @@ public sealed class HudScreenParser
         var localX = nextX - source.ParentOffsetX;
         var localY = nextY - source.ParentOffsetY;
 
-        var nextXRaw = _layoutResolver.ToVguiCoordinate(localX, containerW, source.CanvasWidth, source.XPosRaw);
-        var nextYRaw = _layoutResolver.ToVguiCoordinate(localY, containerH, source.CanvasHeight, source.YPosRaw);
+        var allowRelative = HudAnchorCalculator.CanChildUseRelativeAnchors(
+            source,
+            _layoutResolver.CanvasWidth,
+            _layoutResolver.CanvasHeight);
+        var nextXRaw = _layoutResolver.ToVguiCoordinate(
+            localX, containerW, source.CanvasWidth, source.XPosRaw,
+            autoAnchorByZone: false, isHorizontal: true, allowRelativeTokens: allowRelative);
+        var nextYRaw = _layoutResolver.ToVguiCoordinate(
+            localY, containerH, source.CanvasHeight, source.YPosRaw,
+            autoAnchorByZone: false, isHorizontal: false, allowRelativeTokens: allowRelative);
 
         var clonedBlock = source.SourceBlock?.DeepClone();
         if (clonedBlock is not null)
@@ -4660,6 +4981,7 @@ public sealed class HudScreenParser
             PinToSiblingCorner = source.PinToSiblingCorner,
             PinCornerToSibling = source.PinCornerToSibling,
             PinToSiblingModifiedByUser = source.PinToSiblingModifiedByUser,
+            ProportionalToParent = source.ProportionalToParent,
             ParentContainerId = source.ParentContainerId,
             ParentContainerElement = source.ParentContainerElement,
             ParentOffsetX = source.ParentOffsetX,
@@ -4802,5 +5124,55 @@ public sealed class HudScreenParser
     private static bool IsDynamicPositionLockedTopBarChild(HudVisualElement element) =>
         PositionLockedTopBarChildNames.Contains(element.Id) ||
         (!string.IsNullOrWhiteSpace(element.FieldName) && PositionLockedTopBarChildNames.Contains(element.FieldName));
+
+    public static bool IsMedicChargeLabel(HudVisualElement? element) =>
+        element is not null &&
+        (string.Equals(element.Id, "ChargeLabel", StringComparison.OrdinalIgnoreCase) ||
+         string.Equals(element.Id, "IndividualChargesLabel", StringComparison.OrdinalIgnoreCase));
+
+    public static bool EnsureMedicLabelFitsFontHeight(
+        HudVisualElement element,
+        double fontPixelSize,
+        VguiLayoutResolver layoutResolver)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+        ArgumentNullException.ThrowIfNull(layoutResolver);
+
+        if (!IsMedicChargeLabel(element) || fontPixelSize <= 0)
+        {
+            return false;
+        }
+
+        var requiredTall = Math.Max(15.0, Math.Ceiling(fontPixelSize + 6.0));
+        var requiredWide = Math.Max(90.0, Math.Ceiling(Math.Max(90.0, fontPixelSize * 5.2)));
+        var changed = false;
+
+        if (element.CanvasHeight < requiredTall)
+        {
+            element.CanvasHeight = requiredTall;
+            element.TallRaw = layoutResolver.ToVguiSize(
+                requiredTall,
+                element.ParentContainerHeight ?? layoutResolver.CanvasHeight,
+                element.TallRaw);
+            changed = true;
+        }
+
+        if (element.CanvasWidth < requiredWide)
+        {
+            element.CanvasWidth = requiredWide;
+            element.WideRaw = layoutResolver.ToVguiSize(
+                requiredWide,
+                element.ParentContainerWidth ?? layoutResolver.CanvasWidth,
+                element.WideRaw);
+            changed = true;
+        }
+
+        if (changed)
+        {
+            element.BoundsModifiedByUser = true;
+        }
+
+        return changed;
+    }
 }
 

@@ -167,7 +167,246 @@ public sealed partial class SchemeFontItemViewModel : ObservableObject
 }
 
 /// <summary>
-/// ViewModel modal amigable para editar los colores y estilos de texto globales del HUD.
+public sealed record SchemeBorderStyleKindOption(SchemeBorderStyleKind Kind, string Label);
+
+public sealed partial class SchemeBorderItemViewModel : ObservableObject
+{
+    private readonly Func<string?, HudColor?> _resolveColor;
+    private readonly Func<string, int, int, HudColor?, ImageSource?>? _resolveNineSliceImage;
+
+    public SchemeBorderItemViewModel(
+        SchemeBorderEntry entry,
+        Func<string?, HudColor?> resolveColor,
+        Func<string, int, int, HudColor?, ImageSource?>? resolveNineSliceImage = null,
+        bool? isPrimaryOverride = null)
+    {
+        _resolveColor = resolveColor;
+        _resolveNineSliceImage = resolveNineSliceImage;
+        Name = entry.Name;
+        DisplayName = string.IsNullOrWhiteSpace(entry.DisplayName) ? entry.Name : entry.DisplayName;
+        Description = entry.Description;
+        Category = string.IsNullOrWhiteSpace(entry.Category) ? "Otros bordes" : entry.Category;
+        IsPrimaryStyle = isPrimaryOverride ?? entry.IsPrimaryStyle;
+
+        _styleKind = entry.StyleKind;
+        _roundedCorners = entry.BackgroundType == 2;
+        _fillOrTintColorText = entry.FillOrTintColorRaw;
+        _outlineColorText = entry.OutlineColorRaw;
+        _thickness = Math.Clamp(entry.Thickness, 0, 12);
+        _insetText = string.IsNullOrWhiteSpace(entry.InsetRaw) ? "0 0 0 0" : entry.InsetRaw;
+        _imageName = entry.ImageName;
+        _srcCornerSize = entry.SrcCornerWidth > 0 ? entry.SrcCornerWidth : 23;
+        _drawCornerSize = entry.DrawCornerWidth > 0 ? entry.DrawCornerWidth : 8;
+
+        RefreshPreview();
+        ResetModifiedFlag();
+    }
+
+    public string Name { get; }
+    public string DisplayName { get; }
+    public string Description { get; }
+    public string Category { get; }
+    public bool IsPrimaryStyle { get; }
+    public bool IsModified { get; private set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsSolidOrRounded))]
+    [NotifyPropertyChangedFor(nameof(IsLineSides))]
+    [NotifyPropertyChangedFor(nameof(IsScalableImage))]
+    [NotifyPropertyChangedFor(nameof(StyleKindSummary))]
+    private SchemeBorderStyleKind _styleKind;
+
+    [ObservableProperty]
+    private bool _roundedCorners;
+
+    [ObservableProperty]
+    private string _fillOrTintColorText = string.Empty;
+
+    [ObservableProperty]
+    private string _outlineColorText = string.Empty;
+
+    [ObservableProperty]
+    private int _thickness;
+
+    [ObservableProperty]
+    private string _insetText = "0 0 0 0";
+
+    [ObservableProperty]
+    private string _imageName = string.Empty;
+
+    [ObservableProperty]
+    private int _srcCornerSize = 23;
+
+    [ObservableProperty]
+    private int _drawCornerSize = 8;
+
+    [ObservableProperty]
+    private Brush _previewBackgroundBrush = Brushes.Transparent;
+
+    [ObservableProperty]
+    private Brush _previewBorderBrush = Brushes.Transparent;
+
+    [ObservableProperty]
+    private Thickness _previewBorderThickness = new(0);
+
+    [ObservableProperty]
+    private CornerRadius _previewCornerRadius = new(0);
+
+    [ObservableProperty]
+    private Brush _fillSwatchBrush = Brushes.Transparent;
+
+    [ObservableProperty]
+    private Brush _outlineSwatchBrush = Brushes.Transparent;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasPreviewBorderImage))]
+    private ImageSource? _previewBorderImageSource;
+
+    public bool IsSolidOrRounded => StyleKind == SchemeBorderStyleKind.SolidOrRounded;
+    public bool IsLineSides => StyleKind == SchemeBorderStyleKind.LineSides;
+    public bool IsScalableImage => StyleKind == SchemeBorderStyleKind.ScalableImage;
+    public bool HasPreviewBorderImage => PreviewBorderImageSource is not null;
+
+    public string StyleKindSummary => StyleKind switch
+    {
+        SchemeBorderStyleKind.LineSides => "4 líneas",
+        SchemeBorderStyleKind.ScalableImage => string.Equals(ImageName.Trim(), "White", StringComparison.OrdinalIgnoreCase)
+            ? "White tintable (9-slice)"
+            : "Imagen 9-slice",
+        _ => RoundedCorners ? "Caja redondeada" : "Caja sólida"
+    };
+
+    partial void OnStyleKindChanged(SchemeBorderStyleKind value)
+    {
+        IsModified = true;
+        RefreshPreview();
+    }
+
+    partial void OnRoundedCornersChanged(bool value)
+    {
+        IsModified = true;
+        OnPropertyChanged(nameof(StyleKindSummary));
+        RefreshPreview();
+    }
+
+    partial void OnFillOrTintColorTextChanged(string value)
+    {
+        IsModified = true;
+        RefreshPreview();
+    }
+
+    partial void OnOutlineColorTextChanged(string value)
+    {
+        IsModified = true;
+        RefreshPreview();
+    }
+
+    partial void OnThicknessChanged(int value)
+    {
+        IsModified = true;
+        RefreshPreview();
+    }
+
+    partial void OnInsetTextChanged(string value)
+    {
+        IsModified = true;
+        RefreshPreview();
+    }
+
+    partial void OnImageNameChanged(string value)
+    {
+        IsModified = true;
+        OnPropertyChanged(nameof(StyleKindSummary));
+        RefreshPreview();
+    }
+
+    partial void OnSrcCornerSizeChanged(int value)
+    {
+        IsModified = true;
+        RefreshPreview();
+    }
+
+    partial void OnDrawCornerSizeChanged(int value)
+    {
+        IsModified = true;
+        RefreshPreview();
+    }
+
+    public void RefreshPreview()
+    {
+        var fillColor = _resolveColor(FillOrTintColorText);
+        var outlineColor = _resolveColor(OutlineColorText);
+
+        FillSwatchBrush = fillColor is not null ? CreateBrush(fillColor.Value) : Brushes.Transparent;
+        OutlineSwatchBrush = outlineColor is not null ? CreateBrush(outlineColor.Value) : Brushes.Transparent;
+
+        switch (StyleKind)
+        {
+            case SchemeBorderStyleKind.LineSides:
+                PreviewBorderImageSource = null;
+                PreviewBackgroundBrush = fillColor is { A: > 0 } lineFill
+                    ? CreateBrush(lineFill)
+                    : Brushes.Transparent;
+                PreviewBorderBrush = outlineColor is { A: > 0 } lineOutline
+                    ? CreateBrush(lineOutline)
+                    : Brushes.Transparent;
+                PreviewBorderThickness = new Thickness(Math.Clamp(Thickness, 0, 8));
+                PreviewCornerRadius = new CornerRadius(0);
+                break;
+
+            case SchemeBorderStyleKind.ScalableImage:
+                PreviewBorderImageSource = _resolveNineSliceImage?.Invoke(
+                    ImageName,
+                    Math.Max(1, SrcCornerSize),
+                    Math.Max(1, DrawCornerSize),
+                    fillColor);
+                PreviewBackgroundBrush = PreviewBorderImageSource is null && fillColor is { A: > 0 } tintFill
+                    ? CreateBrush(tintFill)
+                    : Brushes.Transparent;
+                PreviewBorderBrush = outlineColor is { A: > 0 } imgOutline && Thickness > 0
+                    ? CreateBrush(imgOutline)
+                    : Brushes.Transparent;
+                PreviewBorderThickness = Thickness > 0 && outlineColor is { A: > 0 }
+                    ? new Thickness(Math.Clamp(Thickness, 1, 6))
+                    : new Thickness(0);
+                PreviewCornerRadius = new CornerRadius(0);
+                break;
+
+            default:
+                PreviewBorderImageSource = null;
+                PreviewBackgroundBrush = fillColor is { A: > 0 } solidFill
+                    ? CreateBrush(solidFill)
+                    : Brushes.Transparent;
+                PreviewBorderBrush = Brushes.Transparent;
+                PreviewBorderThickness = new Thickness(0);
+                PreviewCornerRadius = new CornerRadius(RoundedCorners ? 8 : 0);
+                break;
+        }
+    }
+
+    public SchemeBorderUpdateRequest ToUpdateRequest() => new(
+        StyleKind,
+        RoundedCorners,
+        FillOrTintColorText,
+        OutlineColorText,
+        Math.Clamp(Thickness, 0, 12),
+        InsetText,
+        ImageName,
+        Math.Max(1, SrcCornerSize),
+        Math.Max(1, DrawCornerSize));
+
+    public void ResetModifiedFlag() => IsModified = false;
+
+    private static Brush CreateBrush(HudColor color)
+    {
+        var brush = new SolidColorBrush(Color.FromArgb(color.A, color.R, color.G, color.B));
+        brush.Freeze();
+        return brush;
+    }
+}
+
+/// <summary>
+/// ViewModel modal amigable para editar los colores, fuentes y bordes globales del HUD.
 /// </summary>
 public sealed partial class ClientSchemeEditorViewModel : ObservableObject
 {
@@ -179,9 +418,12 @@ public sealed partial class ClientSchemeEditorViewModel : ObservableObject
     private readonly Func<Task> _onAppliedAsync;
     private readonly IFilePickerService? _filePickerService;
     private readonly Tf2FontRegistryService? _fontRegistry;
+    private readonly Tf2TextureCacheService? _textureCache;
 
     private readonly List<SchemeColorItemViewModel> _allColors = [];
     private readonly List<SchemeFontItemViewModel> _allFonts = [];
+    private readonly List<SchemeBorderItemViewModel> _allBorders = [];
+    private bool _hasPendingBorderStructuralChanges;
 
     public ClientSchemeEditorViewModel(
         StudioProject project,
@@ -191,7 +433,8 @@ public sealed partial class ClientSchemeEditorViewModel : ObservableObject
         IDialogService dialogService,
         Func<Task> onAppliedAsync,
         IFilePickerService? filePickerService = null,
-        Tf2FontRegistryService? fontRegistry = null)
+        Tf2FontRegistryService? fontRegistry = null,
+        Tf2TextureCacheService? textureCache = null)
     {
         _project = project;
         _schemeDocument = schemeDocument;
@@ -201,8 +444,9 @@ public sealed partial class ClientSchemeEditorViewModel : ObservableObject
         _onAppliedAsync = onAppliedAsync;
         _filePickerService = filePickerService;
         _fontRegistry = fontRegistry;
+        _textureCache = textureCache;
 
-        WindowTitle = $"Colores y Fuentes del HUD — {_project.Name}";
+        WindowTitle = $"Colores, Fuentes y Bordes del HUD — {_project.Name}";
 
         FontSelector = new CustomFontSelectorState(
             FontPickerTargetMode.FontFamilyName,
@@ -239,6 +483,7 @@ public sealed partial class ClientSchemeEditorViewModel : ObservableObject
                 meta.IsPrimaryStyle);
             vm.ResetModifiedFlag();
             _allColors.Add(vm);
+            AvailableNamedColorKeys.Add(entry.Key);
         }
 
         foreach (var font in _schemeService.ListFonts(_schemeDocument))
@@ -261,29 +506,53 @@ public sealed partial class ClientSchemeEditorViewModel : ObservableObject
             _allFonts.Add(vm);
         }
 
+        foreach (var border in _schemeService.ListBorders(_schemeDocument))
+        {
+            var borderVm = new SchemeBorderItemViewModel(
+                border,
+                raw => _schemeService.ResolveColor(_schemeDocument, raw),
+                ResolveBorderPreviewImage);
+            borderVm.ResetModifiedFlag();
+            _allBorders.Add(borderVm);
+        }
+
         FilteredColorsView = CollectionViewSource.GetDefaultView(FilteredColors);
         FilteredColorsView.GroupDescriptions.Add(new PropertyGroupDescription(nameof(SchemeColorItemViewModel.Category)));
 
         FilteredFontsView = CollectionViewSource.GetDefaultView(FilteredFonts);
         FilteredFontsView.GroupDescriptions.Add(new PropertyGroupDescription(nameof(SchemeFontItemViewModel.Category)));
 
+        FilteredBordersView = CollectionViewSource.GetDefaultView(FilteredBorders);
+        FilteredBordersView.GroupDescriptions.Add(new PropertyGroupDescription(nameof(SchemeBorderItemViewModel.Category)));
+
         RefreshFilteredColors();
         RefreshFilteredFonts();
+        RefreshFilteredBorders();
         SelectedColor = FilteredColors.FirstOrDefault();
         SelectedFont = FilteredFonts.FirstOrDefault();
+        SelectedBorder = FilteredBorders.FirstOrDefault();
         FontSelector.SyncFromUnderlying(SelectedFont?.FamilyName, _schemeDocument);
     }
 
     public string WindowTitle { get; }
     public string HeaderDescription =>
-        "Los cambios realizados aquí son globales para todo el HUD: en Colores ajustas la paleta general y en Fuentes cambias el tamaño y estilo de texto.";
+        "Los cambios realizados aquí son globales para todo el HUD: en Colores ajustas la paleta general, en Fuentes cambias la tipografía y en Bordes diseñas marcos y estilos reutilizables.";
 
     public CustomFontSelectorState FontSelector { get; }
     public ObservableCollection<string> AvailableFamilies => FontSelector.PrimaryOptions;
+    public ObservableCollection<string> AvailableNamedColorKeys { get; } = [];
+    public IReadOnlyList<SchemeBorderStyleKindOption> BorderStyleKindOptions { get; } =
+    [
+        new(SchemeBorderStyleKind.SolidOrRounded, "Caja sólida o redondeada"),
+        new(SchemeBorderStyleKind.LineSides, "4 líneas (bordes clásico)"),
+        new(SchemeBorderStyleKind.ScalableImage, "Imagen 9-slice / Textura tintable")
+    ];
     public ObservableCollection<SchemeColorItemViewModel> FilteredColors { get; } = [];
     public ObservableCollection<SchemeFontItemViewModel> FilteredFonts { get; } = [];
+    public ObservableCollection<SchemeBorderItemViewModel> FilteredBorders { get; } = [];
     public ICollectionView FilteredColorsView { get; }
     public ICollectionView FilteredFontsView { get; }
+    public ICollectionView FilteredBordersView { get; }
 
     [ObservableProperty]
     private int _selectedTabIndex;
@@ -304,6 +573,15 @@ public sealed partial class ClientSchemeEditorViewModel : ObservableObject
     private SchemeFontItemViewModel? _selectedFont;
 
     [ObservableProperty]
+    private string _borderSearchText = string.Empty;
+
+    [ObservableProperty]
+    private string _newBorderName = string.Empty;
+
+    [ObservableProperty]
+    private SchemeBorderItemViewModel? _selectedBorder;
+
+    [ObservableProperty]
     private string _statusMessage = "Mostrando los estilos principales del HUD. Activa 'Mostrar todos los estilos' para ver la lista completa.";
 
     public string ColorFilterSummary => ShowAllStyles
@@ -314,18 +592,43 @@ public sealed partial class ClientSchemeEditorViewModel : ObservableObject
         ? $"Mostrando todas las fuentes ({FilteredFonts.Count})"
         : $"Mostrando estilos principales ({FilteredFonts.Count})";
 
+    public string BorderFilterSummary => ShowAllStyles
+        ? $"Mostrando todos los bordes ({FilteredBorders.Count})"
+        : $"Mostrando bordes principales ({FilteredBorders.Count})";
+
     public event Action<bool>? CloseRequested;
 
     partial void OnShowAllStylesChanged(bool value)
     {
         RefreshFilteredColors();
         RefreshFilteredFonts();
+        RefreshFilteredBorders();
     }
 
     partial void OnColorSearchTextChanged(string value) => RefreshFilteredColors();
     partial void OnFontSearchTextChanged(string value) => RefreshFilteredFonts();
+    partial void OnBorderSearchTextChanged(string value) => RefreshFilteredBorders();
     partial void OnSelectedFontChanged(SchemeFontItemViewModel? value) =>
         FontSelector.SyncFromUnderlying(value?.FamilyName, _schemeDocument);
+
+    private ImageSource? ResolveBorderPreviewImage(string imageName, int srcCorner, int drawCorner, HudColor? tint)
+    {
+        if (_textureCache is null || string.IsNullOrWhiteSpace(imageName))
+        {
+            return null;
+        }
+
+        return _textureCache.ResolveNineSliceBorder(
+            _project.RootDirectory,
+            imageName,
+            240,
+            82,
+            srcCorner,
+            srcCorner,
+            drawCorner,
+            drawCorner,
+            tint);
+    }
 
     private FontFamily ResolvePreviewFontFamily(string familyName) =>
         _fontRegistry is not null
@@ -454,6 +757,188 @@ public sealed partial class ClientSchemeEditorViewModel : ObservableObject
         OnPropertyChanged(nameof(FontFilterSummary));
     }
 
+    private void RefreshFilteredBorders()
+    {
+        var prevName = SelectedBorder?.Name;
+        var filter = BorderSearchText.Trim();
+        FilteredBorders.Clear();
+        foreach (var item in _allBorders)
+        {
+            if (!ShowAllStyles && !item.IsPrimaryStyle)
+            {
+                continue;
+            }
+
+            if (string.IsNullOrEmpty(filter) ||
+                item.DisplayName.Contains(filter, StringComparison.OrdinalIgnoreCase) ||
+                item.Description.Contains(filter, StringComparison.OrdinalIgnoreCase) ||
+                item.Category.Contains(filter, StringComparison.OrdinalIgnoreCase) ||
+                item.Name.Contains(filter, StringComparison.OrdinalIgnoreCase) ||
+                item.ImageName.Contains(filter, StringComparison.OrdinalIgnoreCase))
+            {
+                FilteredBorders.Add(item);
+            }
+        }
+
+        SelectedBorder = prevName is not null
+            ? FilteredBorders.FirstOrDefault(b => string.Equals(b.Name, prevName, StringComparison.OrdinalIgnoreCase)) ?? FilteredBorders.FirstOrDefault()
+            : FilteredBorders.FirstOrDefault();
+
+        OnPropertyChanged(nameof(BorderFilterSummary));
+    }
+
+    [RelayCommand]
+    private async Task CreateNewBorderAsync()
+    {
+        var requested = string.IsNullOrWhiteSpace(NewBorderName) ? null : NewBorderName.Trim();
+        var created = _schemeService.CreateOrDuplicateBorder(_schemeDocument, requested, sourceBorderToDuplicate: null);
+        if (created.IsFailure || created.Value is null)
+        {
+            await _dialogService.ShowMessageAsync(
+                "No se pudo crear el borde",
+                created.ErrorMessage ?? "No se pudo añadir el nuevo borde en ClientScheme.res.",
+                isError: true);
+            return;
+        }
+
+        var vm = new SchemeBorderItemViewModel(
+            created.Value,
+            raw => _schemeService.ResolveColor(_schemeDocument, raw),
+            ResolveBorderPreviewImage,
+            isPrimaryOverride: true);
+        _allBorders.Insert(0, vm);
+        _hasPendingBorderStructuralChanges = true;
+        NewBorderName = string.Empty;
+        RefreshFilteredBorders();
+        SelectedBorder = vm;
+        StatusMessage = $"Borde '{vm.Name}' creado. Ajusta su estilo y pulsa 'Aplicar' para guardarlo.";
+    }
+
+    [RelayCommand]
+    private async Task DuplicateSelectedBorderAsync()
+    {
+        if (SelectedBorder is null)
+        {
+            return;
+        }
+
+        // Persist pending tweaks on the source border before duplicating it cleanly.
+        if (SelectedBorder.IsModified)
+        {
+            _schemeService.UpdateBorder(_schemeDocument, SelectedBorder.Name, SelectedBorder.ToUpdateRequest());
+        }
+
+        var requested = string.IsNullOrWhiteSpace(NewBorderName) ? null : NewBorderName.Trim();
+        var duplicated = _schemeService.CreateOrDuplicateBorder(
+            _schemeDocument,
+            requested,
+            sourceBorderToDuplicate: SelectedBorder.Name);
+        if (duplicated.IsFailure || duplicated.Value is null)
+        {
+            await _dialogService.ShowMessageAsync(
+                "No se pudo duplicar el borde",
+                duplicated.ErrorMessage ?? "No se pudo duplicar el borde seleccionado.",
+                isError: true);
+            return;
+        }
+
+        var vm = new SchemeBorderItemViewModel(
+            duplicated.Value,
+            raw => _schemeService.ResolveColor(_schemeDocument, raw),
+            ResolveBorderPreviewImage,
+            isPrimaryOverride: true);
+        _allBorders.Insert(0, vm);
+        _hasPendingBorderStructuralChanges = true;
+        NewBorderName = string.Empty;
+        RefreshFilteredBorders();
+        SelectedBorder = vm;
+        StatusMessage = $"Borde '{vm.Name}' duplicado a partir de '{SelectedBorder.Name}'.";
+    }
+
+    [RelayCommand]
+    private async Task PickBorderFillColorAsync()
+    {
+        if (SelectedBorder is null)
+        {
+            return;
+        }
+
+        var initial = _schemeService.ResolveColor(_schemeDocument, SelectedBorder.FillOrTintColorText)?.ToRgbaString()
+            ?? SelectedBorder.FillOrTintColorText;
+        var picked = await _dialogService.ShowColorPickerDialogAsync(initial);
+        if (!string.IsNullOrWhiteSpace(picked))
+        {
+            SelectedBorder.FillOrTintColorText = picked;
+        }
+    }
+
+    [RelayCommand]
+    private async Task PickBorderOutlineColorAsync()
+    {
+        if (SelectedBorder is null)
+        {
+            return;
+        }
+
+        var initial = _schemeService.ResolveColor(_schemeDocument, SelectedBorder.OutlineColorText)?.ToRgbaString()
+            ?? SelectedBorder.OutlineColorText;
+        var picked = await _dialogService.ShowColorPickerDialogAsync(initial);
+        if (!string.IsNullOrWhiteSpace(picked))
+        {
+            SelectedBorder.OutlineColorText = picked;
+        }
+    }
+
+    [RelayCommand]
+    private void UseWhiteTintImageForBorder()
+    {
+        if (SelectedBorder is null)
+        {
+            return;
+        }
+
+        SelectedBorder.StyleKind = SchemeBorderStyleKind.ScalableImage;
+        SelectedBorder.ImageName = "White";
+        if (string.IsNullOrWhiteSpace(SelectedBorder.FillOrTintColorText))
+        {
+            SelectedBorder.FillOrTintColorText = "TanDark";
+        }
+    }
+
+    [RelayCommand]
+    private async Task PickBorderImageAsync()
+    {
+        if (SelectedBorder is null || _filePickerService is null)
+        {
+            return;
+        }
+
+        var sourceFile = _filePickerService.PickMediaFile(isGif: false);
+        if (string.IsNullOrWhiteSpace(sourceFile))
+        {
+            return;
+        }
+
+        var imported = await _hudScreenService.ImportMediaAssetAsync(_project, sourceFile);
+        if (imported.IsFailure || imported.Value is null)
+        {
+            await _dialogService.ShowMessageAsync(
+                "Error al importar imagen 9-slice",
+                imported.ErrorMessage ?? "No se pudo importar el archivo PNG seleccionado.",
+                isError: true);
+            return;
+        }
+
+        SelectedBorder.StyleKind = SchemeBorderStyleKind.ScalableImage;
+        SelectedBorder.ImageName = imported.Value.VguiImageValue;
+        if (string.IsNullOrWhiteSpace(SelectedBorder.FillOrTintColorText))
+        {
+            SelectedBorder.FillOrTintColorText = "White";
+        }
+
+        StatusMessage = $"Imagen '{imported.Value.VguiImageValue}' importada para el borde '{SelectedBorder.Name}'.";
+    }
+
     [RelayCommand]
     private async Task PickSelectedColorAsync(SchemeColorItemViewModel? target)
     {
@@ -542,7 +1027,22 @@ public sealed partial class ClientSchemeEditorViewModel : ObservableObject
             }
         }
 
-        if (updatedColors == 0 && updatedFonts == 0)
+        var updatedBorders = 0;
+        foreach (var borderItem in _allBorders)
+        {
+            if (!borderItem.IsModified)
+            {
+                continue;
+            }
+
+            if (_schemeService.UpdateBorder(_schemeDocument, borderItem.Name, borderItem.ToUpdateRequest()))
+            {
+                borderItem.ResetModifiedFlag();
+                updatedBorders++;
+            }
+        }
+
+        if (updatedColors == 0 && updatedFonts == 0 && updatedBorders == 0 && !_hasPendingBorderStructuralChanges)
         {
             StatusMessage = "No hay cambios pendientes por aplicar.";
             return true;
@@ -556,6 +1056,12 @@ public sealed partial class ClientSchemeEditorViewModel : ObservableObject
                 saveResult.ErrorMessage ?? "Ocurrió un error al guardar los estilos del HUD.",
                 isError: true);
             return false;
+        }
+
+        _hasPendingBorderStructuralChanges = false;
+        foreach (var borderItem in _allBorders)
+        {
+            borderItem.RefreshPreview();
         }
 
         await _onAppliedAsync();

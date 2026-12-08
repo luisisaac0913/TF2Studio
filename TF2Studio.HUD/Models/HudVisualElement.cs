@@ -243,6 +243,7 @@ public sealed class HudVisualElement
     public bool IsRootScreenLocked { get; set; }
     public bool IsPositionLocked { get; set; }
     public bool IsNestedChild { get; set; }
+    public bool ProportionalToParent { get; set; }
     public string? ParentContainerId { get; set; }
     public HudVisualElement? ParentContainerElement { get; set; }
     public double ParentOffsetX { get; set; }

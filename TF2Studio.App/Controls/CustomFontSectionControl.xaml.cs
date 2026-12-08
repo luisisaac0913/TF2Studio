@@ -25,6 +25,13 @@ public partial class CustomFontSectionControl : UserControl
             typeof(CustomFontSectionControl),
             new PropertyMetadata(null));
 
+    public static readonly DependencyProperty ShowFontSizeProperty =
+        DependencyProperty.Register(
+            nameof(ShowFontSize),
+            typeof(bool),
+            typeof(CustomFontSectionControl),
+            new PropertyMetadata(true));
+
     public CustomFontSectionControl()
     {
         InitializeComponent();
@@ -40,6 +47,12 @@ public partial class CustomFontSectionControl : UserControl
     {
         get => (ICommand?)GetValue(ImportCommandProperty);
         set => SetValue(ImportCommandProperty, value);
+    }
+
+    public bool ShowFontSize
+    {
+        get => (bool)GetValue(ShowFontSizeProperty);
+        set => SetValue(ShowFontSizeProperty, value);
     }
 }
 
