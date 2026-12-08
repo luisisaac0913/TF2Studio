@@ -762,3 +762,165 @@ Implementación completa de la Rama 2 de `docs/PLAN_SIGUIENTE_NIVEL.md`:
 - Nuevas pruebas unitarias en `TF2Studio.Tests/Phase28ExpansionAndScopeTests.cs` (catálogo `spectator` / `mvm_status`, carga *minmode*, localización de vista previa, guardado *lossless* con `[$WIN32]`/`[$X360]`/comentarios/`scripts/hudlayout.res`, ausencia de marcador `"Chat IA"` y detección/validación/argumentos en `StudioMdlCompilerService`).
 - `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **0 advertencias, 0 errores**.
 - `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **226/226 pruebas superadas** (`0` con error, `0` omitidas).
+
+---
+
+## Fase 29 — Responsividad UI/UX y Paneles Colapsables (`feat/expansion-y-cierre-alcance`)
+
+### Cambios realizados
+
+- [x] **Estado responsivo y paneles laterales colapsables en ViewModels (`WorkspaceResponsiveState.cs`, `ResponsiveWidthBehavior.cs`, `HudWorkspaceViewModel.cs`, `ModelWorkspaceViewModel.cs`):**
+  - Añadido `WorkspaceResponsiveState` en `TF2Studio.Application` y comportamiento adjunto `ResponsiveWidthBehavior` para propagar `ViewportWidth` sin code-behind y activar `IsCompactHeader` por debajo de `1120 px`.
+  - Añadidas propiedades `IsLeftPanelCollapsed`, `IsRightPanelCollapsed`, `IsCompactHeader` y comandos `ToggleLeftPanelCommand` / `ToggleRightPanelCommand` tanto en `HudWorkspaceViewModel` como en `ModelWorkspaceViewModel`.
+- [x] **Cabecera, paneles colapsables y dock flotante responsivos en `HudWorkspaceView.xaml`:**
+  - Reestructurada la cabecera superior en un `Grid` con columna izquierda adaptable (recorte limpio en `Project.Name` con `ToolTip`) para evitar superposiciones sobre menús, y compacto automático a ícono + `ToolTip` en `Tema`, `Deshacer` y `Rehacer` en ventanas estrechas (`960×640`).
+  - Añadidos botones discretos para minimizar los paneles izquierdo y derecho junto con pestañas flotantes en los bordes del lienzo (`Panel` e `Inspector`) para restaurarlos en un clic, además de ajuste de ancho en modo compacto.
+  - Reemplazado el contenedor rígido del dock flotante inferior (y de alineación múltiple) por `WrapPanel` centrado para que `Zoom` y el selector `16:9 / 16:10 / 4:3` nunca queden recortados.
+- [x] **Layout fluido en `ModelWorkspaceView.xaml`, `HomeView.xaml`, `ModelSelectorView.xaml` y `MainWindow.xaml`:**
+  - Ajustadas las columnas de `ModelWorkspaceView.xaml` con paneles laterales colapsables/compactables (`Width="Auto"` + `MinWidth="320"` central), pestañas flotantes (`Modelos` y `Acciones`), `HorizontalScrollBarVisibility="Disabled"`, `TextWrapping="Wrap"` en avisos y `ToolTip` en rutas largas (`StudioMdlPath`, `SelectedQcFilePath`, `RelativeMdlPath`).
+  - Revisadas `HomeView.xaml` (botones adaptables con `TextWrapping="Wrap"` y `ScrollViewer`) y `ModelSelectorView.xaml` (tarjetas fluidas `*` dentro de `ScrollViewer` en lugar de anchos fijos `350`), y establecido `MinWidth="860"` / `MinHeight="560"` en `MainWindow.xaml`.
+
+### Verificación
+
+- `MainWindow.xaml`, `HomeView.xaml`, `ModelSelectorView.xaml`, `HudWorkspaceView.xaml` y `ModelWorkspaceView.xaml` verificados con UTF-8 con BOM (`BOM=True`).
+- Nuevas pruebas unitarias en `TF2Studio.Tests/Phase29ResponsiveUiTests.cs` (`WorkspaceResponsiveState`, propiedades/comandos de colapso y modo compacto en ViewModels, codificación BOM, `MinWidth="860"` / `MinHeight="560"` y estructura fluida de las vistas).
+- `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **0 advertencias, 0 errores**.
+- `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **229/229 pruebas superadas** (`0` con error, `0` omitidas).
+
+---
+
+## Fase 30 — Ocultamiento correcto de `FindAGameButton` / `MMDashboard` sobre pantalla de carga (`feat/expansion-y-cierre-alcance`)
+
+### Diagnóstico raíz
+
+- En `Templates/DefaultTF2/resource/ui/matchmakingdashboard.res`, `toonhud/resource/ui/matchmakingdashboard.res` y `jullxhud/resource/ui/matchmakingdashboard.res`, `TopBar` usa `"pinCorner" "2"` (`PIN_BOTTOMLEFT`) y `"autoResize" "1"`, mientras `FindAGameButton` usa `"pinCorner" "3"` (`PIN_BOTTOMRIGHT`) y `MMDashboard` usa `"collapsed_height" "0"` para deslizarse y ocultarse cuando TF2 colapsa la cabecera en pantalla de carga o en partida.
+- `HudScreenParser` sobrescribía `"pinCorner"` y `"autoResize"` de `TopBar` (y `pinCorner` de `FindAGameButton`) a `"0"` tanto en `SyncMatchmakingDashboardBounds` como en `ClearAnchoringOnManualMove`, impidiendo el colapso nativo en VGUI2.
+- Además, al mover `FindAGameButton` / `TopBar` hacia abajo (`ypos > 0` o `tall > 35`), `SyncMatchmakingDashboardBounds` forzaba `"zpos" "2"` en `MMDashboard` incluso cuando `mainmenuoverride.res` no tiene un fondo opaco (estilo `jullxhud`, donde corresponde `"zpos" "-1"`), y en HUDs derivados de `Templates/DefaultTF2/` dejaba `TFStatsSummary` (`resource/ui/statsummary.res`) en `zpos` implícito `0` por debajo de `MMDashboard` (`"2"`).
+
+### Cambios realizados
+
+- [x] **Preservación de anclaje VGUI2 y orden `zpos` inteligente (`HudScreenParser.cs`):**
+  - Preservados `"pinCorner" "2"` y `"autoResize" "1"` en `TopBar` (y `"pinCorner" "3"` / `"autoResize" "0"` en sus hijos como `FindAGameButton`) manteniendo `"mouseinputenabled" "1"` y `"collapsed_height" "0"` en `MMDashboard`.
+  - Calculado `zpos` contextual de `MMDashboard` (`ResolveMovedMatchmakingDashboardZPos`): usa `"-1"` cuando `mainmenuoverride.res` carece de `Background`/`ColorOverlay` activos (estilo `jullxhud`) o `"2"` cuando existen para seguir visible y clicable sobre fondos estacionales/personalizados.
+- [x] **Prioridad de `TFStatsSummary` en pantalla de carga (`HudScreenService.cs`):**
+  - Añadido `SyncStatSummaryZOrderForMatchmakingDashboardAsync` al guardar `matchmakingdashboard.res`: cuando `MMDashboard` está desplazado/expandido con `zpos >= 0`, garantiza sin pérdida en `resource/ui/statsummary.res` que `TFStatsSummary` tenga `zpos >= 10` (por encima de `MMDashboard`), dejando intacto `statsummary.res` en cualquier otro caso.
+
+### Verificación
+
+- Actualizadas aserciones de `TopBar`/`FindAGameButton` en `TF2Studio.Tests/Phase17LockHideAndTopBarTests.cs` y añadidas pruebas dedicadas en `TF2Studio.Tests/Phase30FindAGameLoadingScreenTests.cs` (plantilla base con `mainmenuoverride.res` + `statsummary.res`, esquema `jullxhud` sin `Background` con recuperación de `pinCorner="2"` y edición horizontal en barra superior).
+- `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **0 advertencias, 0 errores**.
+- `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **232/232 pruebas superadas** (`0` con error, `0` omitidas).
+
+---
+
+## Fase 31 — Sonidos Globales de Botones (`Hover` y `Clic`) (`feat/expansion-y-cierre-alcance`)
+
+### Cambios realizados
+
+- [x] **Modelo y persistencia en `.tf2studio.json` (`ProjectExtrasConfig.cs`):**
+  - Añadidas `ButtonHoverWavPath` (`sound/ui/buttonrollover.wav`) y `ButtonClickWavPath` (`sound/ui/buttonclick.wav`) en `HitsoundSettings` (con clonación en `Clone()`).
+- [x] **Validación, auto-conversión PCM 16-bit, exportación y restauración (`Tf2AudioAssetService.cs`, `HudScreenService.cs`):**
+  - Generalizado `Tf2AudioAssetService` con `Tf2AudioSlot` (`Hitsound`, `Killsound`, `ButtonHover`, `ButtonClick`) y rutas `ButtonHoverRelativePath` (`sound/ui/buttonrollover.wav`) / `ButtonClickRelativePath` (`sound/ui/buttonclick.wav`) manteniendo retrocompatibilidad de sobrecargas previas.
+  - Reutilizado el conversor a WAV PCM 16-bit (`44100/22050/11025 Hz`) al importar, reproducción en memoria (`BuildPreviewWavBytes` / `SoundPlayer`), y eliminación limpia de `sound/ui/` al restaurar original.
+  - Añadidos ambos archivos a `ValidateHudForExportAsync` y `CleanOrphanedMediaAndAudioFiles` en `HudScreenService.cs` para garantizar su copia dentro de `tf/custom/<hud>/sound/ui/` y su limpieza en `Instalar en TF2` al restaurar originales.
+- [x] **UI Blanco y Negro y ViewModel (`ProjectExtrasViewModel.cs`, `ProjectExtrasWindow.xaml`):**
+  - Añadida tarjeta `"Sonidos globales de botones (Hover y Clic)"` en la pestaña *Sonidos* con botones **Elegir .wav...**, **▶ Probar** y **Restaurar original** para Hover y Clic, estado de compatibilidad y nota sobre aplicación en menús y comportamiento en servidores `sv_pure 1`.
+
+### Verificación
+
+- `ProjectExtrasWindow.xaml` verificado con UTF-8 con BOM (`BOM=True`).
+- Añadidas pruebas unitarias en `TF2Studio.Tests/Phase31ButtonSoundsTests.cs` (auto-conversión a PCM 16-bit 44100 Hz y guardado en `sound/ui/buttonrollover.wav` y `sound/ui/buttonclick.wav`, persistencia en `.tf2studio.json`, exportación a `tf/custom/<hud>/sound/ui/` y limpieza al restaurar original).
+- `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **0 advertencias, 0 errores**.
+- `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **235/235 pruebas superadas** (`0` con error, `0` omitidas).
+
+---
+
+## Fase 32 — Vista Previa Real VPK y Estado Visual Atenuado en Sonidos (`feat/expansion-y-cierre-alcance`)
+
+### Cambios realizados
+
+- [x] **Vista previa real desde `tf2_sound_misc_dir.vpk` y reproducción segura (`Tf2AudioAssetService.cs`, `WaveAudioPreviewService.cs`, `ProjectExtrasViewModel.cs`, `HudWorkspaceViewModel.cs`):**
+  - Añadidos `HasCustomProjectAudio`, `CanPlayPreview` y `ResolveAudioBytesForPreview` en `Tf2AudioAssetService` para resolver sonidos personalizados del proyecto o extraer bajo demanda los `.wav` originales desde `tf2_sound_misc_dir.vpk` (`sound/ui/hitsound.wav`, `sound/ui/killsound.wav`, `sound/ui/buttonrollover.wav`, `sound/ui/buttonclick.wav`).
+  - Integrado `ITf2InstallationService` + `VpkDirectoryReader.ReadEntryBytes` en `ProjectExtrasViewModel` eliminando el tono sintetizado de relleno y manteniendo el `MemoryStream` / `SoundPlayer` vivos en `WaveAudioPreviewService` hasta iniciar otra reproducción o cerrar la ventana (con error explícito si el buffer no es WAV PCM válido).
+- [x] **Estados habilitado/atenuado claros en UI (`Controls.xaml`, `ProjectExtrasWindow.xaml`):**
+  - Añadido trigger `IsEnabled="False"` con `Opacity="0.38"` en `PrimaryActionButtonStyle`, `SecondaryActionButtonStyle` y `PillToolButtonStyle` en `Controls.xaml`.
+  - Vinculados `Quitar` (`HasHitsound` / `HasKillsound`), `Restaurar original` (`HasButtonHoverSound` / `HasButtonClickSound`) y `▶ Escuchar` / `▶ Probar` (`CanPlayHitsoundPreview` / `CanPlayKillsoundPreview` / `CanPlayButtonHoverPreview` / `CanPlayButtonClickPreview` con `ToolTip` dinámico).
+  - Atenuados (`Opacity="0.45"`, `IsEnabled="False"`) los bloques de sliders de Hitsound y Killsound cuando `Activado` está desmarcado.
+
+### Verificación
+
+- `ProjectExtrasWindow.xaml` y `Controls.xaml` verificados con UTF-8 con BOM (`BOM=True`).
+- Ampliadas las pruebas unitarias en `TF2Studio.Tests/Phase31ButtonSoundsTests.cs` (`CanPlayPreview`, `HasCustomProjectAudio`, respaldo desde VPK y generación de `tf_dingalingaling "1"` / `tf_dingalingaling_lasthit "1"` en `tf2studio_base.cfg` con PCM 16-bit).
+- `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **0 advertencias, 0 errores**.
+- `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **236/236 pruebas superadas** (`0` con error, `0` omitidas).
+
+---
+
+## Fase 33 — Blindaje de Ciclo de Vida y `DialogResult` en Ventanas Modales (`feat/expansion-y-cierre-alcance`)
+
+### Causa raíz localizada
+
+- `GlobalSettingsWindow.xaml.cs` se suscribía a `HudWorkspaceViewModel.GlobalSettingsCloseRequested` (instancia viva durante toda la sesión del workspace HUD) y **ninguna** de las 9 ventanas modales (`*.xaml.cs`) desuscribía el evento de cierre del ViewModel al cerrarse la ventana (`Closed`). Al abrir **Ajustes globales** por segunda vez, el callback seguía apuntando a la ventana ya cerrada y ejecutaba `DialogResult = accepted; Close();` sobre una instancia cerrada, provocando `System.InvalidOperationException`.
+- Adicionalmente, todas las ventanas modales llamaban a `DialogResult = accepted;` seguido de un `Close()` redundante y sin control de reentrancia ni verificación de estado modal activo (`IsLoaded && IsVisible && ComponentDispatcher.IsThreadModal`).
+
+### Cambios realizados
+
+- [x] **Máquina de estados pura de cierre modal (`TF2Studio.Application/Common/ModalDialogCloseGuard.cs`):**
+  - Centraliza la protección ante cierres duplicados (`HasHandledClose`), ventanas no cargadas/ocultas, cierres en progreso o ya cerradas (`IsClosing`/`IsClosed`) y distinción entre `SetDialogResult` (modal activo) y `CloseWindow` (no modal).
+- [x] **Enlazador compartido del ciclo de vida WPF (`TF2Studio.App/Views/ModalDialogLifecycle.cs`):**
+  - Adjunta `DataContextChanged`, `Closing` y `Closed` en una única ruta compartida: verifica `window.IsLoaded && window.IsVisible && ComponentDispatcher.IsThreadModal`, asigna `DialogResult` una sola vez sin `Close()` redundante (con respaldo a `Close()` si captura `InvalidOperationException` o si no es modal) y desuscribe todos los eventos de ventana y del ViewModel en `Closed`.
+- [x] **Migración de las 9 ventanas modales y limpieza en `WpfDialogService`:**
+  - Actualizadas `GlobalSettingsWindow.xaml.cs`, `ProjectExtrasWindow.xaml.cs`, `ElementDetailWindow.xaml.cs`, `ClientSchemeEditorWindow.xaml.cs`, `ColorPickerWindow.xaml.cs`, `ConfirmDeleteWindow.xaml.cs`, `CreateProjectWindow.xaml.cs`, `ExportHudWindow.xaml.cs` y `RenameProjectWindow.xaml.cs` a `ModalDialogLifecycle.Attach<...>` manteniendo code-behind libre de lógica de negocio y el `StopAudioPreview()` en `ProjectExtrasWindow.OnClosing`.
+  - Desuscrito el manejador temporal `window.Closing` en `WpfDialogService.ShowProjectExtrasDialogAsync`.
+
+### Verificación
+
+- Añadidas pruebas unitarias y de contrato en `TF2Studio.Tests/Phase32ModalDialogLifecycleTests.cs` (`6` casos cubriendo `ModalDialogCloseGuard` y verificación sobre las 9 ventanas modales).
+- `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **0 advertencias, 0 errores**.
+- `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **242/242 pruebas superadas** (`0` con error, `0` omitidas).
+
+---
+
+## Fase 34 — Soporte Completo e Integrado de Fuentes Personalizadas (`.ttf` / `.otf`) (`feat/expansion-y-cierre-alcance`)
+
+### Cambios realizados
+
+- [x] **Importación lossless, registro `CustomFontFiles` y estilos `Fonts` (`ClientSchemeService.cs`):**
+  - Añadidos `GetProjectCustomFonts` (`resource/fonts/` + `CustomFontFiles` no nativas), `TryMatchProjectCustomFont`, `ImportCustomFont` (copia segura a `resource/fonts/<archivo_seguro>.ttf|.otf` evitando duplicados por contenido), `RegisterCustomFontFile` (siguiente índice numérico disponible con `"font"` y `"name"` real), `EnsureCustomSchemeFontStyle` (`TF2StudioCustom_<Nombre>_<Tamaño>` preservando tamaño/peso en `Fonts`) y vinculación en `ApplyGlobalSettings`.
+- [x] **Estado unificado MVVM para selectores de fuente (`CustomFontSelectorState.cs`, `CustomFontSectionControl.xaml(.cs)`):**
+  - Añadida la opción `Personalizada` en el índice `0` de los `ComboBox` principales (`AvailableFonts`, `AvailableGlobalFontFamilies`, `AvailableFamilies`) justo antes de las opciones TF2.
+  - Añadido bloque colapsable reutilizable en **Inspector derecho** ([HudWorkspaceView.xaml](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.App/Views/HudWorkspaceView.xaml)), **Editar en detalle...** ([ElementDetailWindow.xaml](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.App/Views/ElementDetailWindow.xaml)), **Ajustes globales del HUD** ([GlobalSettingsWindow.xaml](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.App/Views/GlobalSettingsWindow.xaml)) y **Colores y Fuentes del HUD** ([ClientSchemeEditorWindow.xaml](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.App/Views/ClientSchemeEditorWindow.xaml)), con estado vacío claro (*"Sin fuentes cargadas"*) y botón **Cargar fuente (.ttf / .otf)...**.
+- [x] **Extracción real de familia tipográfica y vista previa en vivo (`Tf2FontRegistryService.cs`, `IFilePickerService` / `WpfFilePickerService.cs`):**
+  - Añadido `PickCustomFontFile` (`.ttf`/`.otf`), extracción del `FamilyName` real con `System.Windows.Media.GlyphTypeface` y recarga inmediata de `Tf2FontRegistryService` + `CanvasItems` y vista previa de `ClientSchemeEditorViewModel` al importar o cambiar fuente.
+
+### Verificación
+
+- Verificado **UTF-8 con BOM (`BOM=True`)** en `CustomFontSectionControl.xaml`, `HudWorkspaceView.xaml`, `ElementDetailWindow.xaml`, `GlobalSettingsWindow.xaml` y `ClientSchemeEditorWindow.xaml`.
+- Añadidas pruebas unitarias en `TF2Studio.Tests/Phase32CustomFontsTests.cs` (`6` casos cubriendo registro lossless en `CustomFontFiles`, creación/reutilización en `Fonts`, `Personalizada` en índice `0` y visibilidad colapsable, copia completa de `resource/fonts/` al exportar/instalar en TF2 y verificación de vistas XAML).
+- `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **0 advertencias, 0 errores**.
+- `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **248/248 pruebas superadas** (`0` con error, `0` omitidas).
+
+---
+
+## Fase 35 — Jerarquía Z Real para `FindAGameButton` / `MainMenuOverride` y Limpieza `*_360/` (`feat/expansion-y-cierre-alcance`)
+
+### Análisis comparativo y causa raíz
+
+- Comparando `Templates/DefaultTF2/`, `toonhud_YA1AXZXF/toonhud/`, `jullxhud/jullxhud/` y el HUD exportado `tf/custom/lolo/`:
+  - `Templates/DefaultTF2/` y `toonhud` dejan `MMDashboard` en `ypos "-5"` (`zpos "10001"`): al colapsar a `collapsed_height "0"`, `TopBar` (`pinCorner "2"`, `autoResize "1"`) sube fuera del borde superior de pantalla (`y < 0`), evitando verse en carga.
+  - Cuando `MMDashboard` baja (`ypos > 0`, p. ej. `jullxhud` en `"188"`), colapsar a `0` deja `TopBar` dentro de pantalla, por lo que `jullxhud` fija **`MMDashboard` en `zpos "-1"`** (por debajo de GameUI / `LoadingDialog` / `TFStatsSummary` en `zpos >= 0`) y omite `Background`/`ColorOverlay` en `MainMenuOverride`.
+  - En `tf/custom/lolo/`, la lógica previa colocaba `MMDashboard` en `zpos "2"` al detectar el bloque `Background` estacional de `DefaultTF2` en `mainmenuoverride.res`, haciendo que `MMDashboard` (`2`) quedara por encima de GameUI / `LoadingDialog` (`0`) durante la pantalla de carga.
+
+### Cambios realizados
+
+- [x] **Jerarquía Z probada (`MainMenuOverride -2` < `MMDashboard -1` < `LoadingDialog/StatSummary >= 0`) en `HudScreenParser.cs` y `HudScreenService.cs`:**
+  - En [HudScreenParser.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.HUD/Screens/HudScreenParser.cs), todo `MMDashboard` desplazado/expandido usa **`zpos "-1"`** con `collapsed_height "0"`, `resize_time "0"`, `TopBar` en `pinCorner "2"` / `autoResize "1"` / `mouseinputenabled "1"`.
+  - En [HudScreenService.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.HUD/Services/HudScreenService.cs), `SyncMainMenuAndLoadingHierarchyForDashboardAsync` y `SyncMainMenuZOrderWithMovedDashboardAsync` ajustan sin pérdida `MainMenuOverride` a **`zpos "-2"`** cuando `MMDashboard` baja (`zpos -1`) para preservar visibilidad y clic de `FindAGameButton` incluso con fondos estacionales/personalizados en el Menú principal, manteniendo `LoadingDialog` / `TFStatsSummary` en `>= 0` (restaurando `MainMenuOverride` a `"0"` si `MMDashboard` regresa arriba).
+- [x] **Exclusión de carpetas oficiales Xbox 360 (`HudImportDiagnostics.cs`):**
+  - Añadidas `"build_menu_360"` y `"disguise_menu_360"` a `StandardResourceUiSubfolders` en [HudImportDiagnostics.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.HUD/Screens/HudImportDiagnostics.cs).
+
+### Verificación
+
+- Actualizadas aserciones en `TF2Studio.Tests/Phase17LockHideAndTopBarTests.cs` y ampliado `TF2Studio.Tests/Phase30FindAGameLoadingScreenTests.cs` (`5` casos cubriendo jerarquía `-2 < -1 < 0`, preservación tras editar `mainmenuoverride.res` y exclusión `build_menu_360/` + `disguise_menu_360/`).
+- `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **0 advertencias, 0 errores**.
+- `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **250/250 pruebas superadas** (`0` con error, `0` omitidas).

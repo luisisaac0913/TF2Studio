@@ -8,30 +8,15 @@ namespace TF2Studio.App.Views;
 /// </summary>
 public partial class GlobalSettingsWindow : FluentWindow
 {
-    private HudWorkspaceViewModel? _subscribedViewModel;
-
     public GlobalSettingsWindow()
     {
         InitializeComponent();
-        DataContextChanged += (_, args) =>
-        {
-            if (_subscribedViewModel is not null)
+        ModalDialogLifecycle.Attach<HudWorkspaceViewModel>(
+            this,
+            (vm, onClose) =>
             {
-                _subscribedViewModel.GlobalSettingsCloseRequested -= OnCloseRequested;
-            }
-
-            _subscribedViewModel = args.NewValue as HudWorkspaceViewModel;
-            if (_subscribedViewModel is not null)
-            {
-                _subscribedViewModel.GlobalSettingsCloseRequested += OnCloseRequested;
-            }
-        };
-    }
-
-    private void OnCloseRequested(bool accepted)
-    {
-        DialogResult = accepted;
-        Close();
+                vm.GlobalSettingsCloseRequested += onClose;
+                return () => vm.GlobalSettingsCloseRequested -= onClose;
+            });
     }
 }
-

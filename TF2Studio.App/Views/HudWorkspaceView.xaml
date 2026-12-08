@@ -13,7 +13,9 @@
              behaviors:CanvasKeyboardShortcutsBehavior.CopyCommand="{Binding CopySelectedElementCommand}"
              behaviors:CanvasKeyboardShortcutsBehavior.PasteCommand="{Binding PasteElementCommand}"
              behaviors:CanvasKeyboardShortcutsBehavior.DuplicateCommand="{Binding DuplicateSelectedElementCommand}"
-             behaviors:CanvasKeyboardShortcutsBehavior.NudgeCommand="{Binding NudgeSelectedElementCommand}">
+             behaviors:CanvasKeyboardShortcutsBehavior.NudgeCommand="{Binding NudgeSelectedElementCommand}"
+             behaviors:ResponsiveWidthBehavior.IsEnabled="True"
+             behaviors:ResponsiveWidthBehavior.ObservedWidth="{Binding ViewportWidth, Mode=TwoWay}">
     <UserControl.InputBindings>
         <KeyBinding Key="S" Modifiers="Control" Command="{Binding SaveCommand}" />
         <KeyBinding Key="Z" Modifiers="Control" Command="{Binding UndoCommand}" />
@@ -22,95 +24,42 @@
 
     <Grid Background="{DynamicResource WorkspaceDottedBackgroundBrush}">
         <Grid.RowDefinitions>
-            <RowDefinition Height="52" />
+            <RowDefinition Height="Auto" MinHeight="52" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- Cabecera única superior (52 px) -->
+        <!-- Cabecera única superior responsiva (sin superposiciones al reducir ancho) -->
         <Border Grid.Row="0"
                 Background="{DynamicResource SurfaceBrush}"
                 BorderBrush="{DynamicResource BorderBrush}"
                 BorderThickness="0,0,0,1"
-                Padding="16,0">
-            <DockPanel LastChildFill="True">
-                <!-- Derecha: píldora tema, Deshacer, Rehacer, Instalar en TF2, Guardar -->
-                <StackPanel DockPanel.Dock="Right"
-                            Orientation="Horizontal"
-                            VerticalAlignment="Center">
-                    <ui:Button Style="{StaticResource ThemePillButtonStyle}"
-                               Command="{Binding ToggleThemeCommand}"
-                               ToolTip="Alternar entre Tema Claro y Tema Oscuro"
-                               Padding="10,5"
-                               Margin="0,0,8,0">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Ellipse Width="8"
-                                     Height="8"
-                                     Fill="{DynamicResource ThemePillDotBrush}"
-                                     Margin="0,0,6,0"
-                                     VerticalAlignment="Center" />
-                            <TextBlock Text="{Binding ActiveThemeLabel}"
-                                       FontSize="12"
-                                       FontWeight="SemiBold"
-                                       Foreground="{DynamicResource TextPrimaryBrush}"
-                                       VerticalAlignment="Center" />
-                        </StackPanel>
-                    </ui:Button>
+                Padding="12,6">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" MinWidth="180" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
 
-                    <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
-                               Content="Deshacer"
-                               Command="{Binding UndoCommand}"
-                               ToolTip="Deshacer (Ctrl+Z)"
-                               FontSize="12"
-                               Padding="11,6"
-                               Margin="0,0,6,0" />
-                    <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
-                               Content="Rehacer"
-                               Command="{Binding RedoCommand}"
-                               ToolTip="Rehacer (Ctrl+Y)"
-                               FontSize="12"
-                               Padding="11,6"
-                               Margin="0,0,8,0" />
-                    <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
-                               Command="{Binding InstallToTf2DirectCommand}"
-                               ToolTip="{Binding Tf2InstallButtonTooltip}"
-                               FontSize="12"
-                               Padding="12,6"
-                               Margin="0,0,8,0">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Ellipse Width="7"
-                                     Height="7"
-                                     Margin="0,0,7,0"
-                                     VerticalAlignment="Center">
-                                <Ellipse.Style>
-                                    <Style TargetType="Ellipse">
-                                        <Setter Property="Fill" Value="{DynamicResource WarningBrush}" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsTf2Configured}" Value="True">
-                                                <Setter Property="Fill" Value="{DynamicResource SuccessBrush}" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Ellipse.Style>
-                            </Ellipse>
-                            <TextBlock Text="Instalar en TF2" VerticalAlignment="Center" />
-                        </StackPanel>
-                    </ui:Button>
-                    <ui:Button Style="{StaticResource PrimaryActionButtonStyle}"
-                               Icon="{ui:SymbolIcon Save24}"
-                               Content="Guardar"
-                               Command="{Binding SaveCommand}"
-                               ToolTip="Guardar cambios en el archivo .res (Ctrl+S)"
-                               FontSize="12.5"
-                               Padding="14,6" />
-                </StackPanel>
+                <!-- Izquierda: badge T2 + nombre del proyecto (con recorte limpio) + píldora HUD + menú -->
+                <Grid Grid.Column="0"
+                      HorizontalAlignment="Left"
+                      VerticalAlignment="Center"
+                      Margin="0,0,10,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
 
-                <!-- Izquierda: badge T2 + nombre del proyecto + píldora HUD + menú -->
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Border Width="28"
+                    <Border Grid.Column="0"
+                            Width="28"
                             Height="28"
                             Background="{DynamicResource AccentBrush}"
                             CornerRadius="8"
-                            Margin="0,0,10,0">
+                            Margin="0,0,8,0">
                         <TextBlock Text="T2"
                                    FontSize="12"
                                    FontWeight="Bold"
@@ -119,41 +68,48 @@
                                    VerticalAlignment="Center" />
                     </Border>
 
-                    <TextBlock Text="{Binding Project.Name}"
+                    <TextBlock Grid.Column="1"
+                               Text="{Binding Project.Name}"
                                FontSize="15"
                                FontWeight="SemiBold"
                                Foreground="{DynamicResource TextPrimaryBrush}"
                                VerticalAlignment="Center"
-                               MaxWidth="180"
-                               TextTrimming="CharacterEllipsis" />
+                               MaxWidth="165"
+                               TextTrimming="CharacterEllipsis"
+                               ToolTip="{Binding Project.Name}" />
 
-                    <Border Background="{DynamicResource SurfaceSubCardBrush}"
+                    <Border Grid.Column="2"
+                            Background="{DynamicResource SurfaceSubCardBrush}"
                             BorderBrush="{DynamicResource BorderBrush}"
                             BorderThickness="1"
                             CornerRadius="7"
                             Padding="7,2"
                             Margin="8,0,0,0"
-                            VerticalAlignment="Center">
+                            VerticalAlignment="Center"
+                            Visibility="{Binding IsCompactHeader, Converter={StaticResource InverseBoolToVisibilityConverter}}">
                         <TextBlock Text="HUD"
                                    FontSize="10.5"
                                    FontWeight="SemiBold"
                                    Foreground="{DynamicResource TextSecondaryBrush}" />
                     </Border>
 
-                    <TextBlock Text="· Sin guardar"
+                    <TextBlock Grid.Column="3"
+                               Text="· Sin guardar"
                                FontSize="12"
                                Foreground="{DynamicResource WarningBrush}"
                                VerticalAlignment="Center"
                                Margin="8,0,0,0"
                                Visibility="{Binding HasUnsavedChanges, Converter={StaticResource BoolToVisibilityConverter}}" />
 
-                    <Border Width="1"
+                    <Border Grid.Column="4"
+                            Width="1"
                             Height="20"
                             Background="{DynamicResource BorderBrush}"
-                            Margin="14,0,8,0"
+                            Margin="10,0,6,0"
                             VerticalAlignment="Center" />
 
-                    <Menu Background="Transparent"
+                    <Menu Grid.Column="5"
+                          Background="Transparent"
                           Foreground="{DynamicResource TextPrimaryBrush}"
                           VerticalAlignment="Center"
                           FontSize="13">
@@ -209,25 +165,138 @@
                                       Command="{Binding OpenProjectCfgPreviewCommand}" />
                         </MenuItem>
                     </Menu>
-                </StackPanel>
-            </DockPanel>
+                </Grid>
+
+                <!-- Derecha: acciones (en ancho estrecho Tema, Deshacer y Rehacer se compactan a ícono + ToolTip) -->
+                <WrapPanel Grid.Column="1"
+                           Orientation="Horizontal"
+                           VerticalAlignment="Center"
+                           HorizontalAlignment="Right">
+                    <ui:Button Style="{StaticResource ThemePillButtonStyle}"
+                               Command="{Binding ToggleThemeCommand}"
+                               ToolTip="Alternar entre Tema Claro y Tema Oscuro"
+                               Padding="9,5"
+                               Margin="0,0,6,0">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse Width="8"
+                                     Height="8"
+                                     Fill="{DynamicResource ThemePillDotBrush}"
+                                     Margin="0,0,6,0"
+                                     VerticalAlignment="Center" />
+                            <ui:SymbolIcon Symbol="WeatherMoon20"
+                                           FontSize="14"
+                                           VerticalAlignment="Center"
+                                           Visibility="{Binding IsCompactHeader, Converter={StaticResource BoolToVisibilityConverter}}" />
+                            <TextBlock Text="{Binding ActiveThemeLabel}"
+                                       FontSize="12"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                       VerticalAlignment="Center"
+                                       Visibility="{Binding IsCompactHeader, Converter={StaticResource InverseBoolToVisibilityConverter}}" />
+                        </StackPanel>
+                    </ui:Button>
+
+                    <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
+                               Command="{Binding UndoCommand}"
+                               ToolTip="Deshacer (Ctrl+Z)"
+                               FontSize="12"
+                               Padding="9,6"
+                               Margin="0,0,6,0">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <ui:SymbolIcon Symbol="ArrowUndo20" FontSize="14" VerticalAlignment="Center" />
+                            <TextBlock Text="Deshacer"
+                                       Margin="6,0,0,0"
+                                       VerticalAlignment="Center"
+                                       Visibility="{Binding IsCompactHeader, Converter={StaticResource InverseBoolToVisibilityConverter}}" />
+                        </StackPanel>
+                    </ui:Button>
+                    <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
+                               Command="{Binding RedoCommand}"
+                               ToolTip="Rehacer (Ctrl+Y)"
+                               FontSize="12"
+                               Padding="9,6"
+                               Margin="0,0,6,0">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <ui:SymbolIcon Symbol="ArrowRedo20" FontSize="14" VerticalAlignment="Center" />
+                            <TextBlock Text="Rehacer"
+                                       Margin="6,0,0,0"
+                                       VerticalAlignment="Center"
+                                       Visibility="{Binding IsCompactHeader, Converter={StaticResource InverseBoolToVisibilityConverter}}" />
+                        </StackPanel>
+                    </ui:Button>
+                    <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
+                               Command="{Binding InstallToTf2DirectCommand}"
+                               ToolTip="{Binding Tf2InstallButtonTooltip}"
+                               FontSize="12"
+                               Padding="10,6"
+                               Margin="0,0,6,0">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse Width="7"
+                                     Height="7"
+                                     Margin="0,0,6,0"
+                                     VerticalAlignment="Center">
+                                <Ellipse.Style>
+                                    <Style TargetType="Ellipse">
+                                        <Setter Property="Fill" Value="{DynamicResource WarningBrush}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsTf2Configured}" Value="True">
+                                                <Setter Property="Fill" Value="{DynamicResource SuccessBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Ellipse.Style>
+                            </Ellipse>
+                            <TextBlock Text="Instalar en TF2" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </ui:Button>
+                    <ui:Button Style="{StaticResource PrimaryActionButtonStyle}"
+                               Icon="{ui:SymbolIcon Save24}"
+                               Content="Guardar"
+                               Command="{Binding SaveCommand}"
+                               ToolTip="Guardar cambios en el archivo .res (Ctrl+S)"
+                               FontSize="12.5"
+                               Padding="12,6" />
+                </WrapPanel>
+            </Grid>
         </Border>
 
-        <!-- Espacio de trabajo sobre fondo punteado con paneles flotantes -->
-        <Grid Grid.Row="1" Margin="14,12">
+        <!-- Espacio de trabajo sobre fondo punteado con paneles flotantes colapsables -->
+        <Grid Grid.Row="1" Margin="12,10">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="248" />
-                <ColumnDefinition Width="14" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="14" />
-                <ColumnDefinition Width="284" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" MinWidth="320" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <!-- PANEL IZQUIERDO FLOTANTE: Pestañas Elementos / Capas a altura completa -->
+            <!-- PANEL IZQUIERDO FLOTANTE: Pestañas Elementos / Capas + botón colapsar -->
             <Border Grid.Column="0"
-                    Style="{StaticResource FloatingCardBorderStyle}">
-                <TabControl Style="{StaticResource UnderlineTabControlStyle}"
-                            Margin="4,6,4,6">
+                    Margin="0,0,12,0"
+                    Visibility="{Binding IsLeftPanelCollapsed, Converter={StaticResource InverseBoolToVisibilityConverter}}">
+                <Border.Style>
+                    <Style TargetType="Border" BasedOn="{StaticResource FloatingCardBorderStyle}">
+                        <Setter Property="Width" Value="248" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsCompactHeader}" Value="True">
+                                <Setter Property="Width" Value="214" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <Grid>
+                    <ui:Button Style="{StaticResource PillToolButtonStyle}"
+                               Command="{Binding ToggleLeftPanelCommand}"
+                               ToolTip="Minimizar panel izquierdo"
+                               Width="26"
+                               Height="26"
+                               Padding="0"
+                               HorizontalAlignment="Right"
+                               VerticalAlignment="Top"
+                               Margin="0,7,7,0"
+                               Panel.ZIndex="10">
+                        <ui:SymbolIcon Symbol="ChevronLeft20" FontSize="14" />
+                    </ui:Button>
+                    <TabControl Style="{StaticResource UnderlineTabControlStyle}"
+                                Margin="4,6,4,6">
                     <TabItem Header="Elementos">
                         <Grid Margin="6,8,6,6">
                             <Grid.RowDefinitions>
@@ -459,10 +528,11 @@
                         </Grid>
                     </TabItem>
                 </TabControl>
+                </Grid>
             </Border>
 
             <!-- ZONA CENTRAL: Lienzo visual flotando sobre papel punteado + dock flotante único inferior -->
-            <Grid Grid.Column="2">
+            <Grid Grid.Column="1">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
@@ -588,14 +658,14 @@
                                        Foreground="{DynamicResource AccentBrush}"
                                        VerticalAlignment="Center"
                                        Margin="0,0,12,0" />
-                            <StackPanel Orientation="Horizontal">
-                                <ui:Button Style="{StaticResource PillToolButtonStyle}" Content="Izquierda" Command="{Binding AlignLeftCommand}" FontSize="11.5" Padding="8,3" Margin="0,0,4,0" />
-                                <ui:Button Style="{StaticResource PillToolButtonStyle}" Content="Centro H" Command="{Binding AlignCenterHCommand}" FontSize="11.5" Padding="8,3" Margin="0,0,4,0" />
-                                <ui:Button Style="{StaticResource PillToolButtonStyle}" Content="Derecha" Command="{Binding AlignRightCommand}" FontSize="11.5" Padding="8,3" Margin="0,0,8,0" />
-                                <ui:Button Style="{StaticResource PillToolButtonStyle}" Content="Arriba" Command="{Binding AlignTopCommand}" FontSize="11.5" Padding="8,3" Margin="0,0,4,0" />
-                                <ui:Button Style="{StaticResource PillToolButtonStyle}" Content="Centro V" Command="{Binding AlignCenterVCommand}" FontSize="11.5" Padding="8,3" Margin="0,0,4,0" />
-                                <ui:Button Style="{StaticResource PillToolButtonStyle}" Content="Abajo" Command="{Binding AlignBottomCommand}" FontSize="11.5" Padding="8,3" />
-                            </StackPanel>
+                            <WrapPanel Orientation="Horizontal">
+                                <ui:Button Style="{StaticResource PillToolButtonStyle}" Content="Izquierda" Command="{Binding AlignLeftCommand}" FontSize="11.5" Padding="8,3" Margin="0,0,4,2" />
+                                <ui:Button Style="{StaticResource PillToolButtonStyle}" Content="Centro H" Command="{Binding AlignCenterHCommand}" FontSize="11.5" Padding="8,3" Margin="0,0,4,2" />
+                                <ui:Button Style="{StaticResource PillToolButtonStyle}" Content="Derecha" Command="{Binding AlignRightCommand}" FontSize="11.5" Padding="8,3" Margin="0,0,8,2" />
+                                <ui:Button Style="{StaticResource PillToolButtonStyle}" Content="Arriba" Command="{Binding AlignTopCommand}" FontSize="11.5" Padding="8,3" Margin="0,0,4,2" />
+                                <ui:Button Style="{StaticResource PillToolButtonStyle}" Content="Centro V" Command="{Binding AlignCenterVCommand}" FontSize="11.5" Padding="8,3" Margin="0,0,4,2" />
+                                <ui:Button Style="{StaticResource PillToolButtonStyle}" Content="Abajo" Command="{Binding AlignBottomCommand}" FontSize="11.5" Padding="8,3" Margin="0,0,0,2" />
+                            </WrapPanel>
                         </DockPanel>
                     </Border>
                 </StackPanel>
@@ -1034,13 +1104,58 @@
                             </Grid>
                 </Border>
 
-                <!-- Dock flotante único inferior: Puros íconos de herramientas + Zoom + Proporción -->
+                <!-- Botones flotantes en los bordes para restaurar paneles laterales colapsados -->
+                <Border Grid.Row="1"
+                        Style="{StaticResource FloatingDockBorderStyle}"
+                        Padding="3"
+                        HorizontalAlignment="Left"
+                        VerticalAlignment="Top"
+                        Margin="14,10,0,0"
+                        Panel.ZIndex="40"
+                        Visibility="{Binding IsLeftPanelCollapsed, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <ui:Button Style="{StaticResource PillToolButtonStyle}"
+                               Background="Transparent"
+                               BorderBrush="Transparent"
+                               Command="{Binding ToggleLeftPanelCommand}"
+                               ToolTip="Restaurar panel izquierdo (Elementos y Capas)"
+                               Padding="8,4">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <ui:SymbolIcon Symbol="ChevronRight20" FontSize="14" Margin="0,0,4,0" />
+                            <TextBlock Text="Panel" FontSize="11.5" FontWeight="SemiBold" />
+                        </StackPanel>
+                    </ui:Button>
+                </Border>
+
+                <Border Grid.Row="1"
+                        Style="{StaticResource FloatingDockBorderStyle}"
+                        Padding="3"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Top"
+                        Margin="0,10,14,0"
+                        Panel.ZIndex="40"
+                        Visibility="{Binding IsRightPanelCollapsed, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <ui:Button Style="{StaticResource PillToolButtonStyle}"
+                               Background="Transparent"
+                               BorderBrush="Transparent"
+                               Command="{Binding ToggleRightPanelCommand}"
+                               ToolTip="Restaurar inspector derecho"
+                               Padding="8,4">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="Inspector" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,4,0" />
+                            <ui:SymbolIcon Symbol="ChevronLeft20" FontSize="14" />
+                        </StackPanel>
+                    </ui:Button>
+                </Border>
+
+                <!-- Dock flotante único inferior responsivo: WrapPanel centrado para que Zoom y Proporción nunca se corten -->
                 <Border Grid.Row="2"
                         Style="{StaticResource FloatingDockBorderStyle}"
                         HorizontalAlignment="Center"
-                        Padding="7,6"
-                        Margin="0,12,0,0">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        Padding="8,6"
+                        Margin="0,10,0,0">
+                    <WrapPanel Orientation="Horizontal"
+                               VerticalAlignment="Center"
+                               HorizontalAlignment="Center">
                         <ui:Button Command="{Binding ActivateSelectionToolCommand}"
                                    ToolTip="Seleccionar y mover elementos"
                                    Width="34"
@@ -1236,17 +1351,55 @@
                                   DisplayMemberPath="Label"
                                   SelectedValue="{Binding SelectedAspectRatio, Mode=TwoWay}"
                                   ToolTip="Previsualizar posición del HUD en monitores 16:9, 16:10 y 4:3" />
-                    </StackPanel>
+                    </WrapPanel>
                 </Border>
             </Grid>
 
-            <!-- PANEL DERECHO FLOTANTE: Inspector del elemento seleccionado -->
-            <Border Grid.Column="4"
-                    Style="{StaticResource FloatingCardBorderStyle}"
-                    Padding="0">
-                <ScrollViewer VerticalScrollBarVisibility="Auto"
-                              HorizontalScrollBarVisibility="Disabled">
-                    <Grid Margin="16,14,16,16">
+            <!-- PANEL DERECHO FLOTANTE: Inspector del elemento seleccionado + botón colapsar -->
+            <Border Grid.Column="2"
+                    Margin="12,0,0,0"
+                    Padding="0"
+                    Visibility="{Binding IsRightPanelCollapsed, Converter={StaticResource InverseBoolToVisibilityConverter}}">
+                <Border.Style>
+                    <Style TargetType="Border" BasedOn="{StaticResource FloatingCardBorderStyle}">
+                        <Setter Property="Width" Value="284" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsCompactHeader}" Value="True">
+                                <Setter Property="Width" Value="252" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Border Grid.Row="0"
+                            BorderBrush="{DynamicResource BorderBrush}"
+                            BorderThickness="0,0,0,1"
+                            Padding="14,7,8,6">
+                        <DockPanel>
+                            <ui:Button DockPanel.Dock="Right"
+                                       Style="{StaticResource PillToolButtonStyle}"
+                                       Command="{Binding ToggleRightPanelCommand}"
+                                       ToolTip="Minimizar panel derecho"
+                                       Width="26"
+                                       Height="26"
+                                       Padding="0">
+                                <ui:SymbolIcon Symbol="ChevronRight20" FontSize="14" />
+                            </ui:Button>
+                            <TextBlock Text="INSPECTOR"
+                                       Style="{StaticResource PanelHeaderEyebrowStyle}"
+                                       VerticalAlignment="Center" />
+                        </DockPanel>
+                    </Border>
+
+                    <ScrollViewer Grid.Row="1"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled">
+                        <Grid Margin="16,12,16,16">
                         <StackPanel Visibility="{Binding HasSelectedItem, Converter={StaticResource BoolToVisibilityConverter}}">
                             <!-- Miga de pan Padre > Hijo + Volver al contenedor -->
                             <Border Visibility="{Binding HasBreadcrumbNavigation, Converter={StaticResource BoolToVisibilityConverter}}"
@@ -1623,9 +1776,12 @@
                                 <TextBlock Text="Tipo de fuente" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,5" />
                                 <ComboBox Style="{StaticResource PaperComboBoxStyle}"
                                           ItemsSource="{Binding AvailableFonts}"
-                                          Text="{Binding InspectorFont, UpdateSourceTrigger=PropertyChanged}"
+                                          Text="{Binding InspectorFontSelector.PrimaryText, UpdateSourceTrigger=PropertyChanged}"
                                           IsEditable="True"
-                                          Margin="0,0,0,11" />
+                                          Margin="0,0,0,8" />
+                                <controls:CustomFontSectionControl Selector="{Binding InspectorFontSelector}"
+                                                                   ImportCommand="{Binding ImportInspectorCustomFontCommand}"
+                                                                   Margin="0,0,0,11" />
                             </StackPanel>
 
                             <Grid Margin="0,0,0,11">
@@ -2080,8 +2236,9 @@
                                        TextAlignment="Center"
                                        TextWrapping="Wrap" />
                         </StackPanel>
-                    </Grid>
-                </ScrollViewer>
+                        </Grid>
+                    </ScrollViewer>
+                </Grid>
             </Border>
         </Grid>
     </Grid>

@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using TF2Studio.Core.Results;
 using TF2Studio.HUD.Models;
 using TF2Studio.HUD.Vdf;
 
@@ -36,6 +38,16 @@ public sealed record SchemeFontEntry(
 
 public sealed record CustomFontFileEntry(string Key, string RelativeFontPath, string? DeclaredName);
 
+public sealed record ProjectCustomFont(
+    string FamilyName,
+    string RelativeFontPath,
+    string? FullFilePath,
+    string? CustomFontFileKey);
+
+public sealed record CustomFontImportResult(
+    ProjectCustomFont CustomFont,
+    bool WasAlreadyRegistered);
+
 public sealed record BorderPreviewInfo(
     bool HasBorder,
     HudColor BorderColor,
@@ -54,6 +66,20 @@ public sealed record BorderPreviewInfo(
 /// </summary>
 public sealed class ClientSchemeService
 {
+    public const string CustomFontOptionLabel = "Personalizada";
+    public const string CustomSchemeFontPrefix = "TF2StudioCustom_";
+
+    private static readonly HashSet<string> BuiltInTf2CustomFontPaths =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            "resource/tf.ttf",
+            "resource/tfd.ttf",
+            "resource/tf2.ttf",
+            "resource/tf2secondary.ttf",
+            "resource/tf2professor.ttf",
+            "resource/tf2build.ttf",
+            "resource/ocra.ttf"
+        };
     private static readonly string[] GlobalFontColorKeys =
     [
         "HudWhite",
@@ -252,6 +278,494 @@ public sealed class ClientSchemeService
 
         return families;
     }
+
+    public IReadOnlyList<string> GetPresetSchemeFontKeys(VdfDocument? schemeDocument) =>
+        GetSchemeFontKeys(schemeDocument)
+            .Where(k => !k.StartsWith(CustomSchemeFontPrefix, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+    public IReadOnlyList<string> GetPresetFontFamilies(
+        VdfDocument? schemeDocument,
+        IReadOnlyList<ProjectCustomFont>? customFonts = null)
+    {
+        var excludedFamilies = new HashSet<string>(
+            (customFonts ?? []).Select(f => f.FamilyName).Where(n => !string.IsNullOrWhiteSpace(n)),
+            StringComparer.OrdinalIgnoreCase);
+
+        var families = new List<string>();
+        foreach (var fam in CommonFontFamilies)
+        {
+            if (!excludedFamilies.Contains(fam) && !families.Contains(fam, StringComparer.OrdinalIgnoreCase))
+            {
+                families.Add(fam);
+            }
+        }
+
+        var fontsBlock = schemeDocument?.FirstRootBlock?.FindBlock("Fonts");
+        if (fontsBlock is not null)
+        {
+            foreach (var fontBlock in fontsBlock.Blocks)
+            {
+                var firstSub = fontBlock.Blocks.FirstOrDefault();
+                var name = firstSub?.GetPropertyValue("name")?.Trim();
+                if (!string.IsNullOrWhiteSpace(name) &&
+                    !excludedFamilies.Contains(name) &&
+                    !families.Contains(name, StringComparer.OrdinalIgnoreCase))
+                {
+                    families.Add(name);
+                }
+            }
+        }
+
+        return families;
+    }
+
+    public static bool IsBuiltInTf2FontPath(string? relativePath)
+    {
+        if (string.IsNullOrWhiteSpace(relativePath))
+        {
+            return false;
+        }
+
+        var normalized = relativePath.Trim().Replace('\\', '/').TrimStart('/');
+        return BuiltInTf2CustomFontPaths.Contains(normalized) ||
+               normalized.StartsWith("resource/linux_fonts/", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public IReadOnlyList<ProjectCustomFont> GetProjectCustomFonts(
+        string? projectRootDirectory,
+        VdfDocument? schemeDocument,
+        Func<string, string?>? familyNameResolver = null)
+    {
+        var byPath = new Dictionary<string, ProjectCustomFont>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var entry in GetCustomFontFiles(schemeDocument))
+        {
+            var relPath = entry.RelativeFontPath.Trim().Replace('\\', '/').TrimStart('/');
+            var isCustomDir = relPath.StartsWith("resource/fonts/", StringComparison.OrdinalIgnoreCase);
+            var isCustomFileExt = relPath.EndsWith(".ttf", StringComparison.OrdinalIgnoreCase) ||
+                                  relPath.EndsWith(".otf", StringComparison.OrdinalIgnoreCase);
+
+            if (!isCustomDir && (IsBuiltInTf2FontPath(relPath) || !isCustomFileExt))
+            {
+                continue;
+            }
+
+            string? fullPath = null;
+            if (!string.IsNullOrWhiteSpace(projectRootDirectory))
+            {
+                var candidate = Path.GetFullPath(Path.Combine(
+                    projectRootDirectory,
+                    relPath.Replace('/', Path.DirectorySeparatorChar)));
+                if (File.Exists(candidate))
+                {
+                    fullPath = candidate;
+                }
+            }
+
+            // En HUDs estándar sin resource/fonts/, solo incluir CustomFontFiles no nativas si el archivo existe en el proyecto o está en resource/fonts/.
+            if (!isCustomDir && fullPath is null)
+            {
+                continue;
+            }
+
+            var familyName = !string.IsNullOrWhiteSpace(entry.DeclaredName)
+                ? entry.DeclaredName.Trim()
+                : (fullPath is not null ? familyNameResolver?.Invoke(fullPath)?.Trim() : null)
+                  ?? Path.GetFileNameWithoutExtension(relPath);
+
+            if (string.IsNullOrWhiteSpace(familyName))
+            {
+                familyName = Path.GetFileNameWithoutExtension(relPath);
+            }
+
+            byPath[relPath] = new ProjectCustomFont(familyName, relPath, fullPath, entry.Key);
+        }
+
+        if (!string.IsNullOrWhiteSpace(projectRootDirectory))
+        {
+            var fontsDir = Path.Combine(projectRootDirectory, "resource", "fonts");
+            if (Directory.Exists(fontsDir))
+            {
+                foreach (var file in Directory.EnumerateFiles(fontsDir, "*.*", SearchOption.AllDirectories)
+                             .OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+                {
+                    var ext = Path.GetExtension(file);
+                    if (!ext.Equals(".ttf", StringComparison.OrdinalIgnoreCase) &&
+                        !ext.Equals(".otf", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    var relPath = Path.GetRelativePath(projectRootDirectory, file).Replace('\\', '/');
+                    if (byPath.ContainsKey(relPath))
+                    {
+                        continue;
+                    }
+
+                    var familyName = familyNameResolver?.Invoke(file)?.Trim();
+                    if (string.IsNullOrWhiteSpace(familyName))
+                    {
+                        familyName = Path.GetFileNameWithoutExtension(file);
+                    }
+
+                    byPath[relPath] = new ProjectCustomFont(familyName, relPath, Path.GetFullPath(file), null);
+                }
+            }
+        }
+
+        return byPath.Values
+            .OrderBy(f => f.FamilyName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(f => f.RelativeFontPath, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    public ProjectCustomFont? TryMatchProjectCustomFont(
+        VdfDocument? schemeDocument,
+        string? fontKeyOrFamily,
+        IReadOnlyList<ProjectCustomFont> projectCustomFonts)
+    {
+        if (string.IsNullOrWhiteSpace(fontKeyOrFamily) || projectCustomFonts.Count == 0)
+        {
+            return null;
+        }
+
+        var raw = fontKeyOrFamily.Trim();
+        var directMatch = projectCustomFonts.FirstOrDefault(f =>
+            string.Equals(f.FamilyName, raw, StringComparison.OrdinalIgnoreCase));
+        if (directMatch is not null)
+        {
+            return directMatch;
+        }
+
+        var metadata = ResolveFontMetadata(schemeDocument, raw);
+        return projectCustomFonts.FirstOrDefault(f =>
+            string.Equals(f.FamilyName, metadata.FamilyName, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public Result<CustomFontImportResult> ImportCustomFont(
+        string projectRootDirectory,
+        string sourceFontPath,
+        VdfDocument? schemeDocument,
+        Func<string, string?>? familyNameResolver = null)
+    {
+        if (string.IsNullOrWhiteSpace(projectRootDirectory))
+        {
+            return Result<CustomFontImportResult>.Failure("Font.EmptyProject", "No hay un proyecto HUD activo.");
+        }
+
+        if (string.IsNullOrWhiteSpace(sourceFontPath) || !File.Exists(sourceFontPath))
+        {
+            return Result<CustomFontImportResult>.Failure("Font.NotFound", "El archivo de fuente seleccionado no existe.");
+        }
+
+        var ext = Path.GetExtension(sourceFontPath).ToLowerInvariant();
+        if (ext != ".ttf" && ext != ".otf")
+        {
+            return Result<CustomFontImportResult>.Failure("Font.InvalidExtension", "Solo se admiten fuentes TrueType (.ttf) u OpenType (.otf).");
+        }
+
+        try
+        {
+            var resolvedFamily = familyNameResolver?.Invoke(sourceFontPath)?.Trim();
+            if (string.IsNullOrWhiteSpace(resolvedFamily))
+            {
+                resolvedFamily = Path.GetFileNameWithoutExtension(sourceFontPath).Trim();
+            }
+
+            if (string.IsNullOrWhiteSpace(resolvedFamily))
+            {
+                resolvedFamily = "TF2CustomFont";
+            }
+
+            var fontsDir = Path.Combine(projectRootDirectory, "resource", "fonts");
+            Directory.CreateDirectory(fontsDir);
+
+            var destPath = ResolveOrCopyFontFile(fontsDir, sourceFontPath, ext);
+            var relPath = Path.GetRelativePath(projectRootDirectory, destPath).Replace('\\', '/');
+
+            string? assignedKey = null;
+            var wasAlreadyRegistered = false;
+            if (schemeDocument is not null)
+            {
+                var reg = RegisterCustomFontFile(schemeDocument, relPath, resolvedFamily);
+                assignedKey = reg.AssignedKey;
+                wasAlreadyRegistered = reg.WasAlreadyRegistered;
+            }
+
+            var customFont = new ProjectCustomFont(resolvedFamily, relPath, destPath, assignedKey);
+            return Result<CustomFontImportResult>.Success(new CustomFontImportResult(customFont, wasAlreadyRegistered));
+        }
+        catch (Exception ex)
+        {
+            return Result<CustomFontImportResult>.Failure("Font.ImportFailed", $"No se pudo importar la fuente: {ex.Message}");
+        }
+    }
+
+    public (bool WasAlreadyRegistered, string? AssignedKey) RegisterCustomFontFile(
+        VdfDocument? schemeDocument,
+        string relativeFontPath,
+        string familyName)
+    {
+        var root = schemeDocument?.FirstRootBlock;
+        if (root is null || string.IsNullOrWhiteSpace(relativeFontPath))
+        {
+            return (false, null);
+        }
+
+        var normalizedRel = relativeFontPath.Trim().Replace('\\', '/').TrimStart('/');
+        var cleanFamily = string.IsNullOrWhiteSpace(familyName)
+            ? Path.GetFileNameWithoutExtension(normalizedRel)
+            : familyName.Trim();
+
+        var customFontsBlock = root.FindBlock("CustomFontFiles");
+        if (customFontsBlock is null)
+        {
+            customFontsBlock = new VdfBlockNode("CustomFontFiles") { KeyQuoted = false };
+            root.AddBlock(customFontsBlock);
+        }
+
+        for (var i = 0; i < customFontsBlock.Children.Count; i++)
+        {
+            var node = customFontsBlock.Children[i];
+            if (node is VdfBlockNode existingBlock)
+            {
+                var existingPath = existingBlock.GetPropertyValue("font")?.Trim().Replace('\\', '/').TrimStart('/');
+                if (string.Equals(existingPath, normalizedRel, StringComparison.OrdinalIgnoreCase))
+                {
+                    existingBlock.SetProperty("font", normalizedRel);
+                    existingBlock.SetProperty("name", cleanFamily);
+                    return (true, existingBlock.Key);
+                }
+            }
+            else if (node is VdfPropertyNode existingProp)
+            {
+                var existingPath = existingProp.Value.Trim().Replace('\\', '/').TrimStart('/');
+                if (string.Equals(existingPath, normalizedRel, StringComparison.OrdinalIgnoreCase))
+                {
+                    var upgraded = new VdfBlockNode(existingProp.Key)
+                    {
+                        KeyQuoted = existingProp.KeyQuoted,
+                        LeadingTrivia = existingProp.LeadingTrivia,
+                        TrailingTrivia = existingProp.TrailingTrivia
+                    };
+                    upgraded.SetProperty("font", normalizedRel);
+                    upgraded.SetProperty("name", cleanFamily);
+                    customFontsBlock.Children[i] = upgraded;
+                    return (true, upgraded.Key);
+                }
+            }
+        }
+
+        var maxNumericKey = 0;
+        foreach (var node in customFontsBlock.Children)
+        {
+            var key = node switch
+            {
+                VdfPropertyNode p => p.Key,
+                VdfBlockNode b => b.Key,
+                _ => null
+            };
+            if (!string.IsNullOrWhiteSpace(key) &&
+                int.TryParse(key.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) &&
+                parsed > maxNumericKey)
+            {
+                maxNumericKey = parsed;
+            }
+        }
+
+        var nextKey = (maxNumericKey + 1).ToString(CultureInfo.InvariantCulture);
+        var entryBlock = new VdfBlockNode(nextKey);
+        entryBlock.SetProperty("font", normalizedRel);
+        entryBlock.SetProperty("name", cleanFamily);
+        customFontsBlock.AddBlock(entryBlock);
+        return (false, nextKey);
+    }
+
+    public string EnsureCustomSchemeFontStyle(
+        VdfDocument? schemeDocument,
+        string customFamilyName,
+        string? referenceFontKey = null,
+        int defaultTall = 16,
+        int defaultWeight = 500)
+    {
+        var cleanFamily = string.IsNullOrWhiteSpace(customFamilyName) ? "Verdana" : customFamilyName.Trim();
+        var root = schemeDocument?.FirstRootBlock;
+        if (root is null)
+        {
+            return $"{CustomSchemeFontPrefix}{SanitizeSchemeToken(cleanFamily)}_{defaultTall}";
+        }
+
+        var fontsBlock = root.FindBlock("Fonts");
+        if (fontsBlock is null)
+        {
+            fontsBlock = new VdfBlockNode("Fonts") { KeyQuoted = false };
+            root.AddBlock(fontsBlock);
+        }
+
+        VdfBlockNode? referenceBlock = null;
+        if (!string.IsNullOrWhiteSpace(referenceFontKey))
+        {
+            referenceBlock = fontsBlock.FindBlock(referenceFontKey.Trim());
+        }
+
+        var targetTall = Math.Clamp(defaultTall, 6, 160);
+        var targetWeight = Math.Clamp(defaultWeight, 0, 1000);
+        if (referenceBlock is not null)
+        {
+            var primary = referenceBlock.Blocks.FirstOrDefault(b => b.Key == "1")
+                ?? referenceBlock.Blocks.FirstOrDefault(b => b.Key == "2")
+                ?? referenceBlock.Blocks.FirstOrDefault(b => b.Key == "3")
+                ?? referenceBlock.Blocks.FirstOrDefault();
+
+            if (primary is not null)
+            {
+                if (int.TryParse(primary.GetPropertyValue("tall"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedTall))
+                {
+                    targetTall = Math.Clamp(parsedTall, 6, 160);
+                }
+
+                if (int.TryParse(primary.GetPropertyValue("weight"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedWeight))
+                {
+                    targetWeight = Math.Clamp(parsedWeight, 0, 1000);
+                }
+            }
+        }
+
+        var styleKey = $"{CustomSchemeFontPrefix}{SanitizeSchemeToken(cleanFamily)}_{targetTall}";
+        var existingStyle = fontsBlock.FindBlock(styleKey);
+        if (existingStyle is not null)
+        {
+            var existingSubBlocks = existingStyle.Blocks.ToList();
+            if (existingSubBlocks.Count == 0)
+            {
+                var sub = new VdfBlockNode("1");
+                sub.SetProperty("name", cleanFamily);
+                sub.SetProperty("tall", targetTall.ToString(CultureInfo.InvariantCulture));
+                sub.SetProperty("weight", targetWeight.ToString(CultureInfo.InvariantCulture));
+                sub.SetProperty("additive", "0");
+                sub.SetProperty("antialias", "1");
+                existingStyle.AddBlock(sub);
+            }
+            else
+            {
+                foreach (var sub in existingSubBlocks)
+                {
+                    sub.SetProperty("name", cleanFamily);
+                }
+            }
+
+            return existingStyle.Key;
+        }
+
+        VdfBlockNode createdStyle;
+        if (referenceBlock is not null && referenceBlock.Blocks.Any())
+        {
+            createdStyle = referenceBlock.DeepClone();
+            createdStyle.Key = styleKey;
+            createdStyle.KeyQuoted = true;
+            createdStyle.OriginalHeaderContent = null;
+            createdStyle.LeadingTrivia = string.Empty;
+            createdStyle.TrailingTrivia = string.Empty;
+            createdStyle.HeaderToBraceTrivia = "\n";
+
+            foreach (var sub in createdStyle.Blocks)
+            {
+                sub.SetProperty("name", cleanFamily);
+            }
+        }
+        else
+        {
+            createdStyle = new VdfBlockNode(styleKey);
+            var sub = new VdfBlockNode("1");
+            sub.SetProperty("name", cleanFamily);
+            sub.SetProperty("tall", targetTall.ToString(CultureInfo.InvariantCulture));
+            sub.SetProperty("weight", targetWeight.ToString(CultureInfo.InvariantCulture));
+            sub.SetProperty("additive", "0");
+            sub.SetProperty("antialias", "1");
+            createdStyle.AddBlock(sub);
+        }
+
+        fontsBlock.AddBlock(createdStyle);
+        return styleKey;
+    }
+
+    private static string ResolveOrCopyFontFile(string fontsDir, string sourceFontPath, string ext)
+    {
+        var sourceBytes = File.ReadAllBytes(sourceFontPath);
+        var sourceHash = SHA256.HashData(sourceBytes);
+
+        foreach (var existingFile in Directory.EnumerateFiles(fontsDir, $"*{ext}", SearchOption.TopDirectoryOnly))
+        {
+            try
+            {
+                var existingBytes = File.ReadAllBytes(existingFile);
+                if (existingBytes.Length == sourceBytes.Length &&
+                    CryptographicOperations.FixedTimeEquals(SHA256.HashData(existingBytes), sourceHash))
+                {
+                    return Path.GetFullPath(existingFile);
+                }
+            }
+            catch
+            {
+                // Ignorar archivos bloqueados al comparar duplicados
+            }
+        }
+
+        var safeStem = SanitizeSafeFileName(Path.GetFileNameWithoutExtension(sourceFontPath));
+        var candidate = Path.Combine(fontsDir, safeStem + ext);
+        var suffix = 2;
+        while (File.Exists(candidate))
+        {
+            candidate = Path.Combine(fontsDir, $"{safeStem}_{suffix++}{ext}");
+        }
+
+        File.WriteAllBytes(candidate, sourceBytes);
+        return Path.GetFullPath(candidate);
+    }
+
+    private static string SanitizeSafeFileName(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return "custom_font";
+        }
+
+        var chars = new List<char>(raw.Length);
+        var prevUnderscore = false;
+        foreach (var ch in raw.Trim())
+        {
+            if (char.IsAsciiLetterOrDigit(ch) || ch == '-')
+            {
+                chars.Add(ch);
+                prevUnderscore = false;
+            }
+            else if (!prevUnderscore)
+            {
+                chars.Add('_');
+                prevUnderscore = true;
+            }
+        }
+
+        var result = new string(chars.ToArray()).Trim('_', '-');
+        return string.IsNullOrWhiteSpace(result) ? "custom_font" : result;
+    }
+
+    private static string SanitizeSchemeToken(string raw)
+    {
+        var token = SanitizeSafeFileName(raw).Replace('-', '_');
+        return string.IsNullOrWhiteSpace(token) ? "Font" : token;
+    }
+
+    public IReadOnlyList<string> GetCustomFontFamiliesFromScheme(VdfDocument? schemeDocument) =>
+        GetCustomFontFiles(schemeDocument)
+            .Where(c => !IsBuiltInTf2FontPath(c.RelativeFontPath))
+            .Select(c => !string.IsNullOrWhiteSpace(c.DeclaredName)
+                ? c.DeclaredName!
+                : Path.GetFileNameWithoutExtension(c.RelativeFontPath))
+            .Where(n => !string.IsNullOrWhiteSpace(n))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
     public IReadOnlyList<CustomFontFileEntry> GetCustomFontFiles(VdfDocument? schemeDocument)
     {
@@ -571,6 +1085,12 @@ public sealed class ClientSchemeService
                         }
                     }
                 }
+            }
+
+            var customFamilies = GetCustomFontFamiliesFromScheme(schemeDocument);
+            if (customFamilies.Contains(cleanFamily, StringComparer.OrdinalIgnoreCase))
+            {
+                EnsureCustomSchemeFontStyle(schemeDocument, cleanFamily, "Default");
             }
         }
     }

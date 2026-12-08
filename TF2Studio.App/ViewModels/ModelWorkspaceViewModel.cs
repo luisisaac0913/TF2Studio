@@ -9,6 +9,7 @@ using HelixToolkit.SharpDX.Model.Scene;
 using HelixToolkit.Wpf.SharpDX;
 using Microsoft.Extensions.Logging;
 using TF2Studio.Application.Interfaces;
+using TF2Studio.Application.Layout;
 using TF2Studio.App.Services;
 using TF2Studio.Core.Entities;
 using TF2Studio.Core.Enums;
@@ -99,6 +100,20 @@ public sealed partial class ModelWorkspaceViewModel : ObservableObject, IDisposa
     [NotifyCanExecuteChangedFor(nameof(CompileQcCommand))]
     private bool _isCompilingQc;
 
+    private readonly WorkspaceResponsiveState _responsiveState = new();
+
+    [ObservableProperty]
+    private bool _isLeftPanelCollapsed;
+
+    [ObservableProperty]
+    private bool _isRightPanelCollapsed;
+
+    [ObservableProperty]
+    private double _viewportWidth = 1280.0;
+
+    [ObservableProperty]
+    private bool _isCompactHeader;
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasCompileConsoleLog))]
     private string _compileConsoleLog = string.Empty;
@@ -178,6 +193,26 @@ public sealed partial class ModelWorkspaceViewModel : ObservableObject, IDisposa
 
     [RelayCommand]
     private void BackToHome() => _navigationService.NavigateToHome();
+
+    [RelayCommand]
+    private void ToggleLeftPanel()
+    {
+        IsLeftPanelCollapsed = _responsiveState.ToggleLeftPanel();
+    }
+
+    [RelayCommand]
+    private void ToggleRightPanel()
+    {
+        IsRightPanelCollapsed = _responsiveState.ToggleRightPanel();
+    }
+
+    partial void OnViewportWidthChanged(double value)
+    {
+        if (_responsiveState.UpdateViewportWidth(value) || IsCompactHeader != _responsiveState.IsCompactHeader)
+        {
+            IsCompactHeader = _responsiveState.IsCompactHeader;
+        }
+    }
 
     [RelayCommand]
     private void ResetCamera()

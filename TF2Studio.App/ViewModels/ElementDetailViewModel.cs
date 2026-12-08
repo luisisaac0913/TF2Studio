@@ -47,6 +47,7 @@ public sealed partial class ElementDetailViewModel : ObservableObject
     private readonly ClientSchemeService _schemeService;
     private readonly VguiLayoutResolver _layoutResolver;
     private readonly VdfDocument? _schemeDocument;
+    private readonly Tf2FontRegistryService? _fontRegistry;
     private readonly string? _initialBgColorRaw;
 
     [ObservableProperty]
@@ -234,9 +235,33 @@ public sealed partial class ElementDetailViewModel : ObservableObject
         _schemeService = schemeService;
         _layoutResolver = layoutResolver;
         _schemeDocument = schemeDocument;
+        _fontRegistry = fontRegistry;
         _dialogService = dialogService;
-        AvailableFonts = availableFonts;
         _initialBgColorRaw = sourceItem.Model.BgColorRaw ?? sourceItem.Model.FillColorRaw;
+
+        FontSelector = new CustomFontSelectorState(
+            FontPickerTargetMode.SchemeStyleKey,
+            _schemeService,
+            () => _schemeDocument,
+            () => Font,
+            committedStyle =>
+            {
+                if (!string.Equals(Font, committedStyle, StringComparison.Ordinal))
+                {
+                    Font = committedStyle;
+                }
+            },
+            schemeModified =>
+            {
+                if (schemeModified)
+                {
+                    ClientSchemeModified = true;
+                    if (_schemeDocument is not null && PreviewItem is not null)
+                    {
+                        PreviewItem.UpdateScheme(_schemeDocument);
+                    }
+                }
+            });
 
         var previewModel = new HudVisualElement
         {
@@ -347,12 +372,23 @@ public sealed partial class ElementDetailViewModel : ObservableObject
         InitializeBorderControls();
         RefreshSwatches();
         RebuildLayers();
+
+        FontSelector.LoadOptions(
+            _project.RootDirectory,
+            _schemeDocument,
+            _fontRegistry is not null ? _fontRegistry.ReadFontFamilyName : null,
+            fallbackPresets: availableFonts
+                .Where(f => !string.Equals(f, ClientSchemeService.CustomFontOptionLabel, StringComparison.OrdinalIgnoreCase))
+                .ToList());
+        FontSelector.SyncFromUnderlying(sourceItem.Font, _schemeDocument);
     }
 
     public event Action<bool>? CloseRequested;
 
     public HudCanvasItemViewModel PreviewItem { get; }
-    public IReadOnlyList<string> AvailableFonts { get; }
+    public CustomFontSelectorState FontSelector { get; }
+    public ObservableCollection<string> AvailableFonts => FontSelector.PrimaryOptions;
+    public bool CustomFontsModified { get; private set; }
     public IReadOnlyList<Tf2MenuActionOption> AvailableMenuActions => Tf2MenuActionCatalog.All;
     public bool IsActionButton =>
         _sourceItem.Model.Kind == HudElementKind.ActionButton ||
@@ -1035,6 +1071,70 @@ public sealed partial class ElementDetailViewModel : ObservableObject
         DetailHoverLabel = label;
         DetailHoverLabelX = labelX;
         DetailHoverLabelY = labelY;
+    }
+
+    [RelayCommand]
+    private async Task ImportCustomFontAsync()
+    {
+        var sourcePath = _filePickerService.PickCustomFontFile();
+        if (string.IsNullOrWhiteSpace(sourcePath))
+        {
+            return;
+        }
+
+        var referenceKey = Font;
+        Core.Results.Result<ProjectCustomFont> result;
+        if (_fontRegistry is not null)
+        {
+            result = await _fontRegistry.ImportAndRegisterCustomFontAsync(
+                _project,
+                sourcePath,
+                _schemeDocument,
+                _hudScreenService,
+                prepareSchemeBeforeSave: (imported, doc) =>
+                    _schemeService.EnsureCustomSchemeFontStyle(doc, imported.FamilyName, referenceKey));
+        }
+        else
+        {
+            var rawImport = _schemeService.ImportCustomFont(_project.RootDirectory, sourcePath, _schemeDocument);
+            result = rawImport.IsSuccess && rawImport.Value is not null
+                ? Core.Results.Result<ProjectCustomFont>.Success(rawImport.Value.CustomFont)
+                : Core.Results.Result<ProjectCustomFont>.Failure(
+                    rawImport.ErrorCode ?? "Font.ImportFailed",
+                    rawImport.ErrorMessage ?? "No se pudo importar la fuente.");
+
+            if (result.IsSuccess && result.Value is not null && _schemeDocument is not null)
+            {
+                _schemeService.EnsureCustomSchemeFontStyle(_schemeDocument, result.Value.FamilyName, referenceKey);
+                await _hudScreenService.SaveClientSchemeAsync(_project, _schemeDocument);
+            }
+        }
+
+        if (result.IsFailure || result.Value is null)
+        {
+            await _dialogService.ShowMessageAsync(
+                "Error al cargar fuente personalizada",
+                result.ErrorMessage ?? "No se pudo importar la fuente seleccionada.",
+                isError: true);
+            return;
+        }
+
+        CustomFontsModified = true;
+        ClientSchemeModified = true;
+
+        var importedFont = result.Value;
+        FontSelector.LoadOptions(
+            _project.RootDirectory,
+            _schemeDocument,
+            _fontRegistry is not null ? _fontRegistry.ReadFontFamilyName : null);
+
+        if (_schemeDocument is not null)
+        {
+            PreviewItem.UpdateScheme(_schemeDocument);
+        }
+
+        FontSelector.ApplyCustomFontSelection(importedFont, _schemeDocument);
+        PreviewItem.RefreshVisualBrushesAndFont();
     }
 
     [RelayCommand]

@@ -4,6 +4,7 @@
                  xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
                  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 xmlns:controls="clr-namespace:TF2Studio.App.Controls"
                  mc:Ignorable="d"
                  Title="{Binding WindowTitle}"
                  Width="980"
@@ -327,9 +328,12 @@
                             <TextBlock Text="Tipo de letra" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
                             <ComboBox Style="{StaticResource PaperComboBoxStyle}"
                                       ItemsSource="{Binding AvailableFamilies}"
-                                      Text="{Binding SelectedFont.FamilyName, UpdateSourceTrigger=PropertyChanged}"
+                                      Text="{Binding FontSelector.PrimaryText, UpdateSourceTrigger=PropertyChanged}"
                                       IsEditable="True"
-                                      Margin="0,0,0,14" />
+                                      Margin="0,0,0,8" />
+                            <controls:CustomFontSectionControl Selector="{Binding FontSelector}"
+                                                               ImportCommand="{Binding ImportCustomFontCommand}"
+                                                               Margin="0,0,0,14" />
 
                             <Grid Margin="0,0,0,12">
                                 <Grid.ColumnDefinitions>

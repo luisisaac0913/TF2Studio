@@ -17,17 +17,38 @@ public sealed record WavInspectionResult(
     string FormatSummary,
     string? IssueMessage);
 
+public enum Tf2AudioSlot
+{
+    Hitsound = 0,
+    Killsound = 1,
+    ButtonHover = 2,
+    ButtonClick = 3
+}
+
 /// <summary>
-/// Valida, convierte a WAV PCM 16-bit compatible con Source Engine e importa hitsound.wav / killsound.wav.
+/// Valida, convierte a WAV PCM 16-bit compatible con Source Engine e importa sonidos de UI de TF2
+/// (hitsound.wav, killsound.wav, buttonrollover.wav, buttonclick.wav).
 /// También genera buffers WAV en memoria con volumen y tono aplicados para vista previa en el editor.
 /// </summary>
 public sealed class Tf2AudioAssetService
 {
     public const string HitsoundRelativePath = "sound/ui/hitsound.wav";
     public const string KillsoundRelativePath = "sound/ui/killsound.wav";
+    public const string ButtonHoverRelativePath = "sound/ui/buttonrollover.wav";
+    public const string ButtonClickRelativePath = "sound/ui/buttonclick.wav";
+    public const string SoundMiscVpkFileName = "tf2_sound_misc_dir.vpk";
     public const int TargetSampleRate = 44100;
 
-    public bool DeleteProjectAudio(StudioProject project, bool isKillsound)
+    public static string GetRelativePath(Tf2AudioSlot slot) => slot switch
+    {
+        Tf2AudioSlot.Hitsound => HitsoundRelativePath,
+        Tf2AudioSlot.Killsound => KillsoundRelativePath,
+        Tf2AudioSlot.ButtonHover => ButtonHoverRelativePath,
+        Tf2AudioSlot.ButtonClick => ButtonClickRelativePath,
+        _ => throw new ArgumentOutOfRangeException(nameof(slot), slot, "Tipo de sonido TF2 no soportado.")
+    };
+
+    public bool HasCustomProjectAudio(StudioProject project, Tf2AudioSlot slot)
     {
         ArgumentNullException.ThrowIfNull(project);
         if (string.IsNullOrWhiteSpace(project.RootDirectory))
@@ -35,7 +56,96 @@ public sealed class Tf2AudioAssetService
             return false;
         }
 
-        var relativePath = isKillsound ? KillsoundRelativePath : HitsoundRelativePath;
+        var fullPath = Path.Combine(
+            project.RootDirectory,
+            GetRelativePath(slot).Replace('/', Path.DirectorySeparatorChar));
+        return File.Exists(fullPath);
+    }
+
+    public bool CanPlayPreview(
+        StudioProject project,
+        Tf2AudioSlot slot,
+        string? tfDirectory,
+        Func<string, string, byte[]?>? vpkEntryReader = null)
+    {
+        if (HasCustomProjectAudio(project, slot))
+        {
+            return true;
+        }
+
+        if (string.IsNullOrWhiteSpace(tfDirectory))
+        {
+            return false;
+        }
+
+        var relativePath = GetRelativePath(slot);
+        var relOs = relativePath.Replace('/', Path.DirectorySeparatorChar);
+        if (File.Exists(Path.Combine(tfDirectory, relOs)))
+        {
+            return true;
+        }
+
+        var soundVpkPath = Path.Combine(tfDirectory, SoundMiscVpkFileName);
+        if (!File.Exists(soundVpkPath))
+        {
+            return false;
+        }
+
+        return vpkEntryReader is null || vpkEntryReader(soundVpkPath, relativePath) is { Length: > 0 };
+    }
+
+    public byte[]? ResolveAudioBytesForPreview(
+        StudioProject project,
+        Tf2AudioSlot slot,
+        string? tfDirectory,
+        Func<string, string, byte[]?>? vpkEntryReader = null)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+
+        var relativePath = GetRelativePath(slot);
+        var relOs = relativePath.Replace('/', Path.DirectorySeparatorChar);
+
+        if (!string.IsNullOrWhiteSpace(project.RootDirectory))
+        {
+            var projectPath = Path.Combine(project.RootDirectory, relOs);
+            if (File.Exists(projectPath))
+            {
+                return File.ReadAllBytes(projectPath);
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(tfDirectory))
+        {
+            return null;
+        }
+
+        var tfDiskPath = Path.Combine(tfDirectory, relOs);
+        if (File.Exists(tfDiskPath))
+        {
+            return File.ReadAllBytes(tfDiskPath);
+        }
+
+        var soundVpkPath = Path.Combine(tfDirectory, SoundMiscVpkFileName);
+        if (File.Exists(soundVpkPath) && vpkEntryReader is not null)
+        {
+            return vpkEntryReader(soundVpkPath, relativePath);
+        }
+
+        return null;
+    }
+
+    public bool DeleteProjectAudio(StudioProject project, bool isKillsound) =>
+        DeleteProjectAudio(project, isKillsound ? Tf2AudioSlot.Killsound : Tf2AudioSlot.Hitsound);
+
+    public bool DeleteProjectAudio(StudioProject project, Tf2AudioSlot slot)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        if (string.IsNullOrWhiteSpace(project.RootDirectory))
+        {
+            return false;
+        }
+
+        var relativePath = GetRelativePath(slot);
         var fullPath = Path.Combine(project.RootDirectory, relativePath.Replace('/', Path.DirectorySeparatorChar));
         if (!File.Exists(fullPath))
         {
@@ -266,10 +376,23 @@ public sealed class Tf2AudioAssetService
         return Result<byte[]>.Success(BuildPcm16WavBytes(dstPcm, targetChannels, targetRate));
     }
 
-    public async Task<Result<WavInspectionResult>> ImportAudioAsync(
+    public Task<Result<WavInspectionResult>> ImportAudioAsync(
         StudioProject project,
         string sourceFilePath,
         bool isKillsound,
+        bool autoConvertIncompatibleWav = true,
+        CancellationToken cancellationToken = default) =>
+        ImportAudioAsync(
+            project,
+            sourceFilePath,
+            isKillsound ? Tf2AudioSlot.Killsound : Tf2AudioSlot.Hitsound,
+            autoConvertIncompatibleWav,
+            cancellationToken);
+
+    public async Task<Result<WavInspectionResult>> ImportAudioAsync(
+        StudioProject project,
+        string sourceFilePath,
+        Tf2AudioSlot slot,
         bool autoConvertIncompatibleWav = true,
         CancellationToken cancellationToken = default)
     {
@@ -312,7 +435,7 @@ public sealed class Tf2AudioAssetService
                     inspection.IssueMessage ?? "El archivo WAV no cumple PCM 16-bit (44100/22050 Hz).");
             }
 
-            var relativePath = isKillsound ? KillsoundRelativePath : HitsoundRelativePath;
+            var relativePath = GetRelativePath(slot);
             var destinationPath = Path.Combine(project.RootDirectory, relativePath.Replace('/', Path.DirectorySeparatorChar));
             var dir = Path.GetDirectoryName(destinationPath);
             if (!string.IsNullOrEmpty(dir))

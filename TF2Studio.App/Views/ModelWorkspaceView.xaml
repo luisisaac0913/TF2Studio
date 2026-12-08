@@ -7,31 +7,41 @@
              xmlns:hx="http://helix-toolkit.org/wpf/SharpDX"
              xmlns:behaviors="clr-namespace:TF2Studio.App.Behaviors"
              mc:Ignorable="d"
-             Background="{DynamicResource WorkspaceDottedBackgroundBrush}">
+             Background="{DynamicResource WorkspaceDottedBackgroundBrush}"
+             behaviors:ResponsiveWidthBehavior.IsEnabled="True"
+             behaviors:ResponsiveWidthBehavior.ObservedWidth="{Binding ViewportWidth, Mode=TwoWay}">
     <Grid Background="Transparent">
         <Grid.RowDefinitions>
-            <RowDefinition Height="52" />
+            <RowDefinition Height="Auto" MinHeight="52" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- Barra superior unificada (52 px) -->
+        <!-- Barra superior unificada responsiva -->
         <Border Grid.Row="0"
                 Background="{DynamicResource SurfaceBrush}"
                 BorderBrush="{DynamicResource BorderBrush}"
                 BorderThickness="0,0,0,1"
-                Padding="16,0">
-            <DockPanel VerticalAlignment="Center">
-                <ui:Button DockPanel.Dock="Right"
-                           Style="{StaticResource SecondaryActionButtonStyle}"
-                           Icon="{ui:SymbolIcon ArrowLeft24}"
-                           Content="Volver a Inicio"
-                           Command="{Binding BackToHomeCommand}"
-                           VerticalAlignment="Center"
-                           Padding="12,6" />
+                Padding="14,6">
+            <Grid VerticalAlignment="Center">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" MinWidth="180" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
 
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Border Width="28"
+                <Grid Grid.Column="0"
+                      HorizontalAlignment="Left"
+                      VerticalAlignment="Center"
+                      Margin="0,0,12,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <Border Grid.Column="0"
+                            Width="28"
                             Height="28"
                             CornerRadius="8"
                             Background="{DynamicResource AccentBrush}"
@@ -43,13 +53,18 @@
                                    HorizontalAlignment="Center"
                                    VerticalAlignment="Center" />
                     </Border>
-                    <TextBlock Text="{Binding Project.Name}"
+                    <TextBlock Grid.Column="1"
+                               Text="{Binding Project.Name}"
                                FontSize="15"
                                FontWeight="SemiBold"
                                Foreground="{DynamicResource TextPrimaryBrush}"
                                VerticalAlignment="Center"
+                               MaxWidth="180"
+                               TextTrimming="CharacterEllipsis"
+                               ToolTip="{Binding Project.Name}"
                                Margin="0,0,8,0" />
-                    <Border Background="{DynamicResource SurfaceInputBrush}"
+                    <Border Grid.Column="2"
+                            Background="{DynamicResource SurfaceInputBrush}"
                             BorderBrush="{DynamicResource BorderBrush}"
                             BorderThickness="1"
                             CornerRadius="6"
@@ -61,27 +76,47 @@
                                    FontWeight="SemiBold"
                                    Foreground="{DynamicResource TextSecondaryBrush}" />
                     </Border>
-                    <TextBlock Text="{Binding WorkspaceSubtitle}"
+                    <TextBlock Grid.Column="3"
+                               Text="{Binding WorkspaceSubtitle}"
                                Style="{StaticResource MutedTextStyle}"
+                               TextTrimming="CharacterEllipsis"
+                               ToolTip="{Binding WorkspaceSubtitle}"
                                VerticalAlignment="Center" />
-                </StackPanel>
-            </DockPanel>
+                </Grid>
+
+                <ui:Button Grid.Column="1"
+                           Style="{StaticResource SecondaryActionButtonStyle}"
+                           Icon="{ui:SymbolIcon ArrowLeft24}"
+                           Content="Volver a Inicio"
+                           Command="{Binding BackToHomeCommand}"
+                           VerticalAlignment="Center"
+                           Padding="12,6" />
+            </Grid>
         </Border>
 
-        <!-- Distribución flotante en 3 columnas -->
-        <Grid Grid.Row="1" Margin="14,12">
+        <!-- Distribución flotante fluida con paneles colapsables -->
+        <Grid Grid.Row="1" Margin="12,10">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="268" MinWidth="220" />
-                <ColumnDefinition Width="12" />
-                <ColumnDefinition Width="*" MinWidth="420" />
-                <ColumnDefinition Width="12" />
-                <ColumnDefinition Width="308" MinWidth="260" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" MinWidth="320" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
             <!-- PANEL IZQUIERDO FLOTANTE: Lista de armas o Lista de personajes -->
             <Border Grid.Column="0"
-                    Style="{StaticResource FloatingCardBorderStyle}"
-                    Padding="14">
+                    Margin="0,0,10,0"
+                    Padding="14"
+                    Visibility="{Binding IsLeftPanelCollapsed, Converter={StaticResource InverseBoolToVisibilityConverter}}">
+                <Border.Style>
+                    <Style TargetType="Border" BasedOn="{StaticResource FloatingCardBorderStyle}">
+                        <Setter Property="Width" Value="256" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsCompactHeader}" Value="True">
+                                <Setter Property="Width" Value="212" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -91,11 +126,24 @@
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
 
-                    <TextBlock Grid.Row="0"
-                               Text="{Binding CatalogSectionTitle}"
-                               FontSize="14.5"
-                               FontWeight="SemiBold"
-                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                    <DockPanel Grid.Row="0">
+                        <ui:Button DockPanel.Dock="Right"
+                                   Style="{StaticResource PillToolButtonStyle}"
+                                   Command="{Binding ToggleLeftPanelCommand}"
+                                   ToolTip="Minimizar panel izquierdo"
+                                   Width="26"
+                                   Height="26"
+                                   Padding="0"
+                                   Margin="6,0,0,0">
+                            <ui:SymbolIcon Symbol="ChevronLeft20" FontSize="14" />
+                        </ui:Button>
+                        <TextBlock Text="{Binding CatalogSectionTitle}"
+                                   FontSize="14.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"
+                                   TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center" />
+                    </DockPanel>
 
                     <ui:TextBox Grid.Row="2"
                                 Style="{StaticResource PaperInputTextBoxStyle}"
@@ -145,10 +193,12 @@
                                     <TextBlock Text="{Binding DisplayName}"
                                                FontWeight="SemiBold"
                                                Foreground="{DynamicResource TextPrimaryBrush}"
-                                               TextTrimming="CharacterEllipsis" />
+                                               TextTrimming="CharacterEllipsis"
+                                               ToolTip="{Binding DisplayName}" />
                                     <TextBlock Text="{Binding RelativeMdlPath}"
                                                Style="{StaticResource MutedTextStyle}"
-                                               TextTrimming="CharacterEllipsis" />
+                                               TextTrimming="CharacterEllipsis"
+                                               ToolTip="{Binding RelativeMdlPath}" />
                                 </StackPanel>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
@@ -157,7 +207,7 @@
             </Border>
 
             <!-- ZONA CENTRAL FLOTANTE: Visor 3D interactivo (HelixToolkit.Wpf.SharpDX) -->
-            <Border Grid.Column="2"
+            <Border Grid.Column="1"
                     Style="{StaticResource FloatingCardBorderStyle}"
                     Padding="14">
                 <Grid>
@@ -174,48 +224,94 @@
                                    Style="{StaticResource SecondaryActionButtonStyle}"
                                    Content="Centrar cámara"
                                    Command="{Binding ResetCameraCommand}"
-                                   Padding="10,5" />
+                                   Padding="10,5"
+                                   Margin="8,0,0,0" />
 
                         <StackPanel>
                             <TextBlock Text="{Binding ActiveModelTitle}"
                                        FontSize="15"
                                        FontWeight="SemiBold"
-                                       Foreground="{DynamicResource TextPrimaryBrush}" />
+                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                       TextTrimming="CharacterEllipsis"
+                                       ToolTip="{Binding ActiveModelTitle}" />
                             <TextBlock Text="{Binding ActiveModelSubtitle}"
                                        Style="{StaticResource MutedTextStyle}"
-                                       TextTrimming="CharacterEllipsis" />
+                                       TextTrimming="CharacterEllipsis"
+                                       ToolTip="{Binding ActiveModelSubtitle}" />
                         </StackPanel>
                     </DockPanel>
 
-                    <Border Grid.Row="2"
-                            Background="#14171F"
-                            BorderBrush="{DynamicResource BorderStrongBrush}"
-                            BorderThickness="1"
-                            CornerRadius="12"
-                            ClipToBounds="True">
-                        <hx:Viewport3DX EffectsManager="{Binding EffectsManager}"
-                                        Camera="{Binding Camera}"
-                                        BackgroundColor="#14171F"
-                                        ZoomExtentsWhenLoaded="False"
-                                        ShowCoordinateSystem="True"
-                                        CoordinateSystemLabelForeground="#CBD5E1">
-                            <hx:AmbientLight3D Color="#64748B" />
-                            <hx:DirectionalLight3D Color="#FFF8EB" Direction="-1.2,-2.2,-1.5" />
-                            <hx:DirectionalLight3D Color="#93C5FD" Direction="1.5,0.6,1.2" />
+                    <Grid Grid.Row="2">
+                        <Border Background="#14171F"
+                                BorderBrush="{DynamicResource BorderStrongBrush}"
+                                BorderThickness="1"
+                                CornerRadius="12"
+                                ClipToBounds="True">
+                            <hx:Viewport3DX EffectsManager="{Binding EffectsManager}"
+                                            Camera="{Binding Camera}"
+                                            BackgroundColor="#14171F"
+                                            ZoomExtentsWhenLoaded="False"
+                                            ShowCoordinateSystem="True"
+                                            CoordinateSystemLabelForeground="#CBD5E1">
+                                <hx:AmbientLight3D Color="#64748B" />
+                                <hx:DirectionalLight3D Color="#FFF8EB" Direction="-1.2,-2.2,-1.5" />
+                                <hx:DirectionalLight3D Color="#93C5FD" Direction="1.5,0.6,1.2" />
 
-                            <hx:AxisPlaneGridModel3D UpAxis="Y"
-                                                     GridSpacing="1"
-                                                     GridThickness="0.02"
-                                                     PlaneColor="Transparent"
-                                                     GridColor="#334155" />
+                                <hx:AxisPlaneGridModel3D UpAxis="Y"
+                                                         GridSpacing="1"
+                                                         GridThickness="0.02"
+                                                         PlaneColor="Transparent"
+                                                         GridColor="#334155" />
 
-                            <hx:SceneNodeGroupModel3D behaviors:SceneNodeGroupBehavior.SceneNode="{Binding SceneRoot}" />
+                                <hx:SceneNodeGroupModel3D behaviors:SceneNodeGroupBehavior.SceneNode="{Binding SceneRoot}" />
 
-                            <hx:MeshGeometryModel3D Geometry="{Binding PreviewGeometry}"
-                                                    Material="{Binding PreviewMaterial}"
-                                                    CullMode="None" />
-                        </hx:Viewport3DX>
-                    </Border>
+                                <hx:MeshGeometryModel3D Geometry="{Binding PreviewGeometry}"
+                                                        Material="{Binding PreviewMaterial}"
+                                                        CullMode="None" />
+                            </hx:Viewport3DX>
+                        </Border>
+
+                        <!-- Botones flotantes discretos para restaurar paneles colapsados -->
+                        <Border Style="{StaticResource FloatingDockBorderStyle}"
+                                Padding="3"
+                                HorizontalAlignment="Left"
+                                VerticalAlignment="Top"
+                                Margin="10,10,0,0"
+                                Panel.ZIndex="20"
+                                Visibility="{Binding IsLeftPanelCollapsed, Converter={StaticResource BoolToVisibilityConverter}}">
+                            <ui:Button Style="{StaticResource PillToolButtonStyle}"
+                                       Background="Transparent"
+                                       BorderBrush="Transparent"
+                                       Command="{Binding ToggleLeftPanelCommand}"
+                                       ToolTip="Restaurar panel de modelos"
+                                       Padding="8,4">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <ui:SymbolIcon Symbol="ChevronRight20" FontSize="14" Margin="0,0,4,0" />
+                                    <TextBlock Text="Modelos" FontSize="11.5" FontWeight="SemiBold" />
+                                </StackPanel>
+                            </ui:Button>
+                        </Border>
+
+                        <Border Style="{StaticResource FloatingDockBorderStyle}"
+                                Padding="3"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Top"
+                                Margin="0,10,10,0"
+                                Panel.ZIndex="20"
+                                Visibility="{Binding IsRightPanelCollapsed, Converter={StaticResource BoolToVisibilityConverter}}">
+                            <ui:Button Style="{StaticResource PillToolButtonStyle}"
+                                       Background="Transparent"
+                                       BorderBrush="Transparent"
+                                       Command="{Binding ToggleRightPanelCommand}"
+                                       ToolTip="Restaurar panel derecho"
+                                       Padding="8,4">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="Acciones" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,4,0" />
+                                    <ui:SymbolIcon Symbol="ChevronLeft20" FontSize="14" />
+                                </StackPanel>
+                            </ui:Button>
+                        </Border>
+                    </Grid>
 
                     <TextBlock Grid.Row="4"
                                Text="{Binding ViewerNotice}"
@@ -225,9 +321,20 @@
             </Border>
 
             <!-- PANEL DERECHO FLOTANTE: Importar modelo, Validación TF2, Descargar e Incrustar en TF2 -->
-            <Border Grid.Column="4"
-                    Style="{StaticResource FloatingCardBorderStyle}"
-                    Padding="16">
+            <Border Grid.Column="2"
+                    Margin="10,0,0,0"
+                    Padding="14"
+                    Visibility="{Binding IsRightPanelCollapsed, Converter={StaticResource InverseBoolToVisibilityConverter}}">
+                <Border.Style>
+                    <Style TargetType="Border" BasedOn="{StaticResource FloatingCardBorderStyle}">
+                        <Setter Property="Width" Value="300" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsCompactHeader}" Value="True">
+                                <Setter Property="Width" Value="256" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -237,9 +344,21 @@
 
                     <!-- Cabecera + Botón IMPORTAR -->
                     <StackPanel Grid.Row="0">
-                        <TextBlock Text="IMPORTAR MODELO"
-                                   Style="{StaticResource PanelHeaderEyebrowStyle}"
-                                   Margin="0,0,0,10" />
+                        <DockPanel Margin="0,0,0,8">
+                            <ui:Button DockPanel.Dock="Right"
+                                       Style="{StaticResource PillToolButtonStyle}"
+                                       Command="{Binding ToggleRightPanelCommand}"
+                                       ToolTip="Minimizar panel derecho"
+                                       Width="26"
+                                       Height="26"
+                                       Padding="0"
+                                       Margin="6,0,0,0">
+                                <ui:SymbolIcon Symbol="ChevronRight20" FontSize="14" />
+                            </ui:Button>
+                            <TextBlock Text="IMPORTAR MODELO"
+                                       Style="{StaticResource PanelHeaderEyebrowStyle}"
+                                       VerticalAlignment="Center" />
+                        </DockPanel>
 
                         <ui:Button Style="{StaticResource PrimaryActionButtonStyle}"
                                    Content="IMPORTAR"
@@ -263,7 +382,9 @@
                     </StackPanel>
 
                     <!-- Validación automática de requisitos TF2 -->
-                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                    <ScrollViewer Grid.Row="1"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled">
                         <StackPanel>
                             <Border Background="{DynamicResource SurfaceSubCardBrush}"
                                     BorderBrush="{DynamicResource BorderBrush}"
@@ -371,6 +492,7 @@
                                         <ui:TextBox Grid.Column="0"
                                                     Style="{StaticResource PaperInputTextBoxStyle}"
                                                     Text="{Binding StudioMdlPath, UpdateSourceTrigger=PropertyChanged}"
+                                                    ToolTip="{Binding StudioMdlPath}"
                                                     PlaceholderText="Ruta de studiomdl.exe..."
                                                     FontSize="11.5" />
                                         <ui:Button Grid.Column="2"
@@ -390,6 +512,7 @@
                                         <ui:TextBox Grid.Column="0"
                                                     Style="{StaticResource PaperInputTextBoxStyle}"
                                                     Text="{Binding SelectedQcFilePath, UpdateSourceTrigger=PropertyChanged}"
+                                                    ToolTip="{Binding SelectedQcFilePath}"
                                                     PlaceholderText="Archivo .qc..."
                                                     FontSize="11.5" />
                                         <ui:Button Grid.Column="2"

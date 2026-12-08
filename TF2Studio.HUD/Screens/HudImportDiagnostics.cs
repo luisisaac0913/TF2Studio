@@ -27,8 +27,10 @@ public static partial class HudImportDiagnostics
     private static readonly HashSet<string> StandardResourceUiSubfolders = new(StringComparer.OrdinalIgnoreCase)
     {
         "build_menu",
+        "build_menu_360",
         "destroy_menu",
         "disguise_menu",
+        "disguise_menu_360",
         "econ",
         "matchmaking",
         "replay",
