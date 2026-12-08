@@ -4,10 +4,13 @@
                  xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
                  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+                 xmlns:controls="clr-namespace:TF2Studio.App.Controls"
                  mc:Ignorable="d"
                  Title="Ajustes globales del HUD"
                  Width="480"
-                 Height="320"
+                 MinHeight="320"
+                 MaxHeight="540"
+                 SizeToContent="Height"
                  ResizeMode="NoResize"
                  ShowInTaskbar="False"
                  WindowStartupLocation="CenterOwner"
@@ -73,13 +76,17 @@
                                Margin="0,0,0,5" />
                     <ComboBox Style="{StaticResource PaperComboBoxStyle}"
                               ItemsSource="{Binding AvailableGlobalFontFamilies}"
-                              Text="{Binding GlobalFontFamily, UpdateSourceTrigger=PropertyChanged}"
+                              Text="{Binding GlobalFontSelector.PrimaryText, UpdateSourceTrigger=PropertyChanged}"
                               IsEditable="True" />
+                    <controls:CustomFontSectionControl Selector="{Binding GlobalFontSelector}"
+                                                       ImportCommand="{Binding ImportGlobalCustomFontCommand}"
+                                                       Margin="0,8,0,0" />
                 </StackPanel>
 
                 <StackPanel Grid.Row="2"
                             Orientation="Horizontal"
-                            HorizontalAlignment="Right">
+                            HorizontalAlignment="Right"
+                            Margin="0,18,0,0">
                     <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
                                Content="Cancelar"
                                Command="{Binding CancelGlobalSettingsCommand}"

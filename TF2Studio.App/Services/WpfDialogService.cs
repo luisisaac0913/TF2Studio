@@ -119,7 +119,8 @@ public sealed class WpfDialogService : IDialogService
             Owner = System.Windows.Application.Current?.MainWindow
         };
 
-        window.Closing += (_, _) => audioPreview?.Stop();
+        System.ComponentModel.CancelEventHandler onClosing = (_, _) => audioPreview?.Stop();
+        window.Closing += onClosing;
         try
         {
             var result = window.ShowDialog();
@@ -127,6 +128,7 @@ public sealed class WpfDialogService : IDialogService
         }
         finally
         {
+            window.Closing -= onClosing;
             audioPreview?.Stop();
         }
     }

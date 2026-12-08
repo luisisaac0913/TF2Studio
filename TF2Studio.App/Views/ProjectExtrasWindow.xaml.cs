@@ -5,41 +5,25 @@ using Wpf.Ui.Controls;
 namespace TF2Studio.App.Views;
 
 /// <summary>
-/// Ventana modal del menú Proyecto (Sonidos, Viewmodels/Visual, Sensibilidad por clase y Resumen CFG).
-/// Libre de lógica de negocio en code-behind (MVVM estricto).
+/// Modal Extras del proyecto: Pantalla de carga, Hitsound, Killsound y VPK (sin lógica de negocio en code-behind).
 /// </summary>
 public partial class ProjectExtrasWindow : FluentWindow
 {
-    private ProjectExtrasViewModel? _subscribedViewModel;
-
     public ProjectExtrasWindow()
     {
         InitializeComponent();
-        DataContextChanged += (_, args) =>
-        {
-            if (_subscribedViewModel is not null)
+        ModalDialogLifecycle.Attach<ProjectExtrasViewModel>(
+            this,
+            (vm, onClose) =>
             {
-                _subscribedViewModel.CloseRequested -= OnCloseRequested;
-            }
-
-            _subscribedViewModel = args.NewValue as ProjectExtrasViewModel;
-            if (_subscribedViewModel is not null)
-            {
-                _subscribedViewModel.CloseRequested += OnCloseRequested;
-            }
-        };
+                vm.CloseRequested += onClose;
+                return () => vm.CloseRequested -= onClose;
+            });
     }
 
     protected override void OnClosing(CancelEventArgs e)
     {
-        _subscribedViewModel?.StopAudioPreview();
+        (DataContext as ProjectExtrasViewModel)?.StopAudioPreview();
         base.OnClosing(e);
     }
-
-    private void OnCloseRequested(bool accepted)
-    {
-        DialogResult = accepted;
-        Close();
-    }
 }
-

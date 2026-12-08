@@ -74,7 +74,8 @@ public sealed class HudScreenParser
         "MMDashboard",
         "ClientScoreBoard",
         "HudPlayerStatus",
-        "FreezePanel"
+        "FreezePanel",
+        "Spectator"
     };
 
     private static readonly HashSet<string> PositionLockedTopBarChildNames = new(StringComparer.OrdinalIgnoreCase)
@@ -99,7 +100,8 @@ public sealed class HudScreenParser
         ["hudmenuengybuild.res"] = "HudMenuEngyBuild",
         ["hudmenuengydestroy.res"] = "HudMenuEngyDestroy",
         ["hudmenuspydisguise.res"] = "HudMenuSpyDisguise",
-        ["hudobjectivekothtimepanel.res"] = "HudKothTimeStatus"
+        ["hudobjectivekothtimepanel.res"] = "HudKothTimeStatus",
+        ["hudmannvsmachinestatus.res"] = "HudMannVsMachineStatus"
     };
 
     private static readonly Dictionary<string, (string XPos, string YPos, string Wide, string Tall)> DefaultContainerBounds =
@@ -118,7 +120,8 @@ public sealed class HudScreenParser
             ["HudMenuEngyDestroy"] = ("c-225", "c-59", "450", "200"),
             ["HudMenuSpyDisguise"] = ("c-235", "c-52", "470", "200"),
             ["HudKothTimeStatus"] = ("c-100", "0", "200", "160"),
-            ["ObjectiveStatusEscort"] = ("c-200", "r150", "400", "150")
+            ["ObjectiveStatusEscort"] = ("c-200", "r150", "400", "150"),
+            ["HudMannVsMachineStatus"] = ("0", "0", "f0", "480")
         };
 
     private const double CorruptedContainerMaxWidth = 2000.0;
@@ -2983,28 +2986,45 @@ public sealed class HudScreenParser
         return currentMmY > 0;
     }
 
-    private static void SyncMatchmakingDashboardBounds(
+    private void SyncMatchmakingDashboardBounds(
         HudScreenDocument screenDocument,
         HudVisualElement topBarContainer,
         VdfBlockNode topBarBlock)
     {
+        const int BaseTopBarHeight = 35;
+        var mmBlock = screenDocument.RootBlock?.FindBlock("MMDashboard");
+        var mmElement = screenDocument.Elements
+            .FirstOrDefault(e => string.Equals(e.Id, "MMDashboard", StringComparison.OrdinalIgnoreCase));
+
+        var rawTopBarTall = _layoutResolver.ResolveSize(
+            topBarBlock.GetPropertyValue("tall"),
+            _layoutResolver.CanvasHeight,
+            topBarContainer.CanvasHeight);
+        var minCompactTopBarHeight = rawTopBarTall is >= 20 and < BaseTopBarHeight
+            ? (int)Math.Ceiling(rawTopBarTall)
+            : BaseTopBarHeight;
+
         var topBarY = Math.Max(0, (int)Math.Round(topBarContainer.CanvasY));
-        var topBarHeight = Math.Max(35, (int)Math.Ceiling(topBarContainer.CanvasHeight));
+        var topBarHeight = Math.Max(minCompactTopBarHeight, (int)Math.Ceiling(topBarContainer.CanvasHeight));
         var hasMovedTopBarVertically = topBarY > 0;
         var expandedHeight = hasMovedTopBarVertically
             ? topBarHeight
-            : Math.Max(35, (int)Math.Ceiling(topBarContainer.CanvasY + topBarContainer.CanvasHeight));
+            : Math.Max(minCompactTopBarHeight, (int)Math.Ceiling(topBarContainer.CanvasY + topBarContainer.CanvasHeight));
         var heightText = expandedHeight.ToString(CultureInfo.InvariantCulture);
         var hasUserEditedTopBarChild = screenDocument.Elements.Any(e =>
             string.Equals(e.ParentContainerId, "TopBar", StringComparison.OrdinalIgnoreCase) &&
             e.BoundsModifiedByUser);
 
-        var topBarModified = expandedHeight > 35 || hasMovedTopBarVertically || hasUserEditedTopBarChild || topBarContainer.BoundsModifiedByUser;
+        var topBarModified = expandedHeight > minCompactTopBarHeight ||
+                             hasMovedTopBarVertically ||
+                             hasUserEditedTopBarChild ||
+                             topBarContainer.BoundsModifiedByUser;
         if (topBarModified)
         {
-            // Evitar que VGUI2 desplace o redimensione TopBar al colapsar/expandir MMDashboard.
-            topBarBlock.SetProperty("pinCorner", "0");
-            topBarBlock.SetProperty("autoResize", "0");
+            // Conservar pinCorner "2" (PIN_BOTTOMLEFT) y autoResize "1" en TopBar para que, cuando TF2 colapse
+            // MMDashboard a collapsed_height "0" (pantalla de carga o dentro de partida), TopBar se deslice y oculte.
+            topBarBlock.SetProperty("pinCorner", "2");
+            topBarBlock.SetProperty("autoResize", "1");
             // En VGUI2, mouseinputenabled "0" en un panel padre bloquea el mouse de todos sus hijos (FindAGameButton).
             topBarBlock.SetProperty("mouseinputenabled", "1");
         }
@@ -3017,18 +3037,25 @@ public sealed class HudScreenParser
             topBarBlock.SetProperty("tall", heightText);
         }
 
-        var mmBlock = screenDocument.RootBlock?.FindBlock("MMDashboard");
-        var mmElement = screenDocument.Elements
-            .FirstOrDefault(e => string.Equals(e.Id, "MMDashboard", StringComparison.OrdinalIgnoreCase));
-
         if (mmBlock is not null)
         {
+            if (mmBlock.FindProperty("collapsed_height") is not null)
+            {
+                mmBlock.SetProperty("collapsed_height", "0");
+            }
+
             if (hasMovedTopBarVertically)
             {
                 mmBlock.SetProperty("ypos", topBarY.ToString(CultureInfo.InvariantCulture));
-                // Por encima de MainMenuOverride (p. ej. WORKSHOP) manteniendo alto compacto y mouseinputenabled "1".
-                mmBlock.SetProperty("zpos", "2");
+                // Técnica verificada estilo jullxhud: zpos="-1" mantiene MMDashboard por debajo de
+                // LoadingDialog / TFStatsSummary / GameUI (zpos >= 0) en pantalla de carga,
+                // mientras MainMenuOverride se ajusta a zpos="-2" para quedar detrás en el menú principal.
+                mmBlock.SetProperty("zpos", "-1");
                 mmBlock.SetProperty("resize_time", "0");
+            }
+            else if (expandedHeight > minCompactTopBarHeight)
+            {
+                mmBlock.SetProperty("zpos", "-1");
             }
             else if (mmElement is not null)
             {
@@ -4413,18 +4440,26 @@ public sealed class HudScreenParser
             return;
         }
 
-        var existingPinCorner = targetBlock.FindProperty("pinCorner");
-        if (existingPinCorner is not null &&
-            !string.Equals(existingPinCorner.Value.Trim(), "0", StringComparison.Ordinal))
-        {
-            targetBlock.SetProperty("pinCorner", "0");
-        }
+        var preserveMatchmakingAnchoring =
+            string.Equals(element.Id, "TopBar", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(element.Id, "MMDashboard", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(element.ParentContainerId, "TopBar", StringComparison.OrdinalIgnoreCase);
 
-        var existingAutoResize = targetBlock.FindProperty("autoResize");
-        if (existingAutoResize is not null &&
-            !string.Equals(existingAutoResize.Value.Trim(), "0", StringComparison.Ordinal))
+        if (!preserveMatchmakingAnchoring)
         {
-            targetBlock.SetProperty("autoResize", "0");
+            var existingPinCorner = targetBlock.FindProperty("pinCorner");
+            if (existingPinCorner is not null &&
+                !string.Equals(existingPinCorner.Value.Trim(), "0", StringComparison.Ordinal))
+            {
+                targetBlock.SetProperty("pinCorner", "0");
+            }
+
+            var existingAutoResize = targetBlock.FindProperty("autoResize");
+            if (existingAutoResize is not null &&
+                !string.Equals(existingAutoResize.Value.Trim(), "0", StringComparison.Ordinal))
+            {
+                targetBlock.SetProperty("autoResize", "0");
+            }
         }
 
         // Al reposicionar manualmente cualquier control sin pin_to_sibling configurado por el usuario,

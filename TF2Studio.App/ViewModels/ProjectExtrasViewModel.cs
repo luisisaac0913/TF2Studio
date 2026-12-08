@@ -10,6 +10,7 @@ using TF2Studio.HUD.Materials;
 using TF2Studio.HUD.Models;
 using TF2Studio.HUD.Services;
 using TF2Studio.HUD.Vdf;
+using TF2Studio.Models.Parsing;
 
 namespace TF2Studio.App.ViewModels;
 
@@ -46,10 +47,13 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
     private readonly IAudioPreviewService _audioPreviewService;
     private readonly IFilePickerService _filePickerService;
     private readonly IDialogService _dialogService;
+    private readonly ITf2InstallationService? _tf2InstallationService;
     private readonly VdfDocument? _openHudLayoutDocument;
     private readonly HudScreenDocument? _openMainMenuScreen;
 
     private readonly ProjectExtrasConfig _workingConfig;
+    private readonly Dictionary<Tf2AudioSlot, byte[]> _defaultVpkAudioCache = [];
+    private string? _detectedTfDirectory;
     private IReadOnlyDictionary<string, string> _generatedPreviewFiles = new Dictionary<string, string>();
     private DecodedRgbaImage? _pendingBackgroundImage;
     private bool _clearBackgroundRequested;
@@ -70,6 +74,9 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HitsoundDisplayName))]
+    [NotifyPropertyChangedFor(nameof(HasHitsound))]
+    [NotifyPropertyChangedFor(nameof(CanPlayHitsoundPreview))]
+    [NotifyPropertyChangedFor(nameof(HitsoundPreviewTooltip))]
     private string _hitsoundWavPath = string.Empty;
 
     [ObservableProperty]
@@ -92,6 +99,9 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(KillsoundDisplayName))]
+    [NotifyPropertyChangedFor(nameof(HasKillsound))]
+    [NotifyPropertyChangedFor(nameof(CanPlayKillsoundPreview))]
+    [NotifyPropertyChangedFor(nameof(KillsoundPreviewTooltip))]
     private string _killsoundWavPath = string.Empty;
 
     [ObservableProperty]
@@ -108,6 +118,32 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
 
     [ObservableProperty]
     private int _killsoundPitchMax;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ButtonHoverDisplayName))]
+    [NotifyPropertyChangedFor(nameof(HasButtonHoverSound))]
+    [NotifyPropertyChangedFor(nameof(CanPlayButtonHoverPreview))]
+    [NotifyPropertyChangedFor(nameof(ButtonHoverPreviewTooltip))]
+    private string _buttonHoverWavPath = string.Empty;
+
+    [ObservableProperty]
+    private string _buttonHoverFormatStatus = "Original de TF2 (de fábrica)";
+
+    [ObservableProperty]
+    private bool _buttonHoverFormatIsValid = true;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ButtonClickDisplayName))]
+    [NotifyPropertyChangedFor(nameof(HasButtonClickSound))]
+    [NotifyPropertyChangedFor(nameof(CanPlayButtonClickPreview))]
+    [NotifyPropertyChangedFor(nameof(ButtonClickPreviewTooltip))]
+    private string _buttonClickWavPath = string.Empty;
+
+    [ObservableProperty]
+    private string _buttonClickFormatStatus = "Original de TF2 (de fábrica)";
+
+    [ObservableProperty]
+    private bool _buttonClickFormatIsValid = true;
 
     // --- Pestaña 2: Viewmodels y Visual ---
     [ObservableProperty]
@@ -249,7 +285,8 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
         IDialogService dialogService,
         VdfDocument? openHudLayoutDocument = null,
         HudScreenDocument? openMainMenuScreen = null,
-        int initialTabIndex = 0)
+        int initialTabIndex = 0,
+        ITf2InstallationService? tf2InstallationService = null)
     {
         _project = project;
         _projectRepository = projectRepository;
@@ -263,6 +300,7 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
         _audioPreviewService = audioPreviewService;
         _filePickerService = filePickerService;
         _dialogService = dialogService;
+        _tf2InstallationService = tf2InstallationService;
         _openHudLayoutDocument = openHudLayoutDocument;
         _openMainMenuScreen = openMainMenuScreen;
 
@@ -275,13 +313,43 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
         RefreshMenuMediaStatus();
         RefreshCrosshairSwatches();
         RefreshCfgPreview();
+        _ = LoadDefaultTf2AudioAvailabilityAsync();
     }
 
     public event Action<bool>? CloseRequested;
 
     public string WindowTitle => $"Proyecto — {_project.Name}";
     public string HitsoundDisplayName => string.IsNullOrWhiteSpace(HitsoundWavPath) ? "Predeterminado" : Path.GetFileName(HitsoundWavPath);
+    public bool HasHitsound => !string.IsNullOrWhiteSpace(HitsoundWavPath);
+    public bool CanPlayHitsoundPreview => HasHitsound || _defaultVpkAudioCache.ContainsKey(Tf2AudioSlot.Hitsound);
+    public string HitsoundPreviewTooltip => BuildPreviewTooltip(
+        HasHitsound,
+        CanPlayHitsoundPreview,
+        "Escuchar hitsound con volumen y tono configurados");
+
     public string KillsoundDisplayName => string.IsNullOrWhiteSpace(KillsoundWavPath) ? "Predeterminado" : Path.GetFileName(KillsoundWavPath);
+    public bool HasKillsound => !string.IsNullOrWhiteSpace(KillsoundWavPath);
+    public bool CanPlayKillsoundPreview => HasKillsound || _defaultVpkAudioCache.ContainsKey(Tf2AudioSlot.Killsound);
+    public string KillsoundPreviewTooltip => BuildPreviewTooltip(
+        HasKillsound,
+        CanPlayKillsoundPreview,
+        "Escuchar killsound con volumen y tono configurados");
+
+    public string ButtonHoverDisplayName => string.IsNullOrWhiteSpace(ButtonHoverWavPath) ? "Original de TF2" : Path.GetFileName(ButtonHoverWavPath);
+    public bool HasButtonHoverSound => !string.IsNullOrWhiteSpace(ButtonHoverWavPath);
+    public bool CanPlayButtonHoverPreview => HasButtonHoverSound || _defaultVpkAudioCache.ContainsKey(Tf2AudioSlot.ButtonHover);
+    public string ButtonHoverPreviewTooltip => BuildPreviewTooltip(
+        HasButtonHoverSound,
+        CanPlayButtonHoverPreview,
+        "Escuchar sonido hover");
+
+    public string ButtonClickDisplayName => string.IsNullOrWhiteSpace(ButtonClickWavPath) ? "Original de TF2" : Path.GetFileName(ButtonClickWavPath);
+    public bool HasButtonClickSound => !string.IsNullOrWhiteSpace(ButtonClickWavPath);
+    public bool CanPlayButtonClickPreview => HasButtonClickSound || _defaultVpkAudioCache.ContainsKey(Tf2AudioSlot.ButtonClick);
+    public string ButtonClickPreviewTooltip => BuildPreviewTooltip(
+        HasButtonClickSound,
+        CanPlayButtonClickPreview,
+        "Escuchar sonido clic");
     public string BackgroundDisplayName => string.IsNullOrWhiteSpace(CustomBackgroundPath) ? "Fondo clásico de TF2" : Path.GetFileName(CustomBackgroundPath);
     public bool HasCustomBackground => !string.IsNullOrWhiteSpace(CustomBackgroundPath);
     public bool HasBackgroundPreview => BackgroundPreviewImageSource is not null;
@@ -427,15 +495,15 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task BrowseHitsoundAsync() => await ImportSoundAsync(isKillsound: false);
+    private async Task BrowseHitsoundAsync() => await ImportSoundAsync(Tf2AudioSlot.Hitsound);
 
     [RelayCommand]
-    private async Task BrowseKillsoundAsync() => await ImportSoundAsync(isKillsound: true);
+    private async Task BrowseKillsoundAsync() => await ImportSoundAsync(Tf2AudioSlot.Killsound);
 
     [RelayCommand]
     private void ClearHitsound()
     {
-        _audioAssetService.DeleteProjectAudio(_project, isKillsound: false);
+        _audioAssetService.DeleteProjectAudio(_project, Tf2AudioSlot.Hitsound);
         HitsoundWavPath = string.Empty;
         RefreshAudioStatus();
         StatusMessage = "Hitsound personalizado quitado.";
@@ -444,7 +512,7 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
     [RelayCommand]
     private void ClearKillsound()
     {
-        _audioAssetService.DeleteProjectAudio(_project, isKillsound: true);
+        _audioAssetService.DeleteProjectAudio(_project, Tf2AudioSlot.Killsound);
         KillsoundWavPath = string.Empty;
         RefreshAudioStatus();
         StatusMessage = "Killsound personalizado quitado.";
@@ -454,15 +522,47 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
     private async Task PlayHitsoundPreviewAsync()
     {
         var pitch = (HitsoundPitchMin + HitsoundPitchMax) / 2;
-        await PlaySoundPreviewAsync(Tf2AudioAssetService.HitsoundRelativePath, HitsoundVolume, pitch, defaultFreqHz: 587.33);
+        await PlaySoundPreviewAsync(Tf2AudioSlot.Hitsound, HitsoundVolume, pitch);
     }
 
     [RelayCommand]
     private async Task PlayKillsoundPreviewAsync()
     {
         var pitch = (KillsoundPitchMin + KillsoundPitchMax) / 2;
-        await PlaySoundPreviewAsync(Tf2AudioAssetService.KillsoundRelativePath, KillsoundVolume, pitch, defaultFreqHz: 880.0);
+        await PlaySoundPreviewAsync(Tf2AudioSlot.Killsound, KillsoundVolume, pitch);
     }
+
+    [RelayCommand]
+    private async Task BrowseButtonHoverAsync() => await ImportSoundAsync(Tf2AudioSlot.ButtonHover);
+
+    [RelayCommand]
+    private async Task BrowseButtonClickAsync() => await ImportSoundAsync(Tf2AudioSlot.ButtonClick);
+
+    [RelayCommand]
+    private void ClearButtonHover()
+    {
+        _audioAssetService.DeleteProjectAudio(_project, Tf2AudioSlot.ButtonHover);
+        ButtonHoverWavPath = string.Empty;
+        RefreshAudioStatus();
+        StatusMessage = "Sonido hover global restaurado al original de TF2.";
+    }
+
+    [RelayCommand]
+    private void ClearButtonClick()
+    {
+        _audioAssetService.DeleteProjectAudio(_project, Tf2AudioSlot.ButtonClick);
+        ButtonClickWavPath = string.Empty;
+        RefreshAudioStatus();
+        StatusMessage = "Sonido clic global restaurado al original de TF2.";
+    }
+
+    [RelayCommand]
+    private async Task PlayButtonHoverPreviewAsync() =>
+        await PlaySoundPreviewAsync(Tf2AudioSlot.ButtonHover, volume: 0.85, pitch: 100);
+
+    [RelayCommand]
+    private async Task PlayButtonClickPreviewAsync() =>
+        await PlaySoundPreviewAsync(Tf2AudioSlot.ButtonClick, volume: 0.85, pitch: 100);
 
     [RelayCommand]
     private void StopPreview() => _audioPreviewService.Stop();
@@ -663,12 +763,22 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
 
             if (string.IsNullOrWhiteSpace(_workingConfig.Audio.HitsoundWavPath))
             {
-                _audioAssetService.DeleteProjectAudio(_project, isKillsound: false);
+                _audioAssetService.DeleteProjectAudio(_project, Tf2AudioSlot.Hitsound);
             }
 
             if (string.IsNullOrWhiteSpace(_workingConfig.Audio.KillsoundWavPath))
             {
-                _audioAssetService.DeleteProjectAudio(_project, isKillsound: true);
+                _audioAssetService.DeleteProjectAudio(_project, Tf2AudioSlot.Killsound);
+            }
+
+            if (string.IsNullOrWhiteSpace(_workingConfig.Audio.ButtonHoverWavPath))
+            {
+                _audioAssetService.DeleteProjectAudio(_project, Tf2AudioSlot.ButtonHover);
+            }
+
+            if (string.IsNullOrWhiteSpace(_workingConfig.Audio.ButtonClickWavPath))
+            {
+                _audioAssetService.DeleteProjectAudio(_project, Tf2AudioSlot.ButtonClick);
             }
 
             _project.Extras = _workingConfig.Clone();
@@ -779,7 +889,7 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
         CloseRequested?.Invoke(false);
     }
 
-    private async Task ImportSoundAsync(bool isKillsound)
+    private async Task ImportSoundAsync(Tf2AudioSlot slot)
     {
         var picked = _filePickerService.PickAudioFile();
         if (string.IsNullOrWhiteSpace(picked))
@@ -790,7 +900,7 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
         var result = await _audioAssetService.ImportAudioAsync(
             _project,
             picked,
-            isKillsound,
+            slot,
             autoConvertIncompatibleWav: true);
 
         if (result.IsFailure)
@@ -802,35 +912,147 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
             return;
         }
 
-        if (isKillsound)
+        switch (slot)
         {
-            KillsoundWavPath = Tf2AudioAssetService.KillsoundRelativePath;
-            KillsoundEnabled = true;
-            StatusMessage = "Killsound importado y activado.";
-        }
-        else
-        {
-            HitsoundWavPath = Tf2AudioAssetService.HitsoundRelativePath;
-            HitsoundEnabled = true;
-            StatusMessage = "Hitsound importado y activado.";
+            case Tf2AudioSlot.Killsound:
+                KillsoundWavPath = Tf2AudioAssetService.KillsoundRelativePath;
+                KillsoundEnabled = true;
+                StatusMessage = "Killsound importado y activado.";
+                break;
+            case Tf2AudioSlot.Hitsound:
+                HitsoundWavPath = Tf2AudioAssetService.HitsoundRelativePath;
+                HitsoundEnabled = true;
+                StatusMessage = "Hitsound importado y activado.";
+                break;
+            case Tf2AudioSlot.ButtonHover:
+                ButtonHoverWavPath = Tf2AudioAssetService.ButtonHoverRelativePath;
+                StatusMessage = "Sonido hover global convertido y guardado en sound/ui/buttonrollover.wav.";
+                break;
+            case Tf2AudioSlot.ButtonClick:
+                ButtonClickWavPath = Tf2AudioAssetService.ButtonClickRelativePath;
+                StatusMessage = "Sonido clic global convertido y guardado en sound/ui/buttonclick.wav.";
+                break;
         }
 
         RefreshAudioStatus();
     }
 
-    private async Task PlaySoundPreviewAsync(string relativePath, double volume, int pitch, double defaultFreqHz)
+    private async Task LoadDefaultTf2AudioAvailabilityAsync()
+    {
+        if (_tf2InstallationService is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var tfInfo = await _tf2InstallationService.DetectAsync();
+            if (!tfInfo.IsValid || string.IsNullOrWhiteSpace(tfInfo.TfDirectory))
+            {
+                return;
+            }
+
+            _detectedTfDirectory = tfInfo.TfDirectory;
+            var loadedDefaults = await Task.Run(() =>
+            {
+                var extracted = new Dictionary<Tf2AudioSlot, byte[]>();
+                foreach (var slot in new[]
+                         {
+                             Tf2AudioSlot.Hitsound,
+                             Tf2AudioSlot.Killsound,
+                             Tf2AudioSlot.ButtonHover,
+                             Tf2AudioSlot.ButtonClick
+                         })
+                {
+                    var relativePath = Tf2AudioAssetService.GetRelativePath(slot);
+                    var relOs = relativePath.Replace('/', Path.DirectorySeparatorChar);
+                    var loosePath = Path.Combine(tfInfo.TfDirectory, relOs);
+                    byte[]? bytes = File.Exists(loosePath)
+                        ? File.ReadAllBytes(loosePath)
+                        : null;
+
+                    if (bytes is null)
+                    {
+                        var soundVpkPath = Path.Combine(tfInfo.TfDirectory, Tf2AudioAssetService.SoundMiscVpkFileName);
+                        if (File.Exists(soundVpkPath))
+                        {
+                            bytes = VpkDirectoryReader.ReadEntryBytes(soundVpkPath, relativePath);
+                        }
+                    }
+
+                    if (bytes is { Length: > 44 })
+                    {
+                        extracted[slot] = bytes;
+                    }
+                }
+
+                return extracted;
+            });
+
+            _defaultVpkAudioCache.Clear();
+            foreach (var (slot, bytes) in loadedDefaults)
+            {
+                _defaultVpkAudioCache[slot] = bytes;
+            }
+
+            NotifyPreviewAvailabilityChanged();
+        }
+        catch
+        {
+            // Ignorar fallos opcionales al inspeccionar tf2_sound_misc_dir.vpk.
+        }
+    }
+
+    private void NotifyPreviewAvailabilityChanged()
+    {
+        OnPropertyChanged(nameof(CanPlayHitsoundPreview));
+        OnPropertyChanged(nameof(HitsoundPreviewTooltip));
+        OnPropertyChanged(nameof(CanPlayKillsoundPreview));
+        OnPropertyChanged(nameof(KillsoundPreviewTooltip));
+        OnPropertyChanged(nameof(CanPlayButtonHoverPreview));
+        OnPropertyChanged(nameof(ButtonHoverPreviewTooltip));
+        OnPropertyChanged(nameof(CanPlayButtonClickPreview));
+        OnPropertyChanged(nameof(ButtonClickPreviewTooltip));
+    }
+
+    private static string BuildPreviewTooltip(bool hasCustom, bool canPlay, string readyTooltip) =>
+        hasCustom || canPlay
+            ? readyTooltip
+            : "Configura la carpeta de Team Fortress 2 (para leer tf2_sound_misc_dir.vpk) o elige un archivo .wav personalizado";
+
+    private async Task PlaySoundPreviewAsync(Tf2AudioSlot slot, double volume, int pitch)
     {
         try
         {
-            var fullPath = Path.Combine(_project.RootDirectory, relativePath.Replace('/', Path.DirectorySeparatorChar));
-            byte[] wavBytes;
-            if (File.Exists(fullPath))
+            byte[]? wavBytes = null;
+            var hasCustom = slot switch
             {
-                wavBytes = await File.ReadAllBytesAsync(fullPath);
+                Tf2AudioSlot.Hitsound => HasHitsound,
+                Tf2AudioSlot.Killsound => HasKillsound,
+                Tf2AudioSlot.ButtonHover => HasButtonHoverSound,
+                Tf2AudioSlot.ButtonClick => HasButtonClickSound,
+                _ => false
+            };
+
+            if (!hasCustom && _defaultVpkAudioCache.TryGetValue(slot, out var cachedDefault))
+            {
+                wavBytes = cachedDefault;
             }
             else
             {
-                wavBytes = CreateDefaultDingWav(defaultFreqHz);
+                wavBytes = await Task.Run(() => _audioAssetService.ResolveAudioBytesForPreview(
+                    _project,
+                    slot,
+                    _detectedTfDirectory,
+                    VpkDirectoryReader.ReadEntryBytes));
+            }
+
+            if (wavBytes is null || wavBytes.Length == 0)
+            {
+                await _dialogService.ShowMessageAsync(
+                    "Vista previa no disponible",
+                    "No hay ningún .wav personalizado en el proyecto ni se detectó tf2_sound_misc_dir.vpk en la carpeta de Team Fortress 2.");
+                return;
             }
 
             _audioPreviewService.PlayWavPreview(wavBytes, volume, pitch);
@@ -841,22 +1063,6 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
         }
     }
 
-    private static byte[] CreateDefaultDingWav(double freqHz)
-    {
-        const int sampleRate = 44100;
-        const int sampleCount = sampleRate / 4; // 250 ms
-        var samples = new short[sampleCount];
-        for (var i = 0; i < sampleCount; i++)
-        {
-            var t = (double)i / sampleRate;
-            var envelope = Math.Exp(-8.0 * t);
-            var wave = Math.Sin(2.0 * Math.PI * freqHz * t);
-            samples[i] = (short)(wave * envelope * 20000.0);
-        }
-
-        return Tf2AudioAssetService.BuildPcm16WavBytes(samples, channels: 1, sampleRate);
-    }
-
     private void RefreshAudioStatus()
     {
         (HitsoundFormatStatus, HitsoundFormatIsValid) = InspectProjectSound(
@@ -865,26 +1071,37 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
         (KillsoundFormatStatus, KillsoundFormatIsValid) = InspectProjectSound(
             Tf2AudioAssetService.KillsoundRelativePath,
             KillsoundWavPath);
+        (ButtonHoverFormatStatus, ButtonHoverFormatIsValid) = InspectProjectSound(
+            Tf2AudioAssetService.ButtonHoverRelativePath,
+            ButtonHoverWavPath,
+            defaultLabel: "Original de TF2 (de fábrica)");
+        (ButtonClickFormatStatus, ButtonClickFormatIsValid) = InspectProjectSound(
+            Tf2AudioAssetService.ButtonClickRelativePath,
+            ButtonClickWavPath,
+            defaultLabel: "Original de TF2 (de fábrica)");
     }
 
-    private (string Status, bool Valid) InspectProjectSound(string defaultRelativePath, string configuredPath)
+    private (string Status, bool Valid) InspectProjectSound(
+        string defaultRelativePath,
+        string configuredPath,
+        string defaultLabel = "Predeterminado")
     {
         if (string.IsNullOrWhiteSpace(_project.RootDirectory))
         {
-            return ("Predeterminado", true);
+            return (defaultLabel, true);
         }
 
         var targetRel = string.IsNullOrWhiteSpace(configuredPath) ? defaultRelativePath : configuredPath;
         var fullPath = Path.Combine(_project.RootDirectory, targetRel.Replace('/', Path.DirectorySeparatorChar));
         if (!File.Exists(fullPath))
         {
-            return ("Predeterminado", true);
+            return (defaultLabel, true);
         }
 
         var inspection = _audioAssetService.InspectFile(fullPath);
         if (inspection.IsTf2Compatible)
         {
-            return ($"Personalizado · {Path.GetFileName(targetRel)}", true);
+            return ($"Personalizado · {Path.GetFileName(targetRel)} ({inspection.FormatSummary})", true);
         }
 
         return ($"Formato no compatible: {inspection.IssueMessage ?? inspection.FormatSummary}", false);
@@ -893,16 +1110,27 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
     private void LoadFieldsFromWorkingConfig()
     {
         HitsoundEnabled = _workingConfig.Audio.HitsoundEnabled;
-        HitsoundWavPath = _workingConfig.Audio.HitsoundWavPath ?? string.Empty;
+        HitsoundWavPath = ResolveConfiguredOrExistingProjectAudioPath(
+            _workingConfig.Audio.HitsoundWavPath,
+            Tf2AudioAssetService.HitsoundRelativePath);
         HitsoundVolume = _workingConfig.Audio.HitsoundVolume;
         HitsoundPitchMin = _workingConfig.Audio.HitsoundPitchMin;
         HitsoundPitchMax = _workingConfig.Audio.HitsoundPitchMax;
 
         KillsoundEnabled = _workingConfig.Audio.KillsoundEnabled;
-        KillsoundWavPath = _workingConfig.Audio.KillsoundWavPath ?? string.Empty;
+        KillsoundWavPath = ResolveConfiguredOrExistingProjectAudioPath(
+            _workingConfig.Audio.KillsoundWavPath,
+            Tf2AudioAssetService.KillsoundRelativePath);
         KillsoundVolume = _workingConfig.Audio.KillsoundVolume;
         KillsoundPitchMin = _workingConfig.Audio.KillsoundPitchMin;
         KillsoundPitchMax = _workingConfig.Audio.KillsoundPitchMax;
+
+        ButtonHoverWavPath = ResolveConfiguredOrExistingProjectAudioPath(
+            _workingConfig.Audio.ButtonHoverWavPath,
+            Tf2AudioAssetService.ButtonHoverRelativePath);
+        ButtonClickWavPath = ResolveConfiguredOrExistingProjectAudioPath(
+            _workingConfig.Audio.ButtonClickWavPath,
+            Tf2AudioAssetService.ButtonClickRelativePath);
 
         TransparentViewmodelsEnabled = _workingConfig.Visual.TransparentViewmodelsEnabled;
         TransparentViewmodelOpacity = _workingConfig.Visual.TransparentViewmodelOpacity;
@@ -974,6 +1202,9 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
         _workingConfig.Audio.KillsoundPitchMin = Math.Clamp(KillsoundPitchMin, 1, 255);
         _workingConfig.Audio.KillsoundPitchMax = Math.Clamp(KillsoundPitchMax, 1, 255);
 
+        _workingConfig.Audio.ButtonHoverWavPath = string.IsNullOrWhiteSpace(ButtonHoverWavPath) ? null : ButtonHoverWavPath.Trim();
+        _workingConfig.Audio.ButtonClickWavPath = string.IsNullOrWhiteSpace(ButtonClickWavPath) ? null : ButtonClickWavPath.Trim();
+
         _workingConfig.Visual.TransparentViewmodelsEnabled = TransparentViewmodelsEnabled;
         _workingConfig.Visual.TransparentViewmodelOpacity = Math.Clamp(TransparentViewmodelOpacity, 0.30, 0.90);
         _workingConfig.Visual.ViewmodelFov = Math.Clamp(ViewmodelFov, 54, 180);
@@ -1025,6 +1256,25 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
                 ? null
                 : CustomMenuMusicPath.Trim()
         };
+    }
+
+    private string ResolveConfiguredOrExistingProjectAudioPath(string? configuredPath, string defaultRelativePath)
+    {
+        if (!string.IsNullOrWhiteSpace(configuredPath))
+        {
+            return configuredPath;
+        }
+
+        if (!string.IsNullOrWhiteSpace(_project.RootDirectory))
+        {
+            var fullPath = Path.Combine(_project.RootDirectory, defaultRelativePath.Replace('/', Path.DirectorySeparatorChar));
+            if (File.Exists(fullPath))
+            {
+                return defaultRelativePath;
+            }
+        }
+
+        return string.Empty;
     }
 
     private void LoadExistingBackgroundPreview()

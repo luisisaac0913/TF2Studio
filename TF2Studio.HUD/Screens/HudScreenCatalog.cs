@@ -41,10 +41,12 @@ public static class HudScreenCatalog
         new("spy_disguise", InGameCategory, "Disfraz (Spy)", "resource/ui/disguise_menu/hudmenuspydisguise.res"),
         new("koth_timer", InGameCategory, "Cronómetro KOTH", "resource/ui/hudobjectivekothtimepanel.res"),
         new("payload_cart", InGameCategory, "Carreta (Payload)", "resource/ui/objectivestatusescort.res"),
+        new("mvm_status", InGameCategory, "Mann vs. Machine (MvM)", "resource/ui/hudmannvsmachinestatus.res"),
         new("target_id", InGameCategory, "Target ID (Al apuntar)", "resource/ui/targetid.res"),
         new("killfeed", InGameCategory, "Killfeed (Registro de bajas)", "scripts/hudlayout.res", TargetBlockName: "HudDeathNotice"),
         new("in_game_chat", InGameCategory, "Chat en partida", "resource/ui/basechat.res"),
         new("freeze_panel", InGameCategory, "Panel de muerte", "resource/ui/freezepanel_basic.res"),
+        new("spectator", InGameCategory, "Vista de espectador", "resource/ui/spectator.res"),
         new("spectator_health", InGameCategory, "Salud de espectador", "resource/ui/spectatorguihealth.res")
     ];
 

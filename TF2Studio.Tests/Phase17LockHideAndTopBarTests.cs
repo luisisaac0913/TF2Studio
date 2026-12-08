@@ -610,13 +610,13 @@ public sealed class Phase17LockHideAndTopBarTests : IDisposable
         var savedQuit = topBarBlock.FindBlock("QuitButton")!;
 
         Assert.Equal("420", savedFind.GetPropertyValue("xpos"));
-        Assert.Equal("0", savedFind.GetPropertyValue("pinCorner"));
+        Assert.Equal("3", savedFind.GetPropertyValue("pinCorner"));
         Assert.Equal("0", savedFind.GetPropertyValue("autoResize"));
         Assert.Null(savedFind.FindProperty("pin_to_sibling"));
         Assert.Null(savedFind.FindProperty("pin_corner_to_sibling"));
         Assert.Null(savedFind.FindProperty("pin_to_sibling_corner"));
-        Assert.Equal("0", topBarBlock.GetPropertyValue("pinCorner"));
-        Assert.Equal("0", topBarBlock.GetPropertyValue("autoResize"));
+        Assert.Equal("2", topBarBlock.GetPropertyValue("pinCorner"));
+        Assert.Equal("1", topBarBlock.GetPropertyValue("autoResize"));
         Assert.Equal("3", savedQuit.GetPropertyValue("pinCorner"));
 
         // También probar limpieza de pin_to_sibling / pin_to_sibling_corner / pin_corner_to_sibling al mover manualmente
@@ -712,8 +712,8 @@ public sealed class Phase17LockHideAndTopBarTests : IDisposable
         Assert.Equal("149", topBarBlock.GetPropertyValue("tall"));
         Assert.Equal("f0", topBarBlock.GetPropertyValue("wide"));
         Assert.Equal("1", topBarBlock.GetPropertyValue("mouseinputenabled"));
-        Assert.Equal("0", topBarBlock.GetPropertyValue("pinCorner"));
-        Assert.Equal("0", topBarBlock.GetPropertyValue("autoResize"));
+        Assert.Equal("2", topBarBlock.GetPropertyValue("pinCorner"));
+        Assert.Equal("1", topBarBlock.GetPropertyValue("autoResize"));
 
         Assert.Equal("149", mmBlock.GetPropertyValue("tall"));
         Assert.Equal("149", mmBlock.GetPropertyValue("expanded_height"));
@@ -725,12 +725,12 @@ public sealed class Phase17LockHideAndTopBarTests : IDisposable
         Assert.Equal("35", topBarBlock.FindBlock("OuterShadow")!.GetPropertyValue("tall"));
         Assert.Equal("0", topBarBlock.FindBlock("OuterShadow")!.GetPropertyValue("ypos"));
 
-        // FindAGameButton mantiene su alto de 29 px, queda en ypos=120 sin pin_to_sibling y con pinCorner/autoResize en 0
+        // FindAGameButton mantiene su alto de 29 px, queda en ypos=120 sin pin_to_sibling y conserva pinCorner="3"/autoResize="0"
         var savedFind = topBarBlock.FindBlock("FindAGameButton")!;
         Assert.Equal("120", savedFind.GetPropertyValue("ypos"));
         Assert.Equal("29", savedFind.GetPropertyValue("tall"));
         Assert.Equal("1", savedFind.GetPropertyValue("mouseinputenabled"));
-        Assert.Equal("0", savedFind.GetPropertyValue("pinCorner"));
+        Assert.Equal("3", savedFind.GetPropertyValue("pinCorner"));
         Assert.Equal("0", savedFind.GetPropertyValue("autoResize"));
         Assert.Null(savedFind.FindProperty("pin_to_sibling"));
         Assert.Null(savedFind.FindProperty("pin_corner_to_sibling"));
@@ -900,13 +900,13 @@ public sealed class Phase17LockHideAndTopBarTests : IDisposable
 
         Assert.Equal("0", topBarBlock.GetPropertyValue("ypos"));
         Assert.Equal("35", topBarBlock.GetPropertyValue("tall"));
-        Assert.Equal("0", topBarBlock.GetPropertyValue("pinCorner"));
-        Assert.Equal("0", topBarBlock.GetPropertyValue("autoResize"));
+        Assert.Equal("2", topBarBlock.GetPropertyValue("pinCorner"));
+        Assert.Equal("1", topBarBlock.GetPropertyValue("autoResize"));
         Assert.Equal("1", topBarBlock.GetPropertyValue("mouseinputenabled"));
         Assert.Equal("188", mmBlock.GetPropertyValue("ypos"));
         Assert.Equal("35", mmBlock.GetPropertyValue("tall"));
         Assert.Equal("35", mmBlock.GetPropertyValue("expanded_height"));
-        Assert.Equal("2", mmBlock.GetPropertyValue("zpos"));
+        Assert.Equal("-1", mmBlock.GetPropertyValue("zpos"));
         Assert.Equal("0", mmBlock.GetPropertyValue("resize_time"));
         Assert.Equal("1", mmBlock.GetPropertyValue("mouseinputenabled"));
         Assert.Equal("239", quitBlock.GetPropertyValue("xpos"));
@@ -989,12 +989,12 @@ public sealed class Phase17LockHideAndTopBarTests : IDisposable
         Assert.Equal("0", topBarBlock.GetPropertyValue("ypos"));
         Assert.Equal("35", topBarBlock.GetPropertyValue("tall"));
         Assert.Equal("1", topBarBlock.GetPropertyValue("mouseinputenabled"));
-        Assert.Equal("0", topBarBlock.GetPropertyValue("pinCorner"));
-        Assert.Equal("0", topBarBlock.GetPropertyValue("autoResize"));
+        Assert.Equal("2", topBarBlock.GetPropertyValue("pinCorner"));
+        Assert.Equal("1", topBarBlock.GetPropertyValue("autoResize"));
         Assert.Equal("188", mmBlock.GetPropertyValue("ypos"));
         Assert.Equal("35", mmBlock.GetPropertyValue("tall"));
         Assert.Equal("35", mmBlock.GetPropertyValue("expanded_height"));
-        Assert.Equal("2", mmBlock.GetPropertyValue("zpos"));
+        Assert.Equal("-1", mmBlock.GetPropertyValue("zpos"));
         Assert.Equal("0", mmBlock.GetPropertyValue("resize_time"));
         Assert.Equal("1", mmBlock.GetPropertyValue("mouseinputenabled"));
         Assert.Equal("0", savedFind.GetPropertyValue("ypos"));

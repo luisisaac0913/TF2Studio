@@ -226,7 +226,42 @@ public static class HudControlDisplayNames
         ["ProgressBar"] = "Barra de progreso del carrito",
         ["HomeCPIcon"] = "Ícono de inicio de carreta",
         ["SimpleControlPointTemplate"] = "Punto de control intermedio",
-        ["EscortItemPanel"] = "Carrito e indicadores"
+        ["EscortItemPanel"] = "Carrito e indicadores",
+
+        // Vista de espectador (spectator.res)
+        ["Spectator"] = "Panel raíz de espectador",
+        ["topbar"] = "Barra superior de espectador",
+        ["BottomBar"] = "Barra inferior de espectador",
+        ["bottombarblank"] = "Fondo barra inferior",
+        ["ReinforcementsLabel"] = "Tiempo de reaparición",
+        ["BuyBackLabel"] = "Aviso de recompra (MvM)",
+        ["ClassOrTeamLabel"] = "Aviso cambio de equipo",
+        ["SwitchCamModeKeyLabel"] = "Tecla cambiar cámara",
+        ["SwitchCamModeLabel"] = "Texto cambiar cámara",
+        ["CycleTargetFwdKeyLabel"] = "Tecla siguiente jugador",
+        ["CycleTargetFwdLabel"] = "Texto siguiente jugador",
+        ["CycleTargetRevKeyLabel"] = "Tecla jugador anterior",
+        ["CycleTargetRevLabel"] = "Texto jugador anterior",
+        ["spectator_extras"] = "Extras de espectador",
+
+        // Mann vs. Machine (hudmannvsmachinestatus.res)
+        ["HudMannVsMachineStatus"] = "Contenedor Mann vs. Machine",
+        ["WaveStatusPanel"] = "Panel de oleada y robots",
+        ["WaveCompleteSummaryPanel"] = "Resumen de oleada completada",
+        ["BossStatusPanel"] = "Estado de jefe / tanque MvM",
+        ["InWorldCurrencyPanel"] = "Créditos / dinero recogido",
+        ["WarningSwoop"] = "Alerta visual de peligro MvM",
+        ["UpgradeLevelContainer"] = "Mejoras de portador de bomba",
+        ["UpgradeProgressTrack"] = "Progreso de portador de bomba",
+        ["UpgradeLevel1"] = "Mejora bomba nivel 1",
+        ["UpgradeLevel2"] = "Mejora bomba nivel 2",
+        ["UpgradeLevel3"] = "Mejora bomba nivel 3",
+        ["UpgradeLevelBoss"] = "Mejora bomba jefe",
+        ["VictorySplash"] = "Banner de victoria MvM",
+        ["VictoryPanelContainer"] = "Panel de victoria MvM",
+        ["WaveLossPanel"] = "Panel de derrota MvM",
+        ["ServerChangeMessage"] = "Aviso de cambio de servidor",
+        ["ServerChangeLabel"] = "Texto cambio de servidor"
     };
 
     public static string GetFriendlyName(string? id, string? fieldName = null)

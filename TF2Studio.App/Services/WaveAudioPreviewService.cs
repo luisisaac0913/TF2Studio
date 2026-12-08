@@ -28,7 +28,7 @@ public sealed class WaveAudioPreviewService : IAudioPreviewService
         var preparedBytes = _audioAssetService.BuildPreviewWavBytes(wavBytes, volume, pitch);
         if (preparedBytes.Length == 0)
         {
-            return;
+            throw new InvalidOperationException("El archivo de audio no está en formato WAV PCM compatible para reproducción previa.");
         }
 
         lock (_sync)
@@ -36,6 +36,7 @@ public sealed class WaveAudioPreviewService : IAudioPreviewService
             StopInternal();
 
             var stream = new MemoryStream(preparedBytes, writable: false);
+            stream.Position = 0;
             var player = new SoundPlayer(stream);
             player.Load();
             player.Play();

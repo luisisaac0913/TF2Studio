@@ -930,9 +930,12 @@
                             <TextBlock Text="Tipo de fuente" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
                             <ComboBox Style="{StaticResource PaperComboBoxStyle}"
                                       ItemsSource="{Binding AvailableFonts}"
-                                      Text="{Binding Font, UpdateSourceTrigger=PropertyChanged}"
+                                      Text="{Binding FontSelector.PrimaryText, UpdateSourceTrigger=PropertyChanged}"
                                       IsEditable="True"
-                                      Margin="0,0,0,10" />
+                                      Margin="0,0,0,8" />
+                            <controls:CustomFontSectionControl Selector="{Binding FontSelector}"
+                                                               ImportCommand="{Binding ImportCustomFontCommand}"
+                                                               Margin="0,0,0,10" />
                         </StackPanel>
 
                         <TextBlock Text="Tamaño (Ancho / Alto)" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />

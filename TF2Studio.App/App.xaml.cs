@@ -100,6 +100,7 @@ public partial class App : System.Windows.Application
         services.AddSingleton<IAudioPreviewService, WaveAudioPreviewService>();
         services.AddSingleton<IHudScreenService, HudScreenService>();
         services.AddSingleton<IModelWorkspaceService, ModelWorkspaceService>();
+        services.AddSingleton<IStudioMdlCompilerService, StudioMdlCompilerService>();
 
         services.AddSingleton<HomeViewModel>();
         services.AddSingleton<MainViewModel>();

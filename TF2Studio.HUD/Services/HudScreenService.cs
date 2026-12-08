@@ -305,6 +305,16 @@ public sealed class HudScreenService : IHudScreenService
                 await SyncLoadingDialogNoBannerAsync(screenDocument, serialized, cancellationToken);
             }
 
+            if (string.Equals(screenDocument.ScreenId, "main_menu", StringComparison.OrdinalIgnoreCase))
+            {
+                await SyncMainMenuZOrderWithMovedDashboardAsync(screenDocument, cancellationToken);
+            }
+
+            if (string.Equals(screenDocument.ScreenId, "mode_selector", StringComparison.OrdinalIgnoreCase))
+            {
+                await SyncMainMenuAndLoadingHierarchyForDashboardAsync(screenDocument, cancellationToken);
+            }
+
             if (screenDocument.HudLayoutDocument is not null &&
                 !string.IsNullOrWhiteSpace(screenDocument.HudLayoutFilePath) &&
                 (hudLayoutUpdated ||
@@ -362,6 +372,187 @@ public sealed class HudScreenService : IHudScreenService
         var layoutSerialized = _vdfSerializer.Serialize(documentToWrite);
         await WriteTextAtomicallyAsync(hudLayoutPath, layoutSerialized, createBackup: true, cancellationToken);
     }
+
+    private async Task SyncMainMenuZOrderWithMovedDashboardAsync(
+        HudScreenDocument mainMenuDoc,
+        CancellationToken cancellationToken)
+    {
+        var hudRoot = ResolveHudRootDirectory(mainMenuDoc);
+        if (string.IsNullOrWhiteSpace(hudRoot))
+        {
+            return;
+        }
+
+        var dashPath = Path.Combine(hudRoot, "resource", "ui", "matchmakingdashboard.res");
+        if (!File.Exists(dashPath))
+        {
+            return;
+        }
+
+        var dashDoc = _vdfParser.Parse(await File.ReadAllTextAsync(dashPath, cancellationToken));
+        var mmBlock = dashDoc.FirstRootBlock?.FindBlock("MMDashboard");
+        if (mmBlock is null || !IsMatchmakingDashboardMovedOrExpanded(mmBlock, out var mmZPos) || mmZPos >= 0)
+        {
+            return;
+        }
+
+        var menuRoot = mainMenuDoc.RootBlock?.FindBlock("MainMenuOverride");
+        if (menuRoot is null)
+        {
+            return;
+        }
+
+        var hasMenuZPos = int.TryParse(
+            menuRoot.GetPropertyValue("zpos")?.Trim(),
+            System.Globalization.NumberStyles.Integer,
+            System.Globalization.CultureInfo.InvariantCulture,
+            out var currentMenuZPos);
+        var desiredMenuZPos = mmZPos - 1;
+        if (hasMenuZPos && currentMenuZPos <= desiredMenuZPos)
+        {
+            return;
+        }
+
+        menuRoot.SetProperty("zpos", desiredMenuZPos.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        var updatedMenuText = _vdfSerializer.Serialize(mainMenuDoc.VdfDocument);
+        await WriteTextAtomicallyAsync(mainMenuDoc.FilePath, updatedMenuText, createBackup: false, cancellationToken);
+    }
+
+    private async Task SyncMainMenuAndLoadingHierarchyForDashboardAsync(
+        HudScreenDocument screenDocument,
+        CancellationToken cancellationToken)
+    {
+        var mmBlock = screenDocument.RootBlock?.FindBlock("MMDashboard");
+        if (mmBlock is null)
+        {
+            return;
+        }
+
+        var hudRoot = ResolveHudRootDirectory(screenDocument);
+        if (string.IsNullOrWhiteSpace(hudRoot))
+        {
+            return;
+        }
+
+        var isMovedOrExpanded = IsMatchmakingDashboardMovedOrExpanded(mmBlock, out var mmZPos);
+        var mainMenuPath = Path.Combine(hudRoot, "resource", "ui", "mainmenuoverride.res");
+
+        if (isMovedOrExpanded && mmZPos < 0)
+        {
+            // Mantener MainMenuOverride (incluyendo Background / ColorOverlay) por debajo de MMDashboard (zpos -1)
+            // para que FindAGameButton permanezca visible y clicable en el menú principal, pero debajo de LoadingDialog/StatSummary (>= 0).
+            if (File.Exists(mainMenuPath))
+            {
+                var menuText = await File.ReadAllTextAsync(mainMenuPath, cancellationToken);
+                var menuDoc = _vdfParser.Parse(menuText);
+                var menuRoot = menuDoc.FirstRootBlock?.FindBlock("MainMenuOverride");
+                if (menuRoot is not null)
+                {
+                    var hasMenuZPos = int.TryParse(
+                        menuRoot.GetPropertyValue("zpos")?.Trim(),
+                        System.Globalization.NumberStyles.Integer,
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        out var currentMenuZPos);
+                    var desiredMenuZPos = mmZPos - 1; // -2 cuando MMDashboard es -1
+                    if (!hasMenuZPos || currentMenuZPos > desiredMenuZPos)
+                    {
+                        menuRoot.SetProperty("zpos", desiredMenuZPos.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                        await WriteTextAtomicallyAsync(mainMenuPath, _vdfSerializer.Serialize(menuDoc), createBackup: true, cancellationToken);
+                    }
+                }
+            }
+
+            // Si algún HUD de terceros hubiera dejado TFStatsSummary o LoadingDialog con zpos < 0, devolverlos a 0 (>= 0 > -1)
+            await EnsureMinimumZPosIfPresentAsync(
+                Path.Combine(hudRoot, "resource", "ui", "statsummary.res"),
+                "TFStatsSummary",
+                minZPos: 0,
+                cancellationToken);
+            await EnsureMinimumZPosIfPresentAsync(
+                Path.Combine(hudRoot, "resource", "loadingdialog.res"),
+                "LoadingDialog",
+                minZPos: 0,
+                cancellationToken);
+            return;
+        }
+
+        if (!isMovedOrExpanded && File.Exists(mainMenuPath))
+        {
+            var menuText = await File.ReadAllTextAsync(mainMenuPath, cancellationToken);
+            var menuDoc = _vdfParser.Parse(menuText);
+            var menuRoot = menuDoc.FirstRootBlock?.FindBlock("MainMenuOverride");
+            if (menuRoot is not null &&
+                string.Equals(menuRoot.GetPropertyValue("zpos")?.Trim(), "-2", StringComparison.Ordinal))
+            {
+                menuRoot.SetProperty("zpos", "0");
+                await WriteTextAtomicallyAsync(mainMenuPath, _vdfSerializer.Serialize(menuDoc), createBackup: true, cancellationToken);
+            }
+        }
+    }
+
+    private async Task EnsureMinimumZPosIfPresentAsync(
+        string filePath,
+        string rootBlockKey,
+        int minZPos,
+        CancellationToken cancellationToken)
+    {
+        if (!File.Exists(filePath))
+        {
+            return;
+        }
+
+        var text = await File.ReadAllTextAsync(filePath, cancellationToken);
+        var doc = _vdfParser.Parse(text);
+        var rootBlock = doc.FirstRootBlock?.FindBlock(rootBlockKey);
+        if (rootBlock is null)
+        {
+            return;
+        }
+
+        var hasZPos = int.TryParse(
+            rootBlock.GetPropertyValue("zpos")?.Trim(),
+            System.Globalization.NumberStyles.Integer,
+            System.Globalization.CultureInfo.InvariantCulture,
+            out var currentZPos);
+        if (!hasZPos || currentZPos >= minZPos)
+        {
+            return;
+        }
+
+        rootBlock.SetProperty("zpos", minZPos.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        await WriteTextAtomicallyAsync(filePath, _vdfSerializer.Serialize(doc), createBackup: true, cancellationToken);
+    }
+
+    private static bool IsMatchmakingDashboardMovedOrExpanded(VdfBlockNode mmBlock, out int mmZPos)
+    {
+        _ = int.TryParse(
+            mmBlock.GetPropertyValue("ypos")?.Trim(),
+            System.Globalization.NumberStyles.Integer,
+            System.Globalization.CultureInfo.InvariantCulture,
+            out var mmYPos);
+        _ = int.TryParse(
+            mmBlock.GetPropertyValue("tall")?.Trim(),
+            System.Globalization.NumberStyles.Integer,
+            System.Globalization.CultureInfo.InvariantCulture,
+            out var mmTall);
+        _ = int.TryParse(
+            mmBlock.GetPropertyValue("expanded_height")?.Trim(),
+            System.Globalization.NumberStyles.Integer,
+            System.Globalization.CultureInfo.InvariantCulture,
+            out var mmExpandedHeight);
+        _ = int.TryParse(
+            mmBlock.GetPropertyValue("zpos")?.Trim(),
+            System.Globalization.NumberStyles.Integer,
+            System.Globalization.CultureInfo.InvariantCulture,
+            out mmZPos);
+
+        return mmYPos > 0 || mmTall > 35 || mmExpandedHeight > 35;
+    }
+
+    private static string? ResolveHudRootDirectory(HudScreenDocument screenDocument) =>
+        !string.IsNullOrWhiteSpace(screenDocument.HudRootDirectory)
+            ? screenDocument.HudRootDirectory
+            : Path.GetDirectoryName(Path.GetDirectoryName(Path.GetDirectoryName(screenDocument.FilePath)));
 
     private async Task SyncLoadingDialogNoBannerAsync(
         HudScreenDocument screenDocument,
@@ -686,6 +877,8 @@ public sealed class HudScreenService : IHudScreenService
                  {
                      Tf2AudioAssetService.HitsoundRelativePath,
                      Tf2AudioAssetService.KillsoundRelativePath,
+                     Tf2AudioAssetService.ButtonHoverRelativePath,
+                     Tf2AudioAssetService.ButtonClickRelativePath,
                      StartupAndMusicService.GameStartupWavRelativePath
                  })
         {
@@ -1093,6 +1286,8 @@ public sealed class HudScreenService : IHudScreenService
                  {
                      Tf2AudioAssetService.HitsoundRelativePath,
                      Tf2AudioAssetService.KillsoundRelativePath,
+                     Tf2AudioAssetService.ButtonHoverRelativePath,
+                     Tf2AudioAssetService.ButtonClickRelativePath,
                      StartupAndMusicService.GameStartupMp3RelativePath,
                      StartupAndMusicService.GameStartupWavRelativePath,
                      StartupAndMusicService.StartupVidsRelativePath

@@ -6,11 +6,11 @@
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
              mc:Ignorable="d"
              Background="{DynamicResource WorkspaceDottedBackgroundBrush}">
-    <Grid Background="{DynamicResource WorkspaceDottedBackgroundBrush}" Margin="28,24">
+    <Grid Background="{DynamicResource WorkspaceDottedBackgroundBrush}" Margin="20,18">
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="1.08*" />
-            <ColumnDefinition Width="28" />
-            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="1.05*" MinWidth="300" />
+            <ColumnDefinition Width="20" />
+            <ColumnDefinition Width="*" MinWidth="300" />
         </Grid.ColumnDefinitions>
 
         <!-- Columna izquierda: tarjeta flotante con buscador + proyectos recientes -->
@@ -208,9 +208,11 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <StackPanel Grid.Row="0"
-                        VerticalAlignment="Center"
-                        MaxWidth="420"
+            <ScrollViewer Grid.Row="0"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled"
+                          VerticalAlignment="Center">
+            <StackPanel MaxWidth="420"
                         HorizontalAlignment="Stretch">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,10">
                     <Border Width="38"
@@ -226,7 +228,7 @@
                                    VerticalAlignment="Center" />
                     </Border>
                     <TextBlock Text="TF2 Studio"
-                               FontSize="30"
+                               FontSize="28"
                                FontWeight="Bold"
                                Foreground="{DynamicResource TextPrimaryBrush}"
                                VerticalAlignment="Center" />
@@ -235,22 +237,28 @@
                            Style="{StaticResource SecondaryTextStyle}"
                            FontSize="14"
                            TextWrapping="Wrap"
-                           Margin="0,0,0,26" />
+                           Margin="0,0,0,22" />
 
                 <ui:Button Style="{StaticResource PrimaryActionButtonStyle}"
                            Command="{Binding NewProjectCommand}"
                            CornerRadius="14"
                            HorizontalAlignment="Stretch"
-                           HorizontalContentAlignment="Left"
-                           Height="66"
-                           Padding="20,12"
-                           Margin="0,0,0,12">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <ui:SymbolIcon Symbol="AddSquare24"
+                           HorizontalContentAlignment="Stretch"
+                           MinHeight="62"
+                           Padding="18,12"
+                           Margin="0,0,0,10">
+                    <Grid VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <ui:SymbolIcon Grid.Column="0"
+                                       Symbol="AddSquare24"
                                        FontSize="22"
                                        Foreground="{DynamicResource TextOnAccentBrush}"
+                                       VerticalAlignment="Center"
                                        Margin="0,0,14,0" />
-                        <StackPanel>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
                             <TextBlock Text="Nuevo proyecto"
                                        FontSize="16"
                                        FontWeight="SemiBold"
@@ -258,65 +266,82 @@
                             <TextBlock Text="Crear un proyecto HUD o de Modelo 3D"
                                        FontSize="12"
                                        Opacity="0.9"
+                                       TextWrapping="Wrap"
                                        Foreground="{DynamicResource TextOnAccentBrush}" />
                         </StackPanel>
-                    </StackPanel>
+                    </Grid>
                 </ui:Button>
 
                 <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
                            Command="{Binding LoadProjectCommand}"
                            CornerRadius="14"
                            HorizontalAlignment="Stretch"
-                           HorizontalContentAlignment="Left"
-                           Height="66"
-                           Padding="20,12"
-                           Margin="0,0,0,12">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <ui:SymbolIcon Symbol="Document24"
+                           HorizontalContentAlignment="Stretch"
+                           MinHeight="62"
+                           Padding="18,12"
+                           Margin="0,0,0,10">
+                    <Grid VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <ui:SymbolIcon Grid.Column="0"
+                                       Symbol="Document24"
                                        FontSize="22"
                                        Foreground="{DynamicResource TextPrimaryBrush}"
+                                       VerticalAlignment="Center"
                                        Margin="0,0,14,0" />
-                        <StackPanel>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
                             <TextBlock Text="Abrir proyecto"
                                        FontSize="16"
                                        FontWeight="SemiBold"
                                        Foreground="{DynamicResource TextPrimaryBrush}" />
                             <TextBlock Text="Abrir archivo .tf2studio.json o info.vdf"
                                        FontSize="12"
+                                       TextWrapping="Wrap"
                                        Foreground="{DynamicResource TextSecondaryBrush}" />
                         </StackPanel>
-                    </StackPanel>
+                    </Grid>
                 </ui:Button>
 
                 <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
                            Command="{Binding ImportHudFolderCommand}"
                            CornerRadius="14"
                            HorizontalAlignment="Stretch"
-                           HorizontalContentAlignment="Left"
-                           Height="66"
-                           Padding="20,12">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <ui:SymbolIcon Symbol="FolderOpen24"
+                           HorizontalContentAlignment="Stretch"
+                           MinHeight="62"
+                           Padding="18,12">
+                    <Grid VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <ui:SymbolIcon Grid.Column="0"
+                                       Symbol="FolderOpen24"
                                        FontSize="22"
                                        Foreground="{DynamicResource TextPrimaryBrush}"
+                                       VerticalAlignment="Center"
                                        Margin="0,0,14,0" />
-                        <StackPanel>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
                             <TextBlock Text="Importar carpeta de HUD..."
                                        FontSize="16"
                                        FontWeight="SemiBold"
                                        Foreground="{DynamicResource TextPrimaryBrush}" />
                             <TextBlock Text="Elegir carpeta existente (toonhud, jullxhud, budhud)"
                                        FontSize="12"
+                                       TextWrapping="Wrap"
                                        Foreground="{DynamicResource TextSecondaryBrush}" />
                         </StackPanel>
-                    </StackPanel>
+                    </Grid>
                 </ui:Button>
             </StackPanel>
+            </ScrollViewer>
 
             <!-- Pie inferior: Buscar actualizaciones + Version 1.0.0 -->
-            <StackPanel Grid.Row="1" Margin="0,16,0,0">
+            <StackPanel Grid.Row="1" Margin="0,12,0,0">
                 <TextBlock Text="{Binding UpdateStatusMessage}"
                            Style="{StaticResource SecondaryTextStyle}"
+                           TextWrapping="Wrap"
                            HorizontalAlignment="Right"
                            Margin="0,0,0,8"
                            Visibility="{Binding UpdateStatusMessage, Converter={StaticResource StringNotEmptyToVisibilityConverter}}" />

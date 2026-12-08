@@ -1,9 +1,13 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.IO;
 using System.Windows.Media;
 using Microsoft.Extensions.Logging;
 using TF2Studio.Application.Interfaces;
+using TF2Studio.Core.Results;
+using TF2Studio.Core.Entities;
 using TF2Studio.HUD.Scheme;
+using TF2Studio.HUD.Services;
 using TF2Studio.HUD.Vdf;
 using TF2Studio.Models.Parsing;
 
@@ -113,6 +117,90 @@ public sealed class Tf2FontRegistryService
     public double ResolveFontSize(VdfDocument? schemeDocument, string? fontKeyOrFamily) =>
         _schemeService.ResolveFontMetadata(schemeDocument, fontKeyOrFamily).ApproximatePixelSize;
 
+    public string? ReadFontFamilyName(string fontFilePath)
+    {
+        if (string.IsNullOrWhiteSpace(fontFilePath) || !File.Exists(fontFilePath))
+        {
+            return null;
+        }
+
+        try
+        {
+            var fullPath = Path.GetFullPath(fontFilePath);
+            var glyph = new GlyphTypeface(new Uri(fullPath, UriKind.Absolute));
+            var enUs = CultureInfo.GetCultureInfo("en-US");
+
+            if (glyph.FamilyNames.TryGetValue(enUs, out var enFamily) &&
+                !string.IsNullOrWhiteSpace(enFamily))
+            {
+                return enFamily.Trim();
+            }
+
+            var firstFamily = glyph.FamilyNames.Values.FirstOrDefault(n => !string.IsNullOrWhiteSpace(n));
+            if (!string.IsNullOrWhiteSpace(firstFamily))
+            {
+                return firstFamily.Trim();
+            }
+
+            if (glyph.Win32FamilyNames.TryGetValue(enUs, out var win32En) &&
+                !string.IsNullOrWhiteSpace(win32En))
+            {
+                return win32En.Trim();
+            }
+
+            var firstWin32 = glyph.Win32FamilyNames.Values.FirstOrDefault(n => !string.IsNullOrWhiteSpace(n));
+            if (!string.IsNullOrWhiteSpace(firstWin32))
+            {
+                return firstWin32.Trim();
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "No se pudo extraer FamilyName con GlyphTypeface para {FontPath}", fontFilePath);
+        }
+
+        return Path.GetFileNameWithoutExtension(fontFilePath);
+    }
+
+    public async Task<Result<ProjectCustomFont>> ImportAndRegisterCustomFontAsync(
+        StudioProject project,
+        string sourceFontPath,
+        VdfDocument? schemeDocument,
+        IHudScreenService hudScreenService,
+        Func<ProjectCustomFont, VdfDocument?, string?>? prepareSchemeBeforeSave = null,
+        CancellationToken cancellationToken = default)
+    {
+        var importResult = _schemeService.ImportCustomFont(
+            project.RootDirectory,
+            sourceFontPath,
+            schemeDocument,
+            ReadFontFamilyName);
+        if (importResult.IsFailure || importResult.Value is null)
+        {
+            return Result<ProjectCustomFont>.Failure(
+                importResult.ErrorCode ?? "Font.ImportFailed",
+                importResult.ErrorMessage ?? "No se pudo importar la fuente personalizada.");
+        }
+
+        var imported = importResult.Value.CustomFont;
+        prepareSchemeBeforeSave?.Invoke(imported, schemeDocument);
+
+        if (schemeDocument is not null)
+        {
+            var saveResult = await hudScreenService.SaveClientSchemeAsync(project, schemeDocument, cancellationToken);
+            if (saveResult.IsFailure)
+            {
+                return Result<ProjectCustomFont>.Failure(
+                    saveResult.ErrorCode ?? "Hud.ClientSchemeSaveFailed",
+                    saveResult.ErrorMessage ?? "No se pudo guardar resource/clientscheme.res tras importar la fuente.");
+            }
+        }
+
+        InvalidateCache();
+        await EnsureFontsLoadedAsync(project.RootDirectory, schemeDocument, cancellationToken);
+        return Result<ProjectCustomFont>.Success(imported);
+    }
+
     private bool TryLookupFont(string key, out FontFamily family)
     {
         if (_familiesByAlias.TryGetValue(key, out family!))
@@ -158,6 +246,22 @@ public sealed class Tf2FontRegistryService
             var fileName = Path.GetFileName(fullPath);
             var baseName = Path.GetFileNameWithoutExtension(fullPath);
             RegisterAlias(baseName, primaryFamily);
+
+            try
+            {
+                var glyph = new GlyphTypeface(fileUri);
+                foreach (var name in glyph.FamilyNames.Values.Concat(glyph.Win32FamilyNames.Values))
+                {
+                    if (!string.IsNullOrWhiteSpace(name))
+                    {
+                        RegisterAlias(name, primaryFamily);
+                    }
+                }
+            }
+            catch
+            {
+                // Ignorar fuentes cuyos metadatos GlyphTypeface no se puedan leer adicionalmente
+            }
 
             foreach (var entry in customEntries)
             {

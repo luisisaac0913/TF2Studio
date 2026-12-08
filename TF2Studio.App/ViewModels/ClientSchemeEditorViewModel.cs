@@ -6,6 +6,7 @@ using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using TF2Studio.Application.Interfaces;
+using TF2Studio.App.Services;
 using TF2Studio.Core.Entities;
 using TF2Studio.HUD.Models;
 using TF2Studio.HUD.Scheme;
@@ -81,6 +82,8 @@ public sealed partial class SchemeColorItemViewModel : ObservableObject
 
 public sealed partial class SchemeFontItemViewModel : ObservableObject
 {
+    private readonly Func<string, FontFamily>? _resolveFontFamily;
+
     public SchemeFontItemViewModel(
         string name,
         string familyName,
@@ -89,8 +92,10 @@ public sealed partial class SchemeFontItemViewModel : ObservableObject
         string displayName,
         string description,
         string category,
-        bool isPrimaryStyle)
+        bool isPrimaryStyle,
+        Func<string, FontFamily>? resolveFontFamily = null)
     {
+        _resolveFontFamily = resolveFontFamily;
         Name = name;
         DisplayName = string.IsNullOrWhiteSpace(displayName) ? name : displayName;
         Description = description;
@@ -99,7 +104,7 @@ public sealed partial class SchemeFontItemViewModel : ObservableObject
         _familyName = familyName;
         _tall = tall;
         _weight = weight;
-        _previewFontFamily = new FontFamily(familyName);
+        _previewFontFamily = _resolveFontFamily?.Invoke(familyName) ?? new FontFamily(familyName);
     }
 
     public string Name { get; }
@@ -134,9 +139,14 @@ public sealed partial class SchemeFontItemViewModel : ObservableObject
     partial void OnFamilyNameChanged(string value)
     {
         IsModified = true;
-        if (!string.IsNullOrWhiteSpace(value))
+        RefreshPreviewFontFamily();
+    }
+
+    public void RefreshPreviewFontFamily()
+    {
+        if (!string.IsNullOrWhiteSpace(FamilyName))
         {
-            PreviewFontFamily = new FontFamily(value.Trim());
+            PreviewFontFamily = _resolveFontFamily?.Invoke(FamilyName.Trim()) ?? new FontFamily(FamilyName.Trim());
         }
     }
 
@@ -167,6 +177,8 @@ public sealed partial class ClientSchemeEditorViewModel : ObservableObject
     private readonly ClientSchemeService _schemeService;
     private readonly IDialogService _dialogService;
     private readonly Func<Task> _onAppliedAsync;
+    private readonly IFilePickerService? _filePickerService;
+    private readonly Tf2FontRegistryService? _fontRegistry;
 
     private readonly List<SchemeColorItemViewModel> _allColors = [];
     private readonly List<SchemeFontItemViewModel> _allFonts = [];
@@ -177,7 +189,9 @@ public sealed partial class ClientSchemeEditorViewModel : ObservableObject
         IHudScreenService hudScreenService,
         ClientSchemeService schemeService,
         IDialogService dialogService,
-        Func<Task> onAppliedAsync)
+        Func<Task> onAppliedAsync,
+        IFilePickerService? filePickerService = null,
+        Tf2FontRegistryService? fontRegistry = null)
     {
         _project = project;
         _schemeDocument = schemeDocument;
@@ -185,13 +199,29 @@ public sealed partial class ClientSchemeEditorViewModel : ObservableObject
         _schemeService = schemeService;
         _dialogService = dialogService;
         _onAppliedAsync = onAppliedAsync;
+        _filePickerService = filePickerService;
+        _fontRegistry = fontRegistry;
 
         WindowTitle = $"Colores y Fuentes del HUD — {_project.Name}";
 
-        foreach (var family in _schemeService.GetAvailableFontFamilies(_schemeDocument))
-        {
-            AvailableFamilies.Add(family);
-        }
+        FontSelector = new CustomFontSelectorState(
+            FontPickerTargetMode.FontFamilyName,
+            _schemeService,
+            () => _schemeDocument,
+            () => SelectedFont?.FamilyName,
+            committedFamily =>
+            {
+                if (SelectedFont is not null &&
+                    !string.Equals(SelectedFont.FamilyName, committedFamily, StringComparison.Ordinal))
+                {
+                    SelectedFont.FamilyName = committedFamily;
+                }
+            });
+
+        FontSelector.LoadOptions(
+            _project.RootDirectory,
+            _schemeDocument,
+            _fontRegistry is not null ? _fontRegistry.ReadFontFamilyName : null);
 
         foreach (var entry in _schemeService.ListNamedColors(_schemeDocument))
         {
@@ -225,7 +255,8 @@ public sealed partial class ClientSchemeEditorViewModel : ObservableObject
                 meta.DisplayName,
                 meta.Description,
                 meta.Category,
-                meta.IsPrimaryStyle);
+                meta.IsPrimaryStyle,
+                ResolvePreviewFontFamily);
             vm.ResetModifiedFlag();
             _allFonts.Add(vm);
         }
@@ -240,13 +271,15 @@ public sealed partial class ClientSchemeEditorViewModel : ObservableObject
         RefreshFilteredFonts();
         SelectedColor = FilteredColors.FirstOrDefault();
         SelectedFont = FilteredFonts.FirstOrDefault();
+        FontSelector.SyncFromUnderlying(SelectedFont?.FamilyName, _schemeDocument);
     }
 
     public string WindowTitle { get; }
     public string HeaderDescription =>
         "Los cambios realizados aquí son globales para todo el HUD: en Colores ajustas la paleta general y en Fuentes cambias el tamaño y estilo de texto.";
 
-    public ObservableCollection<string> AvailableFamilies { get; } = [];
+    public CustomFontSelectorState FontSelector { get; }
+    public ObservableCollection<string> AvailableFamilies => FontSelector.PrimaryOptions;
     public ObservableCollection<SchemeColorItemViewModel> FilteredColors { get; } = [];
     public ObservableCollection<SchemeFontItemViewModel> FilteredFonts { get; } = [];
     public ICollectionView FilteredColorsView { get; }
@@ -291,6 +324,76 @@ public sealed partial class ClientSchemeEditorViewModel : ObservableObject
 
     partial void OnColorSearchTextChanged(string value) => RefreshFilteredColors();
     partial void OnFontSearchTextChanged(string value) => RefreshFilteredFonts();
+    partial void OnSelectedFontChanged(SchemeFontItemViewModel? value) =>
+        FontSelector.SyncFromUnderlying(value?.FamilyName, _schemeDocument);
+
+    private FontFamily ResolvePreviewFontFamily(string familyName) =>
+        _fontRegistry is not null
+            ? _fontRegistry.ResolveWpfFontFamily(_schemeDocument, familyName)
+            : new FontFamily(familyName);
+
+    [RelayCommand]
+    private async Task ImportCustomFontAsync()
+    {
+        var sourcePath = _filePickerService?.PickCustomFontFile();
+        if (string.IsNullOrWhiteSpace(sourcePath))
+        {
+            return;
+        }
+
+        Core.Results.Result<ProjectCustomFont> result;
+        if (_fontRegistry is not null)
+        {
+            result = await _fontRegistry.ImportAndRegisterCustomFontAsync(
+                _project,
+                sourcePath,
+                _schemeDocument,
+                _hudScreenService);
+        }
+        else
+        {
+            var rawImport = _schemeService.ImportCustomFont(_project.RootDirectory, sourcePath, _schemeDocument);
+            result = rawImport.IsSuccess && rawImport.Value is not null
+                ? Core.Results.Result<ProjectCustomFont>.Success(rawImport.Value.CustomFont)
+                : Core.Results.Result<ProjectCustomFont>.Failure(
+                    rawImport.ErrorCode ?? "Font.ImportFailed",
+                    rawImport.ErrorMessage ?? "No se pudo importar la fuente.");
+
+            if (result.IsSuccess)
+            {
+                await _hudScreenService.SaveClientSchemeAsync(_project, _schemeDocument);
+            }
+        }
+
+        if (result.IsFailure || result.Value is null)
+        {
+            await _dialogService.ShowMessageAsync(
+                "Error al cargar fuente personalizada",
+                result.ErrorMessage ?? "No se pudo importar la fuente seleccionada.",
+                isError: true);
+            return;
+        }
+
+        var imported = result.Value;
+        FontSelector.LoadOptions(
+            _project.RootDirectory,
+            _schemeDocument,
+            _fontRegistry is not null ? _fontRegistry.ReadFontFamilyName : null);
+
+        foreach (var fontItem in _allFonts)
+        {
+            fontItem.RefreshPreviewFontFamily();
+        }
+
+        if (SelectedFont is not null)
+        {
+            FontSelector.ApplyCustomFontSelection(imported, _schemeDocument);
+            SelectedFont.RefreshPreviewFontFamily();
+        }
+
+        await _onAppliedAsync();
+        StatusMessage = $"Fuente '{imported.FamilyName}' importada a resource/fonts/ y registrada en CustomFontFiles.";
+    }
 
     private void RefreshFilteredColors()
     {

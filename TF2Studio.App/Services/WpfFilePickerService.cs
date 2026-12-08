@@ -86,12 +86,51 @@ public sealed class WpfFilePickerService : IFilePickerService
         return ShowOpenDialog(dialog, initialDirectory);
     }
 
+    public string? PickCustomFontFile(string? initialDirectory = null)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Cargar fuente personalizada (.ttf / .otf)",
+            Filter = "Fuentes TrueType / OpenType (*.ttf;*.otf)|*.ttf;*.otf|Fuentes TrueType (*.ttf)|*.ttf|Fuentes OpenType (*.otf)|*.otf",
+            CheckFileExists = true,
+            Multiselect = false
+        };
+
+        return ShowOpenDialog(dialog, initialDirectory);
+    }
+
     public string? PickModelFile(string? initialDirectory = null)
     {
         var dialog = new OpenFileDialog
         {
             Title = "Importar modelo 3D o paquete de TF2",
             Filter = "Modelos y paquetes TF2 (*.mdl;*.obj;*.fbx;*.glb;*.gltf;*.zip)|*.mdl;*.obj;*.fbx;*.glb;*.gltf;*.zip|Modelos Source (*.mdl)|*.mdl|Mallas 3D (*.obj;*.fbx;*.glb;*.gltf)|*.obj;*.fbx;*.glb;*.gltf|Paquete de mod (*.zip)|*.zip",
+            CheckFileExists = true,
+            Multiselect = false
+        };
+
+        return ShowOpenDialog(dialog, initialDirectory);
+    }
+
+    public string? PickQcFile(string? initialDirectory = null)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Seleccionar archivo fuente .QC de Source Engine",
+            Filter = "Definición de modelo Source (*.qc)|*.qc",
+            CheckFileExists = true,
+            Multiselect = false
+        };
+
+        return ShowOpenDialog(dialog, initialDirectory);
+    }
+
+    public string? PickStudioMdlExecutable(string? initialDirectory = null)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Seleccionar ejecutable studiomdl.exe de Team Fortress 2 / Source SDK",
+            Filter = "Compilador StudioMDL (studiomdl.exe)|studiomdl.exe|Ejecutables (*.exe)|*.exe",
             CheckFileExists = true,
             Multiselect = false
         };

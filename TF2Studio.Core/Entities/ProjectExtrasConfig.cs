@@ -30,6 +30,8 @@ public sealed class HitsoundSettings
 {
     public string? HitsoundWavPath { get; set; }
     public string? KillsoundWavPath { get; set; }
+    public string? ButtonHoverWavPath { get; set; }
+    public string? ButtonClickWavPath { get; set; }
     public bool HitsoundEnabled { get; set; } = true;
     public double HitsoundVolume { get; set; } = 0.75;
     public int HitsoundPitchMin { get; set; } = 100;
@@ -43,6 +45,8 @@ public sealed class HitsoundSettings
     {
         HitsoundWavPath = HitsoundWavPath,
         KillsoundWavPath = KillsoundWavPath,
+        ButtonHoverWavPath = ButtonHoverWavPath,
+        ButtonClickWavPath = ButtonClickWavPath,
         HitsoundEnabled = HitsoundEnabled,
         HitsoundVolume = HitsoundVolume,
         HitsoundPitchMin = HitsoundPitchMin,

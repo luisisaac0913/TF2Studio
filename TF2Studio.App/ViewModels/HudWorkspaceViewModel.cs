@@ -6,6 +6,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
 using TF2Studio.Application.Interfaces;
+using TF2Studio.Application.Layout;
 using TF2Studio.Application.UseCases;
 using TF2Studio.App.Behaviors;
 using TF2Studio.App.Services;
@@ -56,6 +57,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
     private readonly ILogger<HudWorkspaceViewModel> _logger;
 
     private readonly HudCanvasViewportState _viewportState = new();
+    private readonly WorkspaceResponsiveState _responsiveState = new();
     private readonly Dictionary<HudCanvasItemViewModel, HudElementSnapshot> _batchMoveStartSnapshots = [];
     private readonly Dictionary<HudCanvasItemViewModel, HudElementSnapshot> _inspectorPairedBaselines = [];
     private readonly Dictionary<HudVisualElement, HudCanvasItemViewModel> _nestedChildVmCache = [];
@@ -84,6 +86,18 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
 
     [ObservableProperty]
     private bool _hasUnsavedChanges;
+
+    [ObservableProperty]
+    private bool _isLeftPanelCollapsed;
+
+    [ObservableProperty]
+    private bool _isRightPanelCollapsed;
+
+    [ObservableProperty]
+    private double _viewportWidth = 1280.0;
+
+    [ObservableProperty]
+    private bool _isCompactHeader;
 
     [ObservableProperty]
     private bool _showHiddenElements;
@@ -488,6 +502,40 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
             RedoCommand.NotifyCanExecuteChanged();
         };
 
+        InspectorFontSelector = new CustomFontSelectorState(
+            FontPickerTargetMode.SchemeStyleKey,
+            _schemeService,
+            () => _clientSchemeDocument,
+            () => InspectorFont,
+            committedStyle =>
+            {
+                if (!string.Equals(InspectorFont, committedStyle, StringComparison.Ordinal))
+                {
+                    InspectorFont = committedStyle;
+                }
+            },
+            schemeModified =>
+            {
+                if (schemeModified && _clientSchemeDocument is not null)
+                {
+                    SelectedItem?.UpdateScheme(_clientSchemeDocument);
+                    _ = PersistAndPropagateClientSchemeAsync();
+                }
+            });
+
+        GlobalFontSelector = new CustomFontSelectorState(
+            FontPickerTargetMode.FontFamilyName,
+            _schemeService,
+            () => _clientSchemeDocument,
+            () => GlobalFontFamily,
+            committedFamily =>
+            {
+                if (!string.Equals(GlobalFontFamily, committedFamily, StringComparison.Ordinal))
+                {
+                    GlobalFontFamily = committedFamily;
+                }
+            });
+
         UpdateThemeProperties(_themeService.CurrentTheme);
         _themeService.ThemeChanged += OnThemeChanged;
 
@@ -535,8 +583,10 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
     public ObservableCollection<HudBreadcrumbItem> BreadcrumbPath { get; } = [];
     public ObservableCollection<HudCanvasItemViewModel> SelectedItems { get; } = [];
     public ObservableCollection<SnapGuideLine> ActiveSnapLines { get; } = [];
-    public ObservableCollection<string> AvailableFonts { get; } = [];
-    public ObservableCollection<string> AvailableGlobalFontFamilies { get; } = [];
+    public CustomFontSelectorState InspectorFontSelector { get; }
+    public CustomFontSelectorState GlobalFontSelector { get; }
+    public ObservableCollection<string> AvailableFonts => InspectorFontSelector.PrimaryOptions;
+    public ObservableCollection<string> AvailableGlobalFontFamilies => GlobalFontSelector.PrimaryOptions;
     public ObservableCollection<string> AvailableSiblingTargets { get; } = [];
 
     public IReadOnlyList<HudHorizontalAnchorOption> HorizontalAnchorOptions { get; } =
@@ -919,15 +969,29 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
             m.FgColorRaw = m.NegativeColorRaw;
         });
 
-    partial void OnDamageFontChanged(string value) =>
-        ApplyDamageAccountChange(m => m.DeltaItemFont = string.IsNullOrWhiteSpace(value) ? null : value.Trim());
+    partial void OnDamageFontChanged(string value)
+    {
+        if (string.Equals(value?.Trim(), ClientSchemeService.CustomFontOptionLabel, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
 
-    partial void OnDamageFontBigChanged(string value) =>
+        ApplyDamageAccountChange(m => m.DeltaItemFont = string.IsNullOrWhiteSpace(value) ? null : value.Trim());
+    }
+
+    partial void OnDamageFontBigChanged(string value)
+    {
+        if (string.Equals(value?.Trim(), ClientSchemeService.CustomFontOptionLabel, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
         ApplyDamageAccountChange(m =>
         {
             m.DeltaItemFontBig = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
             m.Font = m.DeltaItemFontBig;
         });
+    }
 
     partial void OnDamageLifetimeChanged(string value) =>
         ApplyDamageAccountChange(m => m.DeltaLifetimeRaw = string.IsNullOrWhiteSpace(value) ? null : value.Trim());
@@ -2050,6 +2114,11 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
             navigableChildren);
 
         var accepted = await _dialogService.ShowElementDetailDialogAsync(detailVm);
+        if (detailVm.CustomFontsModified)
+        {
+            RefreshFontSelectors();
+        }
+
         if (!accepted)
         {
             return;
@@ -2143,7 +2212,9 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
                 cachedChild.UpdateScheme(_clientSchemeDocument);
             }
 
-            StatusMessage = $"Cambios y borde personalizado guardados para {item.FriendlyName}.";
+            RefreshFontSelectors();
+            SyncInspectorFromSelection();
+            StatusMessage = $"Cambios y estilos personalizados guardados para {item.FriendlyName}.";
         }
 
         if (detailVm.RequestedMaterializeSubImage)
@@ -2600,7 +2671,107 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
     private async Task OpenGlobalSettingsAsync()
     {
         RefreshGlobalColorSwatch();
+        GlobalFontSelector.SyncFromUnderlying(GlobalFontFamily, _clientSchemeDocument);
         await _dialogService.ShowGlobalSettingsDialogAsync(this);
+    }
+
+    [RelayCommand]
+    private Task ImportInspectorCustomFontAsync() =>
+        ImportCustomFontCoreAsync(InspectorFontSelector, applyAsStyleKey: true);
+
+    [RelayCommand]
+    private Task ImportGlobalCustomFontAsync() =>
+        ImportCustomFontCoreAsync(GlobalFontSelector, applyAsStyleKey: false);
+
+    private async Task ImportCustomFontCoreAsync(CustomFontSelectorState targetSelector, bool applyAsStyleKey)
+    {
+        var sourcePath = _filePickerService.PickCustomFontFile();
+        if (string.IsNullOrWhiteSpace(sourcePath))
+        {
+            return;
+        }
+
+        if (_clientSchemeDocument is null)
+        {
+            var loaded = await _hudScreenService.LoadClientSchemeAsync(Project);
+            if (loaded.IsSuccess && loaded.Value is not null)
+            {
+                _clientSchemeDocument = loaded.Value;
+            }
+        }
+
+        var referenceKey = applyAsStyleKey ? InspectorFont : "Default";
+        var result = await _fontRegistry.ImportAndRegisterCustomFontAsync(
+            Project,
+            sourcePath,
+            _clientSchemeDocument,
+            _hudScreenService,
+            prepareSchemeBeforeSave: applyAsStyleKey
+                ? (font, doc) => _schemeService.EnsureCustomSchemeFontStyle(doc, font.FamilyName, referenceKey)
+                : null);
+
+        if (result.IsFailure || result.Value is null)
+        {
+            await _dialogService.ShowMessageAsync(
+                "Error al cargar fuente personalizada",
+                result.ErrorMessage ?? "No se pudo importar la fuente seleccionada.",
+                isError: true);
+            return;
+        }
+
+        var imported = result.Value;
+        RefreshFontSelectors();
+
+        if (_clientSchemeDocument is not null)
+        {
+            foreach (var canvasItem in CanvasItems)
+            {
+                canvasItem.UpdateScheme(_clientSchemeDocument);
+            }
+
+            foreach (var cachedChild in _nestedChildVmCache.Values)
+            {
+                cachedChild.UpdateScheme(_clientSchemeDocument);
+            }
+        }
+
+        targetSelector.ApplyCustomFontSelection(imported, _clientSchemeDocument);
+        SelectedItem?.RefreshVisualBrushesAndFont();
+        StatusMessage = $"Fuente personalizada '{imported.FamilyName}' importada en resource/fonts/ y lista en ClientScheme.res.";
+    }
+
+    private async Task PersistAndPropagateClientSchemeAsync()
+    {
+        if (_clientSchemeDocument is null)
+        {
+            return;
+        }
+
+        await _hudScreenService.SaveClientSchemeAsync(Project, _clientSchemeDocument);
+        foreach (var canvasItem in CanvasItems)
+        {
+            canvasItem.UpdateScheme(_clientSchemeDocument);
+        }
+
+        foreach (var cachedChild in _nestedChildVmCache.Values)
+        {
+            cachedChild.UpdateScheme(_clientSchemeDocument);
+        }
+    }
+
+    private void RefreshFontSelectors()
+    {
+        InspectorFontSelector.LoadOptions(
+            Project.RootDirectory,
+            _clientSchemeDocument,
+            _fontRegistry.ReadFontFamilyName,
+            fallbackPresets: ["Default", "HudFontMediumBold"]);
+
+        GlobalFontSelector.LoadOptions(
+            Project.RootDirectory,
+            _clientSchemeDocument,
+            _fontRegistry.ReadFontFamilyName,
+            fallbackPresets: ["Verdana", "Segoe UI"]);
     }
 
     [RelayCommand]
@@ -2641,6 +2812,13 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
             item.UpdateScheme(_clientSchemeDocument);
         }
 
+        foreach (var cachedChild in _nestedChildVmCache.Values)
+        {
+            cachedChild.UpdateScheme(_clientSchemeDocument);
+        }
+
+        RefreshFontSelectors();
+        GlobalFontSelector.SyncFromUnderlying(GlobalFontFamily, _clientSchemeDocument);
         StatusMessage = "Ajustes globales aplicados y guardados en resource/clientscheme.res.";
     }
 
@@ -3125,7 +3303,9 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
             _hudScreenService,
             _schemeService,
             _dialogService,
-            RefreshAfterClientSchemeChangeAsync);
+            RefreshAfterClientSchemeChangeAsync,
+            _filePickerService,
+            _fontRegistry);
 
         await _dialogService.ShowClientSchemeEditorDialogAsync(editorVm);
     }
@@ -3145,32 +3325,22 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         GlobalFontFamily = globals.FontFamily;
         RefreshGlobalColorSwatch();
 
-        AvailableFonts.Clear();
-        foreach (var fontKey in _schemeService.GetSchemeFontKeys(_clientSchemeDocument))
-        {
-            AvailableFonts.Add(fontKey);
-        }
-
-        AvailableGlobalFontFamilies.Clear();
-        foreach (var family in _schemeService.GetAvailableFontFamilies(_clientSchemeDocument))
-        {
-            AvailableGlobalFontFamilies.Add(family);
-        }
+        RefreshFontSelectors();
 
         foreach (var item in CanvasItems)
         {
             item.UpdateScheme(_clientSchemeDocument);
         }
 
+        foreach (var cachedChild in _nestedChildVmCache.Values)
+        {
+            cachedChild.UpdateScheme(_clientSchemeDocument);
+        }
+
         SyncInspectorFromSelection();
+        GlobalFontSelector.SyncFromUnderlying(GlobalFontFamily, _clientSchemeDocument);
         StatusMessage = "Colores y fuentes de ClientScheme.res actualizados en el lienzo.";
     }
-
-    [RelayCommand]
-    private Task OpenAiChatAsync() =>
-        _dialogService.ShowMessageAsync(
-            "Chat IA (Próximamente)",
-            "El asistente de Chat IA para editar el HUD estará disponible en una fase futura.");
 
     [RelayCommand]
     private Task OpenProjectExtrasAsync() => OpenProjectExtrasCoreAsync(initialTabIndex: 0);
@@ -3203,7 +3373,8 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
             _dialogService,
             _activeScreenDocument?.HudLayoutDocument,
             openMainMenuScreen,
-            initialTabIndex);
+            initialTabIndex,
+            _tf2InstallationService);
 
         var applied = await _dialogService.ShowProjectExtrasDialogAsync(extrasVm);
         if (applied)
@@ -3279,26 +3450,11 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
             var globals = _schemeService.ReadGlobalSettings(_clientSchemeDocument);
             GlobalFontColorText = globals.FontColorRgba;
             GlobalFontFamily = globals.FontFamily;
-
-            foreach (var fontKey in _schemeService.GetSchemeFontKeys(_clientSchemeDocument))
-            {
-                AvailableFonts.Add(fontKey);
-            }
-
-            foreach (var family in _schemeService.GetAvailableFontFamilies(_clientSchemeDocument))
-            {
-                AvailableGlobalFontFamilies.Add(family);
-            }
-        }
-        else
-        {
-            AvailableFonts.Add("Default");
-            AvailableFonts.Add("HudFontMediumBold");
-            AvailableGlobalFontFamilies.Add("Verdana");
-            AvailableGlobalFontFamilies.Add("Segoe UI");
         }
 
         await _fontRegistry.EnsureFontsLoadedAsync(Project.RootDirectory, _clientSchemeDocument);
+        RefreshFontSelectors();
+        GlobalFontSelector.SyncFromUnderlying(GlobalFontFamily, _clientSchemeDocument);
         await _textureCache.EnsureInitializedAsync();
         await EnsureLocalizationLoadedAsync();
         await RefreshTf2ConfigurationStatusAsync();
@@ -3828,6 +3984,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
                 InspectorBgColor = string.Empty;
                 InspectorFgColor = string.Empty;
                 InspectorFont = string.Empty;
+                InspectorFontSelector.SyncFromUnderlying(string.Empty, _clientSchemeDocument);
                 InspectorWidth = 0;
                 InspectorHeight = 0;
                 InspectorOpacityPercent = 100;
@@ -3889,6 +4046,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
             InspectorBgColor = SelectedItem.BgColorText;
             InspectorFgColor = SelectedItem.FgColorText;
             InspectorFont = SelectedItem.Font;
+            InspectorFontSelector.SyncFromUnderlying(SelectedItem.Font, _clientSchemeDocument);
             InspectorWidth = SelectedItem.CanvasWidth;
             InspectorHeight = SelectedItem.CanvasHeight;
             InspectorOpacityPercent = SelectedItem.OpacityPercent;
@@ -5011,6 +5169,26 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         {
             AddItemAndChildren(item, 0);
         }
+    }
+
+    partial void OnViewportWidthChanged(double value)
+    {
+        if (_responsiveState.UpdateViewportWidth(value) || IsCompactHeader != _responsiveState.IsCompactHeader)
+        {
+            IsCompactHeader = _responsiveState.IsCompactHeader;
+        }
+    }
+
+    [RelayCommand]
+    private void ToggleLeftPanel()
+    {
+        IsLeftPanelCollapsed = _responsiveState.ToggleLeftPanel();
+    }
+
+    [RelayCommand]
+    private void ToggleRightPanel()
+    {
+        IsRightPanelCollapsed = _responsiveState.ToggleRightPanel();
     }
 
     private async Task RefreshTf2ConfigurationStatusAsync(Tf2InstallationInfo? precomputed = null)

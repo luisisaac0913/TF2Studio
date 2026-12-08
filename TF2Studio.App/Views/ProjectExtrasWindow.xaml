@@ -41,7 +41,9 @@
                     Margin="18,14,18,10">
             <!-- PESTAÑA 1: SONIDOS -->
             <TabItem Header="Sonidos">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="4,12,8,4">
+                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled"
+                              Padding="4,12,8,4">
                     <StackPanel>
                         <!-- Tarjeta Hitsound -->
                         <Border Background="{DynamicResource SurfaceBrush}"
@@ -74,7 +76,9 @@
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <ui:TextBox Grid.Column="0"
+                                                Style="{StaticResource PaperInputTextBoxStyle}"
                                                 Text="{Binding HitsoundDisplayName, Mode=OneWay}"
+                                                ToolTip="{Binding HitsoundWavPath}"
                                                 IsReadOnly="True"
                                                 PlaceholderText="Predeterminado" />
                                     <ui:Button Grid.Column="2"
@@ -86,12 +90,14 @@
                                                Style="{StaticResource SecondaryActionButtonStyle}"
                                                Content="▶ Escuchar"
                                                Command="{Binding PlayHitsoundPreviewCommand}"
-                                               ToolTip="Previsualizar con volumen y tono configurados"
+                                               IsEnabled="{Binding CanPlayHitsoundPreview}"
+                                               ToolTip="{Binding HitsoundPreviewTooltip}"
                                                Padding="12,7" />
                                     <ui:Button Grid.Column="6"
                                                Style="{StaticResource SecondaryActionButtonStyle}"
                                                Content="Quitar"
                                                Command="{Binding ClearHitsoundCommand}"
+                                               IsEnabled="{Binding HasHitsound}"
                                                Padding="10,7" />
                                 </Grid>
 
@@ -99,7 +105,17 @@
                                            Style="{StaticResource MutedTextStyle}"
                                            Margin="0,0,0,12" />
 
-                                <Grid>
+                                <Grid IsEnabled="{Binding HitsoundEnabled}">
+                                    <Grid.Style>
+                                        <Style TargetType="Grid">
+                                            <Setter Property="Opacity" Value="1.0" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding HitsoundEnabled}" Value="False">
+                                                    <Setter Property="Opacity" Value="0.45" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Grid.Style>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="1.2*" />
                                         <ColumnDefinition Width="16" />
@@ -147,7 +163,8 @@
                                 BorderBrush="{DynamicResource BorderBrush}"
                                 BorderThickness="1"
                                 CornerRadius="8"
-                                Padding="16">
+                                Padding="16"
+                                Margin="0,0,0,12">
                             <StackPanel>
                                 <DockPanel Margin="0,0,0,10">
                                     <CheckBox DockPanel.Dock="Right"
@@ -172,7 +189,9 @@
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <ui:TextBox Grid.Column="0"
+                                                Style="{StaticResource PaperInputTextBoxStyle}"
                                                 Text="{Binding KillsoundDisplayName, Mode=OneWay}"
+                                                ToolTip="{Binding KillsoundWavPath}"
                                                 IsReadOnly="True"
                                                 PlaceholderText="Predeterminado" />
                                     <ui:Button Grid.Column="2"
@@ -184,12 +203,14 @@
                                                Style="{StaticResource SecondaryActionButtonStyle}"
                                                Content="▶ Escuchar"
                                                Command="{Binding PlayKillsoundPreviewCommand}"
-                                               ToolTip="Previsualizar con volumen y tono configurados"
+                                               IsEnabled="{Binding CanPlayKillsoundPreview}"
+                                               ToolTip="{Binding KillsoundPreviewTooltip}"
                                                Padding="12,7" />
                                     <ui:Button Grid.Column="6"
                                                Style="{StaticResource SecondaryActionButtonStyle}"
                                                Content="Quitar"
                                                Command="{Binding ClearKillsoundCommand}"
+                                               IsEnabled="{Binding HasKillsound}"
                                                Padding="10,7" />
                                 </Grid>
 
@@ -197,7 +218,17 @@
                                            Style="{StaticResource MutedTextStyle}"
                                            Margin="0,0,0,12" />
 
-                                <Grid>
+                                <Grid IsEnabled="{Binding KillsoundEnabled}">
+                                    <Grid.Style>
+                                        <Style TargetType="Grid">
+                                            <Setter Property="Opacity" Value="1.0" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding KillsoundEnabled}" Value="False">
+                                                    <Setter Property="Opacity" Value="0.45" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Grid.Style>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="1.2*" />
                                         <ColumnDefinition Width="16" />
@@ -236,6 +267,114 @@
                                         <Slider Minimum="20" Maximum="255" Value="{Binding KillsoundPitchMax}" />
                                     </StackPanel>
                                 </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Tarjeta Sonidos globales de botones (Hover y Clic) -->
+                        <Border Background="{DynamicResource SurfaceBrush}"
+                                BorderBrush="{DynamicResource BorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="16">
+                            <StackPanel>
+                                <TextBlock Text="Sonidos globales de botones (Hover y Clic)"
+                                           FontSize="15"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextPrimaryBrush}"
+                                           Margin="0,0,0,4" />
+                                <TextBlock Text="Se aplican a todos los botones por defecto en los menús (sound/ui/buttonrollover.wav y sound/ui/buttonclick.wav). En partida dentro de servidores sv_pure 1 el juego puede usar el sonido de fábrica."
+                                           Style="{StaticResource MutedTextStyle}"
+                                           TextWrapping="Wrap"
+                                           Margin="0,0,0,14" />
+
+                                <!-- Hover global -->
+                                <TextBlock Text="Hover (al pasar el cursor)"
+                                           Style="{StaticResource SecondaryTextStyle}"
+                                           FontWeight="SemiBold"
+                                           Margin="0,0,0,6" />
+                                <Grid Margin="0,0,0,4">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="6" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="6" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ui:TextBox Grid.Column="0"
+                                                Style="{StaticResource PaperInputTextBoxStyle}"
+                                                Text="{Binding ButtonHoverDisplayName, Mode=OneWay}"
+                                                ToolTip="{Binding ButtonHoverWavPath}"
+                                                IsReadOnly="True"
+                                                PlaceholderText="Original de TF2" />
+                                    <ui:Button Grid.Column="2"
+                                               Style="{StaticResource SecondaryActionButtonStyle}"
+                                               Content="Elegir .wav..."
+                                               Command="{Binding BrowseButtonHoverCommand}"
+                                               Padding="12,7" />
+                                    <ui:Button Grid.Column="4"
+                                               Style="{StaticResource SecondaryActionButtonStyle}"
+                                               Content="▶ Probar"
+                                               Command="{Binding PlayButtonHoverPreviewCommand}"
+                                               IsEnabled="{Binding CanPlayButtonHoverPreview}"
+                                               ToolTip="{Binding ButtonHoverPreviewTooltip}"
+                                               Padding="12,7" />
+                                    <ui:Button Grid.Column="6"
+                                               Style="{StaticResource SecondaryActionButtonStyle}"
+                                               Content="Restaurar original"
+                                               Command="{Binding ClearButtonHoverCommand}"
+                                               IsEnabled="{Binding HasButtonHoverSound}"
+                                               Padding="10,7" />
+                                </Grid>
+                                <TextBlock Text="{Binding ButtonHoverFormatStatus}"
+                                           Style="{StaticResource MutedTextStyle}"
+                                           TextWrapping="Wrap"
+                                           Margin="0,0,0,14" />
+
+                                <!-- Clic global -->
+                                <TextBlock Text="Clic (al pulsar un botón)"
+                                           Style="{StaticResource SecondaryTextStyle}"
+                                           FontWeight="SemiBold"
+                                           Margin="0,0,0,6" />
+                                <Grid Margin="0,0,0,4">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="6" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="6" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ui:TextBox Grid.Column="0"
+                                                Style="{StaticResource PaperInputTextBoxStyle}"
+                                                Text="{Binding ButtonClickDisplayName, Mode=OneWay}"
+                                                ToolTip="{Binding ButtonClickWavPath}"
+                                                IsReadOnly="True"
+                                                PlaceholderText="Original de TF2" />
+                                    <ui:Button Grid.Column="2"
+                                               Style="{StaticResource SecondaryActionButtonStyle}"
+                                               Content="Elegir .wav..."
+                                               Command="{Binding BrowseButtonClickCommand}"
+                                               Padding="12,7" />
+                                    <ui:Button Grid.Column="4"
+                                               Style="{StaticResource SecondaryActionButtonStyle}"
+                                               Content="▶ Probar"
+                                               Command="{Binding PlayButtonClickPreviewCommand}"
+                                               IsEnabled="{Binding CanPlayButtonClickPreview}"
+                                               ToolTip="{Binding ButtonClickPreviewTooltip}"
+                                               Padding="12,7" />
+                                    <ui:Button Grid.Column="6"
+                                               Style="{StaticResource SecondaryActionButtonStyle}"
+                                               Content="Restaurar original"
+                                               Command="{Binding ClearButtonClickCommand}"
+                                               IsEnabled="{Binding HasButtonClickSound}"
+                                               Padding="10,7" />
+                                </Grid>
+                                <TextBlock Text="{Binding ButtonClickFormatStatus}"
+                                           Style="{StaticResource MutedTextStyle}"
+                                           TextWrapping="Wrap" />
                             </StackPanel>
                         </Border>
                     </StackPanel>

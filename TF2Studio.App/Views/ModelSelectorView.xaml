@@ -6,41 +6,52 @@
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
              mc:Ignorable="d"
              Background="{DynamicResource WorkspaceDottedBackgroundBrush}">
-    <Grid Background="Transparent" Margin="32,24">
+    <Grid Background="Transparent" Margin="24,20">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <DockPanel Grid.Row="0">
-            <ui:Button DockPanel.Dock="Right"
+        <Grid Grid.Row="0" Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <StackPanel Grid.Column="0" Margin="0,0,14,0">
+                <TextBlock Text="{Binding Project.Name}"
+                           Style="{StaticResource PageTitleTextStyle}"
+                           TextTrimming="CharacterEllipsis"
+                           ToolTip="{Binding Project.Name}" />
+                <TextBlock Text="Selecciona qué tipo de modelo 3D deseas trabajar."
+                           Style="{StaticResource SecondaryTextStyle}"
+                           TextWrapping="Wrap"
+                           Margin="0,4,0,0" />
+            </StackPanel>
+
+            <ui:Button Grid.Column="1"
                        Style="{StaticResource SecondaryActionButtonStyle}"
                        Icon="{ui:SymbolIcon ArrowLeft24}"
                        Content="Volver al inicio"
                        Command="{Binding BackToHomeCommand}"
                        VerticalAlignment="Center"
                        Padding="14,8" />
+        </Grid>
 
-            <StackPanel>
-                <TextBlock Text="{Binding Project.Name}"
-                           Style="{StaticResource PageTitleTextStyle}" />
-                <TextBlock Text="Selecciona qué tipo de modelo 3D deseas trabajar."
-                           Style="{StaticResource SecondaryTextStyle}"
-                           Margin="0,4,0,0" />
-            </StackPanel>
-        </DockPanel>
-
-        <!-- Dos tarjetas grandes: Arma vs Personaje -->
-        <Grid Grid.Row="1"
-              MaxWidth="780"
-              MaxHeight="390"
+        <!-- Dos tarjetas grandes fluidas: Arma vs Personaje -->
+        <ScrollViewer Grid.Row="1"
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled">
+        <Grid MaxWidth="760"
+              MinHeight="300"
               VerticalAlignment="Center"
-              HorizontalAlignment="Center">
+              HorizontalAlignment="Stretch"
+              Margin="0,4">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="350" />
-                <ColumnDefinition Width="28" />
-                <ColumnDefinition Width="350" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="20" />
+                <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
             <Button Grid.Column="0"
@@ -135,10 +146,12 @@
                 </Button.Template>
             </Button>
         </Grid>
+        </ScrollViewer>
 
         <TextBlock Grid.Row="2"
                    Text="{Binding StatusMessage}"
                    Style="{StaticResource SecondaryTextStyle}"
+                   TextWrapping="Wrap"
                    HorizontalAlignment="Center"
                    Visibility="{Binding StatusMessage, Converter={StaticResource StringNotEmptyToVisibilityConverter}}" />
     </Grid>

@@ -9,6 +9,7 @@ using HelixToolkit.SharpDX.Model.Scene;
 using HelixToolkit.Wpf.SharpDX;
 using Microsoft.Extensions.Logging;
 using TF2Studio.Application.Interfaces;
+using TF2Studio.Application.Layout;
 using TF2Studio.App.Services;
 using TF2Studio.Core.Entities;
 using TF2Studio.Core.Enums;
@@ -28,6 +29,7 @@ namespace TF2Studio.App.ViewModels;
 public sealed partial class ModelWorkspaceViewModel : ObservableObject, IDisposable
 {
     private readonly IModelWorkspaceService _modelWorkspaceService;
+    private readonly IStudioMdlCompilerService _studioMdlCompilerService;
     private readonly ITf2InstallationService _tf2InstallationService;
     private readonly IFilePickerService _filePickerService;
     private readonly IFolderPickerService _folderPickerService;
@@ -80,9 +82,48 @@ public sealed partial class ModelWorkspaceViewModel : ObservableObject, IDisposa
     [ObservableProperty]
     private string _statusMessage = string.Empty;
 
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(CompileQcCommand))]
+    private string _studioMdlPath = string.Empty;
+
+    [ObservableProperty]
+    private bool _isStudioMdlAvailable;
+
+    [ObservableProperty]
+    private string _studioMdlStatusText = "Comprobando studiomdl.exe en Team Fortress 2...";
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(CompileQcCommand))]
+    private string _selectedQcFilePath = string.Empty;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(CompileQcCommand))]
+    private bool _isCompilingQc;
+
+    private readonly WorkspaceResponsiveState _responsiveState = new();
+
+    [ObservableProperty]
+    private bool _isLeftPanelCollapsed;
+
+    [ObservableProperty]
+    private bool _isRightPanelCollapsed;
+
+    [ObservableProperty]
+    private double _viewportWidth = 1280.0;
+
+    [ObservableProperty]
+    private bool _isCompactHeader;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasCompileConsoleLog))]
+    private string _compileConsoleLog = string.Empty;
+
+    public bool HasCompileConsoleLog => !string.IsNullOrWhiteSpace(CompileConsoleLog);
+
     public ModelWorkspaceViewModel(
         StudioProject project,
         IModelWorkspaceService modelWorkspaceService,
+        IStudioMdlCompilerService studioMdlCompilerService,
         ITf2InstallationService tf2InstallationService,
         IFilePickerService filePickerService,
         IFolderPickerService folderPickerService,
@@ -92,6 +133,7 @@ public sealed partial class ModelWorkspaceViewModel : ObservableObject, IDisposa
     {
         Project = project;
         _modelWorkspaceService = modelWorkspaceService;
+        _studioMdlCompilerService = studioMdlCompilerService;
         _tf2InstallationService = tf2InstallationService;
         _filePickerService = filePickerService;
         _folderPickerService = folderPickerService;
@@ -151,6 +193,26 @@ public sealed partial class ModelWorkspaceViewModel : ObservableObject, IDisposa
 
     [RelayCommand]
     private void BackToHome() => _navigationService.NavigateToHome();
+
+    [RelayCommand]
+    private void ToggleLeftPanel()
+    {
+        IsLeftPanelCollapsed = _responsiveState.ToggleLeftPanel();
+    }
+
+    [RelayCommand]
+    private void ToggleRightPanel()
+    {
+        IsRightPanelCollapsed = _responsiveState.ToggleRightPanel();
+    }
+
+    partial void OnViewportWidthChanged(double value)
+    {
+        if (_responsiveState.UpdateViewportWidth(value) || IsCompactHeader != _responsiveState.IsCompactHeader)
+        {
+            IsCompactHeader = _responsiveState.IsCompactHeader;
+        }
+    }
 
     [RelayCommand]
     private void ResetCamera()
@@ -299,6 +361,146 @@ public sealed partial class ModelWorkspaceViewModel : ObservableObject, IDisposa
         await _dialogService.ShowMessageAsync("Incrustado en Team Fortress 2", message);
     }
 
+    [RelayCommand]
+    private void BrowseStudioMdl()
+    {
+        var initialDir = !string.IsNullOrWhiteSpace(StudioMdlPath)
+            ? Path.GetDirectoryName(StudioMdlPath)
+            : !string.IsNullOrWhiteSpace(_detectedTfDirectory)
+                ? Directory.GetParent(_detectedTfDirectory)?.FullName
+                : null;
+
+        var picked = _filePickerService.PickStudioMdlExecutable(initialDir);
+        if (string.IsNullOrWhiteSpace(picked) || !File.Exists(picked))
+        {
+            return;
+        }
+
+        StudioMdlPath = Path.GetFullPath(picked);
+        IsStudioMdlAvailable = true;
+        StudioMdlStatusText = $"StudioMDL seleccionado: {StudioMdlPath}";
+
+        if (string.IsNullOrWhiteSpace(_detectedTfDirectory))
+        {
+            var resolvedGame = _studioMdlCompilerService.ResolveGameDirectory(StudioMdlPath);
+            if (!string.IsNullOrWhiteSpace(resolvedGame))
+            {
+                _detectedTfDirectory = resolvedGame;
+            }
+        }
+    }
+
+    [RelayCommand]
+    private void BrowseQcFile()
+    {
+        var initialDir = !string.IsNullOrWhiteSpace(SelectedQcFilePath)
+            ? Path.GetDirectoryName(SelectedQcFilePath)
+            : Project.RootDirectory;
+
+        var picked = _filePickerService.PickQcFile(initialDir);
+        if (string.IsNullOrWhiteSpace(picked))
+        {
+            return;
+        }
+
+        SelectedQcFilePath = Path.GetFullPath(picked);
+        StatusMessage = $"Archivo .qc listo: {Path.GetFileName(SelectedQcFilePath)}";
+    }
+
+    private bool CanCompileQc() => !IsCompilingQc;
+
+    [RelayCommand(CanExecute = nameof(CanCompileQc))]
+    private async Task CompileQcAsync()
+    {
+        if (!IsStudioMdlAvailable || string.IsNullOrWhiteSpace(StudioMdlPath) || !File.Exists(StudioMdlPath))
+        {
+            await _dialogService.ShowMessageAsync(
+                "studiomdl.exe no instalado",
+                "No se detectó 'studiomdl.exe' (bin/studiomdl.exe o bin/x64/studiomdl.exe).\n\nSelecciona manualmente el ejecutable de Team Fortress 2 / Source SDK o configura primero tu carpeta de TF2.",
+                isError: true);
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(SelectedQcFilePath) || !File.Exists(SelectedQcFilePath))
+        {
+            BrowseQcFile();
+            if (string.IsNullOrWhiteSpace(SelectedQcFilePath) || !File.Exists(SelectedQcFilePath))
+            {
+                return;
+            }
+        }
+
+        var gameDirectory = !string.IsNullOrWhiteSpace(_detectedTfDirectory) && Directory.Exists(_detectedTfDirectory)
+            ? _detectedTfDirectory
+            : _studioMdlCompilerService.ResolveGameDirectory(StudioMdlPath);
+
+        if (string.IsNullOrWhiteSpace(gameDirectory) || !Directory.Exists(gameDirectory))
+        {
+            var pickedTf = _folderPickerService.PickFolder(null, "Seleccionar carpeta 'tf' de Team Fortress 2 (-game)");
+            if (string.IsNullOrWhiteSpace(pickedTf))
+            {
+                return;
+            }
+
+            var resolved = _studioMdlCompilerService.ResolveGameDirectory(pickedTf) ?? pickedTf;
+            gameDirectory = resolved;
+            _detectedTfDirectory = resolved;
+        }
+
+        IsCompilingQc = true;
+        CompileConsoleLog = string.Empty;
+        StatusMessage = $"Compilando '{Path.GetFileName(SelectedQcFilePath)}' con studiomdl.exe...";
+
+        var progress = new Progress<string>(line =>
+        {
+            CompileConsoleLog = string.IsNullOrEmpty(CompileConsoleLog)
+                ? line
+                : $"{CompileConsoleLog}{Environment.NewLine}{line}";
+        });
+
+        try
+        {
+            var request = new StudioMdlCompileRequest(
+                SelectedQcFilePath,
+                StudioMdlPath,
+                gameDirectory,
+                OutputCopyProjectDirectory: Project.RootDirectory);
+
+            var result = await _studioMdlCompilerService.CompileAsync(
+                request,
+                line => ((IProgress<string>)progress).Report(line));
+
+            if (result.IsFailure)
+            {
+                StatusMessage = result.ErrorMessage ?? "La compilación .qc falló.";
+                await _dialogService.ShowMessageAsync("Error al compilar .QC", result.ErrorMessage!, isError: true);
+                return;
+            }
+
+            var compiled = result.Value!;
+            if (!string.IsNullOrWhiteSpace(compiled.OutputLog) &&
+                !string.Equals(CompileConsoleLog.Trim(), compiled.OutputLog.Trim(), StringComparison.Ordinal))
+            {
+                CompileConsoleLog = compiled.OutputLog;
+            }
+
+            var validation = await _modelWorkspaceService.ValidateProjectAsync(Project);
+            ApplyValidationResult(validation);
+
+            var copiedMdl = compiled.CopiedOutputFiles.FirstOrDefault(f =>
+                f.EndsWith(".mdl", StringComparison.OrdinalIgnoreCase));
+            RefreshCatalog(preferredPath: copiedMdl);
+
+            StatusMessage = compiled.CopiedOutputFiles.Count > 0
+                ? $"Compilación completada ({compiled.CopiedOutputFiles.Count} archivos .mdl/.vvd/.vtx copiados al proyecto)."
+                : "Compilación .QC completada correctamente (código 0).";
+        }
+        finally
+        {
+            IsCompilingQc = false;
+        }
+    }
+
     public void Dispose()
     {
         if (_disposed)
@@ -340,6 +542,20 @@ public sealed partial class ModelWorkspaceViewModel : ObservableObject, IDisposa
             }
 
             _detectedTfDirectory = tf2Info.IsValid ? tf2Info.TfDirectory : null;
+            RefreshStudioMdlDetection();
+
+            if (string.IsNullOrWhiteSpace(SelectedQcFilePath) &&
+                !string.IsNullOrWhiteSpace(Project.RootDirectory) &&
+                Directory.Exists(Project.RootDirectory))
+            {
+                var firstQc = Directory
+                    .EnumerateFiles(Project.RootDirectory, "*.qc", SearchOption.AllDirectories)
+                    .FirstOrDefault();
+                if (!string.IsNullOrWhiteSpace(firstQc))
+                {
+                    SelectedQcFilePath = firstQc;
+                }
+            }
 
             var validation = await _modelWorkspaceService.ValidateProjectAsync(Project);
             if (_disposed)
@@ -356,6 +572,59 @@ public sealed partial class ModelWorkspaceViewModel : ObservableObject, IDisposa
         {
             _logger.LogError(ex, "Error inicializando espacio de modelos 3D.");
             StatusMessage = $"Error al inicializar visor 3D: {ex.Message}";
+        }
+    }
+
+    partial void OnStudioMdlPathChanged(string value)
+    {
+        var trimmed = value?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(trimmed))
+        {
+            IsStudioMdlAvailable = false;
+            StudioMdlStatusText = "No se ha seleccionado studiomdl.exe. Puedes elegirlo manualmente o configurar la ruta de Team Fortress 2.";
+            return;
+        }
+
+        if (File.Exists(trimmed))
+        {
+            IsStudioMdlAvailable = true;
+            StudioMdlStatusText = $"StudioMDL listo: {trimmed}";
+            if (string.IsNullOrWhiteSpace(_detectedTfDirectory))
+            {
+                var resolvedGame = _studioMdlCompilerService.ResolveGameDirectory(trimmed);
+                if (!string.IsNullOrWhiteSpace(resolvedGame))
+                {
+                    _detectedTfDirectory = resolvedGame;
+                }
+            }
+        }
+        else
+        {
+            IsStudioMdlAvailable = false;
+            StudioMdlStatusText = $"No existe studiomdl.exe en: {trimmed}";
+        }
+    }
+
+    private void RefreshStudioMdlDetection()
+    {
+        var detection = _studioMdlCompilerService.DetectCompiler(_detectedTfDirectory);
+        if (!string.IsNullOrWhiteSpace(detection.GameDirectory) && string.IsNullOrWhiteSpace(_detectedTfDirectory))
+        {
+            _detectedTfDirectory = detection.GameDirectory;
+        }
+
+        if (detection.IsFound && !string.IsNullOrWhiteSpace(detection.ExecutablePath))
+        {
+            StudioMdlPath = detection.ExecutablePath;
+            IsStudioMdlAvailable = true;
+            StudioMdlStatusText = detection.Message;
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(StudioMdlPath) || !File.Exists(StudioMdlPath))
+        {
+            IsStudioMdlAvailable = false;
+            StudioMdlStatusText = detection.Message;
         }
     }
 
