@@ -975,6 +975,15 @@ public sealed class HudScreenParser
                 element.SourceBlock = targetBlock;
                 element.IsInheritedFromBase = false;
             }
+            else if (element.IsAddedByEditor &&
+                     !element.IsHudLayoutContainer &&
+                     screenDocument.RootBlock is { } activeRoot &&
+                     !ReferenceEquals(activeRoot, targetBlock) &&
+                     !activeRoot.Blocks.Contains(targetBlock) &&
+                     activeRoot.FindBlock(element.Id) is null)
+            {
+                activeRoot.AddBlock(targetBlock);
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(element.ControlName) && targetBlock.FindProperty("ControlName") is null)
@@ -1094,6 +1103,37 @@ public sealed class HudScreenParser
         targetBlock.SetProperty("ypos", element.YPosRaw);
         targetBlock.SetProperty("wide", element.WideRaw);
         targetBlock.SetProperty("tall", element.TallRaw);
+        if (element.PinToSiblingModifiedByUser)
+        {
+            if (!string.IsNullOrWhiteSpace(element.PinToSibling))
+            {
+                targetBlock.SetProperty("pin_to_sibling", element.PinToSibling.Trim());
+                if (!string.IsNullOrWhiteSpace(element.PinToSiblingCorner))
+                {
+                    targetBlock.SetProperty("pin_to_sibling_corner", element.PinToSiblingCorner.Trim());
+                }
+                else
+                {
+                    targetBlock.RemoveProperty("pin_to_sibling_corner");
+                }
+
+                if (!string.IsNullOrWhiteSpace(element.PinCornerToSibling))
+                {
+                    targetBlock.SetProperty("pin_corner_to_sibling", element.PinCornerToSibling.Trim());
+                }
+                else
+                {
+                    targetBlock.RemoveProperty("pin_corner_to_sibling");
+                }
+            }
+            else
+            {
+                targetBlock.RemoveProperty("pin_to_sibling");
+                targetBlock.RemoveProperty("pin_to_sibling_corner");
+                targetBlock.RemoveProperty("pin_corner_to_sibling");
+                targetBlock.RemoveProperty("pin_corner");
+            }
+        }
         if (element.MinmodeBoundsModifiedByUser)
         {
             if (!string.IsNullOrWhiteSpace(element.XPosMinmodeRaw))
@@ -3378,6 +3418,37 @@ public sealed class HudScreenParser
         targetBlock.SetProperty("ypos", element.YPosRaw);
         targetBlock.SetProperty("wide", element.WideRaw);
         targetBlock.SetProperty("tall", element.TallRaw);
+        if (element.PinToSiblingModifiedByUser)
+        {
+            if (!string.IsNullOrWhiteSpace(element.PinToSibling))
+            {
+                targetBlock.SetProperty("pin_to_sibling", element.PinToSibling.Trim());
+                if (!string.IsNullOrWhiteSpace(element.PinToSiblingCorner))
+                {
+                    targetBlock.SetProperty("pin_to_sibling_corner", element.PinToSiblingCorner.Trim());
+                }
+                else
+                {
+                    targetBlock.RemoveProperty("pin_to_sibling_corner");
+                }
+
+                if (!string.IsNullOrWhiteSpace(element.PinCornerToSibling))
+                {
+                    targetBlock.SetProperty("pin_corner_to_sibling", element.PinCornerToSibling.Trim());
+                }
+                else
+                {
+                    targetBlock.RemoveProperty("pin_corner_to_sibling");
+                }
+            }
+            else
+            {
+                targetBlock.RemoveProperty("pin_to_sibling");
+                targetBlock.RemoveProperty("pin_to_sibling_corner");
+                targetBlock.RemoveProperty("pin_corner_to_sibling");
+                targetBlock.RemoveProperty("pin_corner");
+            }
+        }
 
         if (element.MinmodeBoundsModifiedByUser)
         {
@@ -3445,14 +3516,230 @@ public sealed class HudScreenParser
             targetBlock.SetProperty("autoResize", "0");
         }
 
-        // Al reposicionar manualmente cualquier control (incluidos hijos de TopBar), limpiar pin_to_sibling
-        // porque en Source VGUI pin_to_sibling resta xpos/ypos y desplaza el control fuera de pantalla.
-        targetBlock.RemoveProperty("pin_to_sibling");
-        targetBlock.RemoveProperty("pin_to_sibling_corner");
-        targetBlock.RemoveProperty("pin_corner_to_sibling");
+        // Al reposicionar manualmente cualquier control sin pin_to_sibling configurado por el usuario,
+        // limpiar pin_to_sibling heredado porque en Source VGUI resta xpos/ypos y desplaza el control.
+        if (!element.PinToSiblingModifiedByUser)
+        {
+            targetBlock.RemoveProperty("pin_to_sibling");
+            targetBlock.RemoveProperty("pin_to_sibling_corner");
+            targetBlock.RemoveProperty("pin_corner_to_sibling");
+            targetBlock.RemoveProperty("pin_corner");
+            element.PinToSibling = null;
+            element.PinToSiblingCorner = null;
+            element.PinCornerToSibling = null;
+        }
+    }
+
+    public void DetachPinToSiblingPreservingBounds(
+        HudScreenDocument screenDocument,
+        HudVisualElement element,
+        bool useMinmode,
+        double? liveX = null,
+        double? liveY = null,
+        double? liveWidth = null,
+        double? liveHeight = null)
+    {
+        ArgumentNullException.ThrowIfNull(screenDocument);
+        ArgumentNullException.ThrowIfNull(element);
+
+        var containerW = element.ParentContainerWidth ?? _layoutResolver.CanvasWidth;
+        var containerH = element.ParentContainerHeight ?? _layoutResolver.CanvasHeight;
+
+        var visualX = liveX ?? element.CanvasX;
+        var visualY = liveY ?? element.CanvasY;
+        var visualW = Math.Max(4.0, liveWidth ?? element.CanvasWidth);
+        var visualH = Math.Max(4.0, liveHeight ?? element.CanvasHeight);
+
+        var localX = visualX - element.ParentOffsetX;
+        var localY = visualY - element.ParentOffsetY;
+
+        var activeXRaw = useMinmode && !string.IsNullOrWhiteSpace(element.XPosMinmodeRaw)
+            ? element.XPosMinmodeRaw
+            : element.XPosRaw;
+        var activeYRaw = useMinmode && !string.IsNullOrWhiteSpace(element.YPosMinmodeRaw)
+            ? element.YPosMinmodeRaw
+            : element.YPosRaw;
+        var activeWideRaw = useMinmode && !string.IsNullOrWhiteSpace(element.WideMinmodeRaw)
+            ? element.WideMinmodeRaw
+            : element.WideRaw;
+        var activeTallRaw = useMinmode && !string.IsNullOrWhiteSpace(element.TallMinmodeRaw)
+            ? element.TallMinmodeRaw
+            : element.TallRaw;
+
+        var detachedXRaw = _layoutResolver.ToVguiCoordinate(localX, containerW, visualW, activeXRaw);
+        var detachedYRaw = _layoutResolver.ToVguiCoordinate(localY, containerH, visualH, activeYRaw);
+        var detachedWideRaw = PreserveOrFreezeDetachedSize(activeWideRaw, visualW, containerW);
+        var detachedTallRaw = PreserveOrFreezeDetachedSize(activeTallRaw, visualH, containerH);
+
         element.PinToSibling = null;
         element.PinToSiblingCorner = null;
         element.PinCornerToSibling = null;
+        element.PinToSiblingModifiedByUser = true;
+
+        if (useMinmode)
+        {
+            element.XPosMinmodeRaw = detachedXRaw;
+            element.YPosMinmodeRaw = detachedYRaw;
+            element.WideMinmodeRaw = detachedWideRaw;
+            element.TallMinmodeRaw = detachedTallRaw;
+            element.MinmodeBoundsModifiedByUser = true;
+        }
+        else
+        {
+            element.XPosRaw = detachedXRaw;
+            element.YPosRaw = detachedYRaw;
+            element.WideRaw = detachedWideRaw;
+            element.TallRaw = detachedTallRaw;
+            element.BoundsModifiedByUser = true;
+        }
+
+        element.CanvasX = Math.Round(visualX, 1);
+        element.CanvasY = Math.Round(visualY, 1);
+        element.CanvasWidth = Math.Round(visualW, 1);
+        element.CanvasHeight = Math.Round(visualH, 1);
+
+        ResolveLayoutForMode(screenDocument, useMinmode);
+    }
+
+    private string PreserveOrFreezeDetachedSize(string? existingSizeRaw, double visualSize, double containerSize)
+    {
+        var trimmed = existingSizeRaw?.Trim();
+        if (!string.IsNullOrWhiteSpace(trimmed) &&
+            !trimmed.StartsWith("f", StringComparison.OrdinalIgnoreCase) &&
+            !trimmed.StartsWith("p", StringComparison.OrdinalIgnoreCase) &&
+            !trimmed.StartsWith("o", StringComparison.OrdinalIgnoreCase))
+        {
+            var resolved = _layoutResolver.ResolveSize(trimmed, containerSize, visualSize);
+            if (Math.Abs(resolved - visualSize) <= 0.6)
+            {
+                return trimmed;
+            }
+        }
+
+        return ((int)Math.Round(Math.Max(4.0, visualSize))).ToString(CultureInfo.InvariantCulture);
+    }
+
+    public static bool CanDuplicateElement(HudVisualElement? element) =>
+        element is not null &&
+        !element.IsNestedChild &&
+        !element.IsHudLayoutContainer &&
+        !element.IsRootScreenLocked &&
+        !element.IsPositionLocked &&
+        !element.IsParentContainer;
+
+    public HudVisualElement CloneElementForDuplicate(
+        HudVisualElement source,
+        string newId,
+        double offsetX = 10.0,
+        double offsetY = 10.0)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+
+        var maxX = Math.Max(0.0, _layoutResolver.CanvasWidth - source.CanvasWidth);
+        var maxY = Math.Max(0.0, _layoutResolver.CanvasHeight - source.CanvasHeight);
+        var nextX = Math.Clamp(Math.Round(source.CanvasX + offsetX, 1), 0.0, maxX);
+        var nextY = Math.Clamp(Math.Round(source.CanvasY + offsetY, 1), 0.0, maxY);
+
+        var containerW = source.ParentContainerWidth ?? _layoutResolver.CanvasWidth;
+        var containerH = source.ParentContainerHeight ?? _layoutResolver.CanvasHeight;
+        var localX = nextX - source.ParentOffsetX;
+        var localY = nextY - source.ParentOffsetY;
+
+        var nextXRaw = _layoutResolver.ToVguiCoordinate(localX, containerW, source.CanvasWidth, source.XPosRaw);
+        var nextYRaw = _layoutResolver.ToVguiCoordinate(localY, containerH, source.CanvasHeight, source.YPosRaw);
+
+        var clonedBlock = source.SourceBlock?.DeepClone();
+        if (clonedBlock is not null)
+        {
+            clonedBlock.Key = newId;
+            clonedBlock.OriginalHeaderContent = null;
+            clonedBlock.SetProperty("fieldName", newId);
+            clonedBlock.SetProperty("xpos", nextXRaw);
+            clonedBlock.SetProperty("ypos", nextYRaw);
+            clonedBlock.SetProperty("visible", "1");
+            clonedBlock.SetProperty("enabled", "1");
+            clonedBlock.RemoveProperty("tf2studio_hidden");
+            clonedBlock.RemoveProperty("tf2studio_restore_bounds");
+        }
+
+        var clone = new HudVisualElement
+        {
+            Id = newId,
+            ControlName = source.ControlName,
+            FieldName = newId,
+            FriendlyName = string.IsNullOrWhiteSpace(source.LabelText)
+                ? $"{source.FriendlyName} (copia)"
+                : source.LabelText,
+            Kind = source.Kind,
+            XPosRaw = nextXRaw,
+            YPosRaw = nextYRaw,
+            WideRaw = source.WideRaw,
+            TallRaw = source.TallRaw,
+            CanvasX = nextX,
+            CanvasY = nextY,
+            CanvasWidth = source.CanvasWidth,
+            CanvasHeight = source.CanvasHeight,
+            Visible = true,
+            Enabled = true,
+            ZPos = source.ZPos + 1,
+            FgColorRaw = source.FgColorRaw,
+            BgColorRaw = source.BgColorRaw,
+            FillColorRaw = source.FillColorRaw,
+            DefaultBgColorRaw = source.DefaultBgColorRaw,
+            ArmedBgColorRaw = source.ArmedBgColorRaw,
+            DepressedBgColorRaw = source.DepressedBgColorRaw,
+            DefaultFgColorRaw = source.DefaultFgColorRaw,
+            ArmedFgColorRaw = source.ArmedFgColorRaw,
+            DepressedFgColorRaw = source.DepressedFgColorRaw,
+            Font = source.Font,
+            LabelText = source.LabelText,
+            CommandRaw = source.CommandRaw,
+            TextAlignmentRaw = source.TextAlignmentRaw,
+            Image = source.Image,
+            ImageDrawColorRaw = source.ImageDrawColorRaw,
+            ImageArmedColorRaw = source.ImageArmedColorRaw,
+            ScaleImage = source.ScaleImage,
+            Alpha = source.Alpha > 0 ? source.Alpha : 255,
+            BorderName = source.BorderName,
+            BorderDefaultName = source.BorderDefaultName,
+            BorderArmedName = source.BorderArmedName,
+            PaintBorder = source.PaintBorder,
+            PaintBackground = source.PaintBackground,
+            PaintBackgroundTypeRaw = source.PaintBackgroundTypeRaw,
+            CustomBorderColorRaw = source.CustomBorderColorRaw,
+            CustomBorderThickness = source.CustomBorderThickness,
+            CustomBorderRounded = source.CustomBorderRounded,
+            CustomBorderImage = source.CustomBorderImage,
+            PinToSibling = source.PinToSibling,
+            PinToSiblingCorner = source.PinToSiblingCorner,
+            PinCornerToSibling = source.PinCornerToSibling,
+            PinToSiblingModifiedByUser = source.PinToSiblingModifiedByUser,
+            ParentContainerId = source.ParentContainerId,
+            ParentContainerElement = source.ParentContainerElement,
+            ParentOffsetX = source.ParentOffsetX,
+            ParentOffsetY = source.ParentOffsetY,
+            ParentContainerWidth = source.ParentContainerWidth,
+            ParentContainerHeight = source.ParentContainerHeight,
+            IsAddedByEditor = true,
+            BoundsModifiedByUser = true,
+            BgColorModifiedByUser = source.BgColorModifiedByUser,
+            ButtonStatesModifiedByUser = source.ButtonStatesModifiedByUser,
+            BorderModifiedByUser = source.BorderModifiedByUser,
+            ImageModifiedByUser = source.ImageModifiedByUser,
+            VisibleModifiedByUser = source.VisibleModifiedByUser,
+            OpacityModifiedByUser = source.OpacityModifiedByUser,
+            SpecialTextOrFontModifiedByUser = source.SpecialTextOrFontModifiedByUser,
+            SpecialPropertiesModifiedByUser = source.SpecialPropertiesModifiedByUser,
+            SourceBlock = clonedBlock
+        };
+
+        if (clonedBlock is not null && clonedBlock.Blocks.Any(IsVisualElementBlock))
+        {
+            PopulateSubElements(_layoutResolver, clone, clonedBlock, clone.CanvasWidth, clone.CanvasHeight, useMinmode: false);
+            PopulateNestedChildren(_layoutResolver, clone, clonedBlock, isTemplateOnly: false, useMinmode: false, depth: 0);
+        }
+
+        return clone;
     }
 
     private static string? NormalizeVdfColorValue(string? raw)

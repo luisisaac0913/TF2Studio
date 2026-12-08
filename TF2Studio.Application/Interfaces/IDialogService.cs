@@ -13,6 +13,7 @@ public interface IDialogService
     Task<bool> ShowExportHudDialogAsync(object exportViewModel);
     Task<bool> ShowProjectExtrasDialogAsync(object projectExtrasViewModel);
     Task<bool> ShowClientSchemeEditorDialogAsync(object schemeEditorViewModel);
+    Task<bool> ShowGlobalSettingsDialogAsync(object globalSettingsViewModel);
     Task<bool> ConfirmActionAsync(string title, string message);
     Task ShowMessageAsync(string title, string message, bool isError = false);
 }

@@ -687,3 +687,27 @@ Implementación completa de la Rama 2 de `docs/PLAN_SIGUIENTE_NIVEL.md`:
 - Nuevas pruebas unitarias en `TF2Studio.Tests/Phase25SmartInspectorAndButtonsTests.cs` (clasificación por `ControlName`, lectura/escritura *lossless* por estado + `ClientScheme`, edición de hijos en paneles compuestos, materialización sin duplicación, normalización a RGBA de 4 componentes, prevención de `SubImage` vacío / `alpha "0"` accidental, limpieza de `MainMenuButtonDefault` a `NoBorder` al editar fondo de botón, y resolución acumulada + hover/parent outline en `statsummary.res` / `HudOverlayGeometry`).
 - `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **0 advertencias, 0 errores**.
 - `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **208/208 pruebas superadas** (`0` con error, `0` omitidas).
+
+---
+
+## Fase 26 — Anclajes Multi-resolución y UX del Lienzo (`feat/anclajes-multiresolucion-y-ux`, Fase 2)
+
+### Cambios realizados
+
+- [x] **Anclajes relativos multi-resolución `16:9`, `16:10`, `4:3` (`HudAnchorCalculator.cs`, `VguiLayoutResolver.cs`, `HudVisualElement.cs`, `HudScreenParser.cs`, `HudCanvasItemViewModel.cs`, `HudWorkspaceViewModel.cs`, `HudWorkspaceView.xaml`):**
+  - Añadido selector explícito de anclaje horizontal (**Izquierda**, **Centro (`c-`)**, **Derecha (`r`)**) y vertical (**Arriba**, **Centro (`c-`)**, **Abajo (`r`)**), edición numérica sincronizada de `Offset X` / `Offset Y` junto con la expresión VDF real resultante (`c-120`, `r85`), casillas **Ancho `f0`** / **Alto `f0`** y configuración explícita de `pin_to_sibling` / esquinas (`PinToSiblingModifiedByUser`, opción `(Ninguno)`, botón **Quitar** `ClearPinToSiblingCommand`, preservación de geometría visual al desvincular vía `DetachPinToSiblingPreservingBounds` evitando expansión a `480`/`f0`, eliminación persistente en `.res` y ajuste de anchos/wrap en el inspector) con soporte completo de `Ctrl+Z` / `Ctrl+Y`.
+  - Conservación inteligente de prefijos `c-` y `r` al arrastrar o ajustar con flechas en el lienzo, recalculando automáticamente respecto al ancho activo (`854`, `768` o `640`), más opción **Ver → Anclaje automático por zona** (`AutoAnchorByZoneEnabled`) para auto-asignar `c-` en el tercio central o `r` cerca del borde derecho/inferior en elementos sin anclaje previo.
+  - Al cambiar entre `16:9`, `16:10` y `4:3`, se recalculan todas las posiciones (incluidos `NestedChildren` y overlays `HudOverlayGeometry`) y se muestran indicadores discretos en **Capas** (`· fuera 4:3` / `· recortado 4:3`) y en el inspector cuando un control visible queda fuera del área visible.
+- [x] **Atajos de teclado MVVM en el lienzo (`CanvasKeyboardShortcutsBehavior.cs`, `HudScreenParser.cs`, `HudScreenService.cs`, `HudWorkspaceViewModel.cs`, `HudWorkspaceView.xaml`):**
+  - `Ctrl+C`, `Ctrl+V` y `Ctrl+D` para copiar, pegar y duplicar elementos seguros (`CanDuplicateElement` + `CloneElementForDuplicate` con limpieza de `OriginalHeaderContent` y desplazamiento `+10 px`) registrados en `Undo/Redo`.
+  - Flechas (`1 px`) y `Shift+Flecha` (`10 px`) para ajuste fino conservando anclajes relativos, junto con `Supr` (`Delete`) sin interferir cuando el foco está dentro de cajas de texto o combos editables.
+- [x] **Ajustes globales en modal Blanco y Negro + búsqueda rápida en árbol (`GlobalSettingsWindow.xaml`, `GlobalSettingsWindow.xaml.cs`, `WpfDialogService.cs`, `IDialogService.cs`, `HudWorkspaceViewModel.cs`, `HudWorkspaceView.xaml`):**
+  - Reexpuesto **Herramientas → Ajustes globales del HUD...** abriendo `GlobalSettingsWindow` en tema Blanco y Negro con acceso directo a fuente global y color global de `resource/clientscheme.res`.
+  - Añadido buscador compacto en tiempo real en la pestaña **Elementos** (`TreeSearchText`) que filtra por nombre visible, identificador o ruta `.res`.
+
+### Verificación
+
+- `HudWorkspaceView.xaml` y `GlobalSettingsWindow.xaml` verificados con UTF-8 con BOM (`BOM=True`).
+- Nuevas pruebas unitarias en `TF2Studio.Tests/Phase26MultiResAnchorsAndUxTests.cs` (cálculo/conversión/conservación de anclajes `c-`/`r`/`f0`, anclaje automático por zona, detección de desborde entre `16:9` y `4:3`, `pin_to_sibling` explícito, limpieza persistente de `pin_to_sibling` / `pin_corner`, preservación de tamaño compacto `210×25` en `ClassLabel` de `backpackpanel.res` al desvincular sin expandir a `480`, y duplicación `+10 px` con serialización de nueva clave).
+- `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **0 advertencias, 0 errores**.
+- `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **214/214 pruebas superadas** (`0` con error, `0` omitidas).

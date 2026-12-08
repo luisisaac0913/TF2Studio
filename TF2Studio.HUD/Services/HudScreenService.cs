@@ -53,6 +53,21 @@ public interface IHudScreenService
         string controlName,
         Action<VdfBlockNode>? configureDefaults = null);
 
+    HudVisualElement CloneElementForDuplicate(
+        HudVisualElement source,
+        string newId,
+        double offsetX = 10.0,
+        double offsetY = 10.0);
+
+    void DetachPinToSiblingPreservingBounds(
+        HudScreenDocument screenDocument,
+        HudVisualElement element,
+        bool useMinmode,
+        double? liveX = null,
+        double? liveY = null,
+        double? liveWidth = null,
+        double? liveHeight = null);
+
     Task<Result<VdfDocument>> LoadClientSchemeAsync(
         StudioProject project,
         CancellationToken cancellationToken = default);
@@ -174,6 +189,23 @@ public sealed class HudScreenService : IHudScreenService
         string controlName,
         Action<VdfBlockNode>? configureDefaults = null) =>
         _screenParser.MaterializeChildSubBlock(screenDocument, parent, childKey, controlName, configureDefaults);
+
+    public HudVisualElement CloneElementForDuplicate(
+        HudVisualElement source,
+        string newId,
+        double offsetX = 10.0,
+        double offsetY = 10.0) =>
+        _screenParser.CloneElementForDuplicate(source, newId, offsetX, offsetY);
+
+    public void DetachPinToSiblingPreservingBounds(
+        HudScreenDocument screenDocument,
+        HudVisualElement element,
+        bool useMinmode,
+        double? liveX = null,
+        double? liveY = null,
+        double? liveWidth = null,
+        double? liveHeight = null) =>
+        _screenParser.DetachPinToSiblingPreservingBounds(screenDocument, element, useMinmode, liveX, liveY, liveWidth, liveHeight);
 
     public async Task<Result> SaveScreenAsync(
         HudScreenDocument screenDocument,

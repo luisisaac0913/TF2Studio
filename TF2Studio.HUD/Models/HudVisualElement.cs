@@ -261,6 +261,7 @@ public sealed class HudVisualElement
     public bool ImageModifiedByUser { get; set; }
     public bool VisibleModifiedByUser { get; set; }
     public bool OpacityModifiedByUser { get; set; }
+    public bool PinToSiblingModifiedByUser { get; set; }
     public bool SpecialTextOrFontModifiedByUser { get; set; }
     public bool SpecialPropertiesModifiedByUser { get; set; }
 
@@ -274,6 +275,7 @@ public sealed class HudVisualElement
         ImageModifiedByUser ||
         VisibleModifiedByUser ||
         OpacityModifiedByUser ||
+        PinToSiblingModifiedByUser ||
         SpecialTextOrFontModifiedByUser ||
         SpecialPropertiesModifiedByUser ||
         NestedChildren.Any(c => c.HasAnyUserEdits);

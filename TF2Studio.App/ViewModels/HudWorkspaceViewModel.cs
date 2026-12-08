@@ -100,6 +100,9 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
     private bool _snapToGuidesEnabled = true;
 
     [ObservableProperty]
+    private bool _autoAnchorByZoneEnabled;
+
+    [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ActiveCanvasWidth))]
     [NotifyPropertyChangedFor(nameof(ActiveCanvasHeight))]
     private HudAspectRatio _selectedAspectRatio = HudAspectRatio.Ratio16x9;
@@ -121,6 +124,9 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
 
     [ObservableProperty]
     private string _layerSearchText = string.Empty;
+
+    [ObservableProperty]
+    private string _treeSearchText = string.Empty;
 
     [ObservableProperty]
     private bool _isTf2Configured;
@@ -173,6 +179,55 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
 
     [ObservableProperty]
     private double _inspectorY;
+
+    [ObservableProperty]
+    private HudHorizontalAnchor _inspectorHorizontalAnchor = HudHorizontalAnchor.Left;
+
+    [ObservableProperty]
+    private HudVerticalAnchor _inspectorVerticalAnchor = HudVerticalAnchor.Top;
+
+    [ObservableProperty]
+    private double _inspectorAnchorOffsetX;
+
+    [ObservableProperty]
+    private double _inspectorAnchorOffsetY;
+
+    [ObservableProperty]
+    private string _inspectorXPosExpression = "0";
+
+    [ObservableProperty]
+    private string _inspectorYPosExpression = "0";
+
+    [ObservableProperty]
+    private bool _inspectorIsFullWidth;
+
+    [ObservableProperty]
+    private bool _inspectorIsFullHeight;
+
+    [ObservableProperty]
+    private string _inspectorWideExpression = "80";
+
+    [ObservableProperty]
+    private string _inspectorTallExpression = "32";
+
+    public const string NoneSiblingOption = "(Ninguno)";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasPinToSibling))]
+    [NotifyCanExecuteChangedFor(nameof(ClearPinToSiblingCommand))]
+    private string _inspectorPinToSibling = NoneSiblingOption;
+
+    [ObservableProperty]
+    private string _inspectorPinToSiblingCorner = "0";
+
+    [ObservableProperty]
+    private string _inspectorPinCornerToSibling = "0";
+
+    [ObservableProperty]
+    private bool _hasSelectedItemOutOfBoundsNotice;
+
+    [ObservableProperty]
+    private string _selectedItemOutOfBoundsNotice = string.Empty;
 
     [ObservableProperty]
     private string _inspectorLabelText = string.Empty;
@@ -310,7 +365,11 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
     private double _hoverLabelY;
 
     private HudCanvasItemViewModel? _watchedOverlaySelectedItem;
+    private HudVisualElement? _clipboardSourceElement;
+    private int _clipboardPasteCount;
     private HudControlCapabilities? _selectedCapabilities;
+
+    public event Action<bool>? GlobalSettingsCloseRequested;
 
     // Propiedades dedicadas Killfeed (HudDeathNotice)
     [ObservableProperty]
@@ -454,6 +513,34 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
     public ObservableCollection<SnapGuideLine> ActiveSnapLines { get; } = [];
     public ObservableCollection<string> AvailableFonts { get; } = [];
     public ObservableCollection<string> AvailableGlobalFontFamilies { get; } = [];
+    public ObservableCollection<string> AvailableSiblingTargets { get; } = [];
+
+    public IReadOnlyList<HudHorizontalAnchorOption> HorizontalAnchorOptions { get; } =
+    [
+        new("Izquierda", HudHorizontalAnchor.Left),
+        new("Centro (c-)", HudHorizontalAnchor.Center),
+        new("Derecha (r)", HudHorizontalAnchor.Right)
+    ];
+
+    public IReadOnlyList<HudVerticalAnchorOption> VerticalAnchorOptions { get; } =
+    [
+        new("Arriba", HudVerticalAnchor.Top),
+        new("Centro (c-)", HudVerticalAnchor.Center),
+        new("Abajo (r)", HudVerticalAnchor.Bottom)
+    ];
+
+    public IReadOnlyList<HudPinCornerOption> PinCornerOptions { get; } =
+    [
+        new("0 · Sup. izq.", "0"),
+        new("1 · Sup. der.", "1"),
+        new("2 · Inf. izq.", "2"),
+        new("3 · Inf. der.", "3"),
+        new("4 · Centro sup.", "4"),
+        new("5 · Centro der.", "5"),
+        new("6 · Centro inf.", "6"),
+        new("7 · Centro izq.", "7"),
+        new("8 · Centro", "8")
+    ];
 
     public IReadOnlyList<HudAspectRatioOption> AspectRatioOptions { get; } =
     [
@@ -466,6 +553,9 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
     public double ActiveCanvasHeight => VguiLayoutResolver.DefaultCanvasHeight;
 
     public bool HasSelectedItem => SelectedItem is not null;
+    public bool HasPinToSibling =>
+        !string.IsNullOrWhiteSpace(InspectorPinToSibling) &&
+        !string.Equals(InspectorPinToSibling.Trim(), NoneSiblingOption, StringComparison.OrdinalIgnoreCase);
     public bool HasInspectorChildElements => InspectorChildElements.Count > 0;
     public bool HasBreadcrumbNavigation =>
         SelectedItem is not null &&
@@ -527,6 +617,11 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         RefreshLayerItems();
     }
 
+    partial void OnTreeSearchTextChanged(string value)
+    {
+        BuildProjectTree();
+    }
+
     partial void OnIsMinmodePreviewChanged(bool value)
     {
         CommitInspectorUndoIfChanged();
@@ -542,9 +637,16 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
             item.SyncFromModel(value);
         }
 
+        foreach (var childVm in _nestedChildVmCache.Values)
+        {
+            childVm.SyncFromModel(value);
+        }
+
         RefreshTopBarDynamicPreviewPositions();
         RefreshTopBarLiveAnchors();
         RefreshAllCanvasVisibilities();
+        RefreshAspectOutOfBoundsIndicators();
+        RefreshAspectOutOfBoundsIndicators();
         SyncInspectorFromSelection();
         RefreshSelectionOverlay();
         RefreshHoverOverlay();
@@ -575,9 +677,15 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
                 item.SyncFromModel(IsMinmodePreview);
             }
 
+            foreach (var childVm in _nestedChildVmCache.Values)
+            {
+                childVm.SyncFromModel(IsMinmodePreview);
+            }
+
             RefreshTopBarDynamicPreviewPositions();
             RefreshTopBarLiveAnchors();
             RefreshAllCanvasVisibilities();
+            RefreshAspectOutOfBoundsIndicators();
             SyncInspectorFromSelection();
             RefreshSelectionOverlay();
             RefreshHoverOverlay();
@@ -626,6 +734,10 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         OnPropertyChanged(nameof(CanMaterializeSubImage));
         OnPropertyChanged(nameof(HasBreadcrumbNavigation));
         DeleteSelectedElementCommand.NotifyCanExecuteChanged();
+        CopySelectedElementCommand.NotifyCanExecuteChanged();
+        DuplicateSelectedElementCommand.NotifyCanExecuteChanged();
+        PasteElementCommand.NotifyCanExecuteChanged();
+        ClearPinToSiblingCommand.NotifyCanExecuteChanged();
 
         if (_watchedOverlaySelectedItem is not null && !CanvasItems.Contains(_watchedOverlaySelectedItem))
         {
@@ -836,9 +948,11 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         }
 
         SelectedItem.CanvasWidth = nextW;
-        SelectedItem.CommitBoundsToModel(IsMinmodePreview);
+        SelectedItem.CommitBoundsToModel(IsMinmodePreview, AutoAnchorByZoneEnabled);
         SyncContainerLayoutAndRefresh(SelectedItem);
         RefreshNestedAncestorPreview(SelectedItem);
+        RefreshAspectOutOfBoundsIndicators();
+        SyncInspectorAnchorFieldsOnly();
         MarkDirty();
     }
 
@@ -857,9 +971,11 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         }
 
         SelectedItem.CanvasHeight = nextH;
-        SelectedItem.CommitBoundsToModel(IsMinmodePreview);
+        SelectedItem.CommitBoundsToModel(IsMinmodePreview, AutoAnchorByZoneEnabled);
         SyncContainerLayoutAndRefresh(SelectedItem);
         RefreshNestedAncestorPreview(SelectedItem);
+        RefreshAspectOutOfBoundsIndicators();
+        SyncInspectorAnchorFieldsOnly();
         MarkDirty();
     }
 
@@ -894,9 +1010,11 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         }
 
         SelectedItem.CanvasX = value;
-        SelectedItem.CommitBoundsToModel(IsMinmodePreview);
+        SelectedItem.CommitBoundsToModel(IsMinmodePreview, AutoAnchorByZoneEnabled);
         SyncContainerLayoutAndRefresh(SelectedItem);
         RefreshNestedAncestorPreview(SelectedItem);
+        RefreshAspectOutOfBoundsIndicators();
+        SyncInspectorAnchorFieldsOnly();
         MarkDirty();
     }
 
@@ -914,10 +1032,315 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         }
 
         SelectedItem.CanvasY = value;
-        SelectedItem.CommitBoundsToModel(IsMinmodePreview);
+        SelectedItem.CommitBoundsToModel(IsMinmodePreview, AutoAnchorByZoneEnabled);
         SyncContainerLayoutAndRefresh(SelectedItem);
         RefreshNestedAncestorPreview(SelectedItem);
+        RefreshAspectOutOfBoundsIndicators();
+        SyncInspectorAnchorFieldsOnly();
         MarkDirty();
+    }
+
+    partial void OnInspectorHorizontalAnchorChanged(HudHorizontalAnchor value)
+    {
+        if (_isSyncingInspector || SelectedItem is null || !SelectedItem.CanMoveOrResize)
+        {
+            return;
+        }
+
+        ApplyExplicitCoordinateAnchor(
+            "Cambiar anclaje horizontal",
+            item =>
+            {
+                var containerW = item.Model.ParentContainerWidth ?? ActiveCanvasWidth;
+                var localX = item.CanvasX - item.Model.ParentOffsetX;
+                var expr = HudAnchorCalculator.ConvertCoordinateToAnchor(localX, containerW, value);
+                if (IsMinmodePreview)
+                {
+                    item.Model.XPosMinmodeRaw = expr;
+                    item.Model.MinmodeBoundsModifiedByUser = true;
+                }
+                else
+                {
+                    item.Model.XPosRaw = expr;
+                    item.Model.BoundsModifiedByUser = true;
+                }
+            });
+    }
+
+    partial void OnInspectorVerticalAnchorChanged(HudVerticalAnchor value)
+    {
+        if (_isSyncingInspector || SelectedItem is null || !SelectedItem.CanMoveOrResize)
+        {
+            return;
+        }
+
+        ApplyExplicitCoordinateAnchor(
+            "Cambiar anclaje vertical",
+            item =>
+            {
+                var containerH = item.Model.ParentContainerHeight ?? ActiveCanvasHeight;
+                var localY = item.CanvasY - item.Model.ParentOffsetY;
+                var expr = HudAnchorCalculator.ConvertCoordinateToAnchor(localY, containerH, value);
+                if (IsMinmodePreview)
+                {
+                    item.Model.YPosMinmodeRaw = expr;
+                    item.Model.MinmodeBoundsModifiedByUser = true;
+                }
+                else
+                {
+                    item.Model.YPosRaw = expr;
+                    item.Model.BoundsModifiedByUser = true;
+                }
+            });
+    }
+
+    partial void OnInspectorAnchorOffsetXChanged(double value)
+    {
+        if (_isSyncingInspector || SelectedItem is null || !SelectedItem.CanMoveOrResize)
+        {
+            return;
+        }
+
+        ApplyExplicitCoordinateAnchor(
+            "Editar desplazamiento X",
+            item =>
+            {
+                var expr = HudAnchorCalculator.FormatCoordinate(InspectorHorizontalAnchor, value);
+                if (IsMinmodePreview)
+                {
+                    item.Model.XPosMinmodeRaw = expr;
+                    item.Model.MinmodeBoundsModifiedByUser = true;
+                }
+                else
+                {
+                    item.Model.XPosRaw = expr;
+                    item.Model.BoundsModifiedByUser = true;
+                }
+            });
+    }
+
+    partial void OnInspectorAnchorOffsetYChanged(double value)
+    {
+        if (_isSyncingInspector || SelectedItem is null || !SelectedItem.CanMoveOrResize)
+        {
+            return;
+        }
+
+        ApplyExplicitCoordinateAnchor(
+            "Editar desplazamiento Y",
+            item =>
+            {
+                var expr = HudAnchorCalculator.FormatCoordinate(InspectorVerticalAnchor, value);
+                if (IsMinmodePreview)
+                {
+                    item.Model.YPosMinmodeRaw = expr;
+                    item.Model.MinmodeBoundsModifiedByUser = true;
+                }
+                else
+                {
+                    item.Model.YPosRaw = expr;
+                    item.Model.BoundsModifiedByUser = true;
+                }
+            });
+    }
+
+    partial void OnInspectorIsFullWidthChanged(bool value)
+    {
+        if (_isSyncingInspector || SelectedItem is null || !SelectedItem.CanMoveOrResize)
+        {
+            return;
+        }
+
+        ApplyExplicitCoordinateAnchor(
+            value ? "Activar ancho f0" : "Usar ancho fijo",
+            item =>
+            {
+                var expr = HudAnchorCalculator.FormatSize(value, item.CanvasWidth);
+                if (IsMinmodePreview)
+                {
+                    item.Model.WideMinmodeRaw = expr;
+                    item.Model.MinmodeBoundsModifiedByUser = true;
+                }
+                else
+                {
+                    item.Model.WideRaw = expr;
+                    item.Model.BoundsModifiedByUser = true;
+                }
+            });
+    }
+
+    partial void OnInspectorIsFullHeightChanged(bool value)
+    {
+        if (_isSyncingInspector || SelectedItem is null || !SelectedItem.CanMoveOrResize)
+        {
+            return;
+        }
+
+        ApplyExplicitCoordinateAnchor(
+            value ? "Activar alto f0" : "Usar alto fijo",
+            item =>
+            {
+                var expr = HudAnchorCalculator.FormatSize(value, item.CanvasHeight);
+                if (IsMinmodePreview)
+                {
+                    item.Model.TallMinmodeRaw = expr;
+                    item.Model.MinmodeBoundsModifiedByUser = true;
+                }
+                else
+                {
+                    item.Model.TallRaw = expr;
+                    item.Model.BoundsModifiedByUser = true;
+                }
+            });
+    }
+
+    partial void OnInspectorPinToSiblingChanged(string value)
+    {
+        if (_isSyncingInspector || SelectedItem is null || !SelectedItem.CanMoveOrResize)
+        {
+            return;
+        }
+
+        var cleanSibling = NormalizePinTargetInput(value);
+        if (string.Equals(cleanSibling, SelectedItem.Model.PinToSibling, StringComparison.Ordinal) &&
+            (cleanSibling is not null || SelectedItem.Model.PinToSiblingModifiedByUser))
+        {
+            SyncNormalizedPinToSiblingDisplay(cleanSibling);
+            return;
+        }
+
+        ApplyExplicitCoordinateAnchor(
+            cleanSibling is null ? "Quitar pin_to_sibling" : "Configurar pin_to_sibling",
+            item =>
+            {
+                if (cleanSibling is null && _activeScreenDocument is not null)
+                {
+                    _hudScreenService.DetachPinToSiblingPreservingBounds(
+                        _activeScreenDocument,
+                        item.Model,
+                        IsMinmodePreview,
+                        item.CanvasX,
+                        item.CanvasY,
+                        item.CanvasWidth,
+                        item.CanvasHeight);
+                    return;
+                }
+
+                item.Model.PinToSibling = cleanSibling;
+                item.Model.PinToSiblingCorner = cleanSibling is null ? null : (string.IsNullOrWhiteSpace(InspectorPinToSiblingCorner) ? "0" : InspectorPinToSiblingCorner.Trim());
+                item.Model.PinCornerToSibling = cleanSibling is null ? null : (string.IsNullOrWhiteSpace(InspectorPinCornerToSibling) ? "0" : InspectorPinCornerToSibling.Trim());
+                item.Model.PinToSiblingModifiedByUser = true;
+            },
+            reResolveScreenLayout: true);
+
+        SyncNormalizedPinToSiblingDisplay(cleanSibling);
+    }
+
+    private bool CanClearPinToSibling() =>
+        SelectedItem is { CanMoveOrResize: true } && HasPinToSibling;
+
+    [RelayCommand(CanExecute = nameof(CanClearPinToSibling))]
+    private void ClearPinToSibling()
+    {
+        if (SelectedItem is null || !SelectedItem.CanMoveOrResize)
+        {
+            return;
+        }
+
+        ApplyExplicitCoordinateAnchor(
+            "Quitar pin_to_sibling",
+            item =>
+            {
+                if (_activeScreenDocument is not null)
+                {
+                    _hudScreenService.DetachPinToSiblingPreservingBounds(
+                        _activeScreenDocument,
+                        item.Model,
+                        IsMinmodePreview,
+                        item.CanvasX,
+                        item.CanvasY,
+                        item.CanvasWidth,
+                        item.CanvasHeight);
+                    return;
+                }
+
+                item.Model.PinToSibling = null;
+                item.Model.PinToSiblingCorner = null;
+                item.Model.PinCornerToSibling = null;
+                item.Model.PinToSiblingModifiedByUser = true;
+            },
+            reResolveScreenLayout: true);
+
+        SyncNormalizedPinToSiblingDisplay(null);
+        StatusMessage = $"Se quitó pin_to_sibling en '{SelectedItem.FriendlyName}'.";
+    }
+
+    partial void OnInspectorPinToSiblingCornerChanged(string value)
+    {
+        if (_isSyncingInspector || SelectedItem is null || !SelectedItem.CanMoveOrResize || !HasPinToSibling)
+        {
+            return;
+        }
+
+        ApplyExplicitCoordinateAnchor(
+            "Cambiar esquina de hermano",
+            item =>
+            {
+                item.Model.PinToSiblingCorner = string.IsNullOrWhiteSpace(value) ? "0" : value.Trim();
+                item.Model.PinToSiblingModifiedByUser = true;
+            },
+            reResolveScreenLayout: true);
+    }
+
+    partial void OnInspectorPinCornerToSiblingChanged(string value)
+    {
+        if (_isSyncingInspector || SelectedItem is null || !SelectedItem.CanMoveOrResize || !HasPinToSibling)
+        {
+            return;
+        }
+
+        ApplyExplicitCoordinateAnchor(
+            "Cambiar esquina anclada",
+            item =>
+            {
+                item.Model.PinCornerToSibling = string.IsNullOrWhiteSpace(value) ? "0" : value.Trim();
+                item.Model.PinToSiblingModifiedByUser = true;
+            },
+            reResolveScreenLayout: true);
+    }
+
+    private static string? NormalizePinTargetInput(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return null;
+        }
+
+        var trimmed = raw.Trim();
+        return string.Equals(trimmed, NoneSiblingOption, StringComparison.OrdinalIgnoreCase)
+            ? null
+            : trimmed;
+    }
+
+    private void SyncNormalizedPinToSiblingDisplay(string? cleanSibling)
+    {
+        var prevSync = _isSyncingInspector;
+        _isSyncingInspector = true;
+        try
+        {
+            InspectorPinToSibling = cleanSibling ?? NoneSiblingOption;
+            if (cleanSibling is null)
+            {
+                InspectorPinToSiblingCorner = "0";
+                InspectorPinCornerToSibling = "0";
+            }
+        }
+        finally
+        {
+            _isSyncingInspector = prevSync;
+        }
+
+        ClearPinToSiblingCommand.NotifyCanExecuteChanged();
     }
 
     partial void OnInspectorLabelTextChanged(string value)
@@ -1430,7 +1853,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
                     }
                     : originalStart;
 
-                movedItem.CommitBoundsToModel(IsMinmodePreview);
+                movedItem.CommitBoundsToModel(IsMinmodePreview, AutoAnchorByZoneEnabled);
                 if (movedItem.Model.IsParentContainer)
                 {
                     SyncChildrenOffsetFromContainer(movedItem);
@@ -1549,7 +1972,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
             CanvasHeight = commit.OldHeight
         };
 
-        item.CommitBoundsToModel(IsMinmodePreview);
+        item.CommitBoundsToModel(IsMinmodePreview, AutoAnchorByZoneEnabled);
         SyncContainerLayoutAndRefresh(item);
         var after = item.CaptureSnapshot();
 
@@ -1962,6 +2385,212 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
 
     [RelayCommand]
     private Task AddGifAsync() => AddMediaElementAsync(isGif: true);
+
+    private bool CanCopyOrDuplicateSelectedElement() =>
+        _activeScreenDocument is not null &&
+        SelectedItem is { } item &&
+        HudScreenParser.CanDuplicateElement(item.Model);
+
+    private bool CanPasteElement() =>
+        _activeScreenDocument is not null &&
+        _clipboardSourceElement is not null;
+
+    [RelayCommand(CanExecute = nameof(CanCopyOrDuplicateSelectedElement))]
+    private void CopySelectedElement()
+    {
+        if (SelectedItem is null)
+        {
+            return;
+        }
+
+        _clipboardSourceElement = _hudScreenService.CloneElementForDuplicate(
+            SelectedItem.Model,
+            SelectedItem.Model.Id,
+            offsetX: 0,
+            offsetY: 0);
+        _clipboardPasteCount = 0;
+        PasteElementCommand.NotifyCanExecuteChanged();
+        StatusMessage = $"'{SelectedItem.FriendlyName}' copiado. Usa Ctrl+V para pegar.";
+    }
+
+    [RelayCommand(CanExecute = nameof(CanPasteElement))]
+    private void PasteElement()
+    {
+        if (_activeScreenDocument is null || _clipboardSourceElement is null)
+        {
+            return;
+        }
+
+        CommitInspectorUndoIfChanged();
+        _clipboardPasteCount++;
+        var step = 10.0 * _clipboardPasteCount;
+        var baseName = _clipboardSourceElement.Kind == HudElementKind.Control
+            ? _clipboardSourceElement.Id
+            : _clipboardSourceElement.Kind.ToString();
+        var newId = GenerateUniqueElementId(baseName);
+        var cloneModel = _hudScreenService.CloneElementForDuplicate(_clipboardSourceElement, newId, step, step);
+        InsertClonedElementWithUndo(cloneModel, $"Pegar {cloneModel.FriendlyName}");
+    }
+
+    [RelayCommand(CanExecute = nameof(CanCopyOrDuplicateSelectedElement))]
+    private void DuplicateSelectedElement()
+    {
+        if (_activeScreenDocument is null || SelectedItem is null || !HudScreenParser.CanDuplicateElement(SelectedItem.Model))
+        {
+            return;
+        }
+
+        CommitInspectorUndoIfChanged();
+        var baseName = SelectedItem.Model.Kind == HudElementKind.Control
+            ? SelectedItem.Model.Id
+            : SelectedItem.Model.Kind.ToString();
+        var newId = GenerateUniqueElementId(baseName);
+        var cloneModel = _hudScreenService.CloneElementForDuplicate(SelectedItem.Model, newId, 10.0, 10.0);
+        InsertClonedElementWithUndo(cloneModel, $"Duplicar {SelectedItem.FriendlyName}");
+    }
+
+    private void InsertClonedElementWithUndo(HudVisualElement cloneModel, string description)
+    {
+        if (_activeScreenDocument is null)
+        {
+            return;
+        }
+
+        var itemVm = new HudCanvasItemViewModel(
+            cloneModel,
+            Project.RootDirectory,
+            _layoutResolver,
+            _schemeService,
+            _clientSchemeDocument,
+            _fontRegistry,
+            _textureCache,
+            _localizationService);
+        itemVm.UpdateCanvasVisibility(ShowHiddenElements, showUserHiddenElements: ShowUserHiddenElements);
+
+        _undoRedoService.RecordAndExecute(
+            new AddHudElementAction(
+                description,
+                _activeScreenDocument,
+                CanvasItems,
+                itemVm,
+                selected =>
+                {
+                    SyncContainerLayoutAndRefresh(itemVm);
+                    RefreshAllCanvasVisibilities();
+                    RefreshAspectOutOfBoundsIndicators();
+                    SelectedItem = selected;
+                    MarkDirty();
+                }));
+
+        StatusMessage = $"Elemento '{cloneModel.Id}' agregado (+10 px). Usa Ctrl+Z para deshacer.";
+    }
+
+    [RelayCommand]
+    private void NudgeSelectedElement(CanvasNudgeRequest? request)
+    {
+        if (request is not { } delta ||
+            SelectedItem is not { CanMoveOrResize: true } item)
+        {
+            return;
+        }
+
+        if (IsFindAGamePairActive(item))
+        {
+            var topBar = FindTopBarCanvasItem();
+            var quit = FindTopBarChildCanvasItem("QuitButton");
+            if (topBar is not null && quit is not null)
+            {
+                var beforeFind = item.CaptureSnapshot();
+                var beforeTopBar = topBar.CaptureSnapshot();
+                var beforeQuit = quit.CaptureSnapshot();
+
+                ApplyFindAGamePairBounds(
+                    item,
+                    item.CanvasX + delta.DeltaX,
+                    item.CanvasY + delta.DeltaY,
+                    item.CanvasWidth,
+                    item.CanvasHeight);
+                SyncContainerLayoutAndRefresh(topBar);
+
+                var pairChanges = new List<BatchElementSnapshotChange>
+                {
+                    new(item, beforeFind, item.CaptureSnapshot()),
+                    new(topBar, beforeTopBar, topBar.CaptureSnapshot()),
+                    new(quit, beforeQuit, quit.CaptureSnapshot())
+                };
+
+                _undoRedoService.RecordExecuted(
+                    new BatchMoveElementsAction(
+                        $"Mover {item.DisplayName}",
+                        pairChanges,
+                        () =>
+                        {
+                            SyncBatchRestoredTopBarOffsets(topBar, pairChanges);
+                            SyncContainerLayoutAndRefresh(topBar);
+                            RefreshAllCanvasVisibilities();
+                            RefreshAspectOutOfBoundsIndicators();
+                            SyncInspectorFromSelection();
+                            MarkDirty();
+                        }));
+
+                RefreshAspectOutOfBoundsIndicators();
+                SyncInspectorFromSelection();
+                MarkDirty();
+                return;
+            }
+        }
+
+        CommitInspectorUndoIfChanged();
+        var before = item.CaptureSnapshot();
+        var nextX = Math.Clamp(Math.Round(item.CanvasX + delta.DeltaX, 1), 0.0, Math.Max(0.0, ActiveCanvasWidth - item.CanvasWidth));
+        var nextY = Math.Clamp(Math.Round(item.CanvasY + delta.DeltaY, 1), 0.0, Math.Max(0.0, ActiveCanvasHeight - item.CanvasHeight));
+
+        item.PreviewBounds(nextX, nextY, item.CanvasWidth, item.CanvasHeight);
+        item.CommitBoundsToModel(IsMinmodePreview, AutoAnchorByZoneEnabled);
+        SyncContainerLayoutAndRefresh(item);
+        RefreshNestedAncestorPreview(item);
+        RefreshAspectOutOfBoundsIndicators();
+
+        var after = item.CaptureSnapshot();
+        _undoRedoService.RecordExecuted(
+            new ModifyHudElementAction(
+                $"Mover {item.DisplayName}",
+                item,
+                before,
+                after,
+                () =>
+                {
+                    SyncContainerLayoutAndRefresh(item);
+                    RefreshNestedAncestorPreview(item);
+                    RefreshAllCanvasVisibilities();
+                    RefreshAspectOutOfBoundsIndicators();
+                    SyncInspectorFromSelection();
+                    MarkDirty();
+                }));
+
+        SyncInspectorFromSelection();
+        MarkDirty();
+    }
+
+    [RelayCommand]
+    private async Task OpenGlobalSettingsAsync()
+    {
+        RefreshGlobalColorSwatch();
+        await _dialogService.ShowGlobalSettingsDialogAsync(this);
+    }
+
+    [RelayCommand]
+    private async Task ConfirmAndApplyGlobalSettingsAsync()
+    {
+        await ApplyGlobalSettingsAsync();
+        GlobalSettingsCloseRequested?.Invoke(true);
+    }
+
+    [RelayCommand]
+    private void CancelGlobalSettings()
+    {
+        GlobalSettingsCloseRequested?.Invoke(false);
+    }
 
     [RelayCommand]
     private async Task ApplyGlobalSettingsAsync()
@@ -2648,19 +3277,47 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
 
     private void BuildProjectTree()
     {
+        var query = TreeSearchText?.Trim();
+        var hasQuery = !string.IsNullOrWhiteSpace(query);
+
         ProjectTreeRoots.Clear();
-        var rootNode = new HudTreeNodeViewModel(Project.Name);
+        var rootNode = new HudTreeNodeViewModel(Project.Name)
+        {
+            IsExpanded = true
+        };
 
         foreach (var group in HudScreenCatalog.All.GroupBy(s => s.Category))
         {
-            var categoryNode = new HudTreeNodeViewModel(group.Key);
+            var categoryNode = new HudTreeNodeViewModel(group.Key)
+            {
+                IsExpanded = true
+            };
+
             foreach (var screen in group)
             {
+                if (hasQuery &&
+                    !screen.DisplayName.Contains(query!, StringComparison.OrdinalIgnoreCase) &&
+                    !screen.RelativePath.Contains(query!, StringComparison.OrdinalIgnoreCase) &&
+                    !screen.Id.Contains(query!, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
                 var fullPath = Path.Combine(Project.RootDirectory, screen.RelativePath);
-                categoryNode.Children.Add(new HudTreeNodeViewModel(screen.DisplayName, screen, File.Exists(fullPath)));
+                var screenNode = new HudTreeNodeViewModel(screen.DisplayName, screen, File.Exists(fullPath));
+                if (SelectedScreen is not null &&
+                    string.Equals(SelectedScreen.Id, screen.Id, StringComparison.OrdinalIgnoreCase))
+                {
+                    screenNode.IsSelected = true;
+                }
+
+                categoryNode.Children.Add(screenNode);
             }
 
-            rootNode.Children.Add(categoryNode);
+            if (categoryNode.Children.Count > 0)
+            {
+                rootNode.Children.Add(categoryNode);
+            }
         }
 
         ProjectTreeRoots.Add(rootNode);
@@ -2763,6 +3420,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         RefreshTopBarDynamicPreviewPositions();
         RefreshTopBarLiveAnchors();
         RefreshAllCanvasVisibilities();
+        RefreshAspectOutOfBoundsIndicators();
         SelectedItem = CanvasItems.FirstOrDefault(i => i.IsVisibleOnCanvas) ?? CanvasItems.FirstOrDefault();
         HasUnsavedChanges = false;
         StatusMessage = $"{definition.DisplayName}: {CanvasItems.Count} elementos cargados desde {definition.RelativePath}.";
@@ -3024,6 +3682,23 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
                 InspectorBorderDefault = string.Empty;
                 InspectorBorderArmed = string.Empty;
                 InspectorPaintBackgroundType = string.Empty;
+                InspectorHorizontalAnchor = HudHorizontalAnchor.Left;
+                InspectorVerticalAnchor = HudVerticalAnchor.Top;
+                InspectorAnchorOffsetX = 0;
+                InspectorAnchorOffsetY = 0;
+                InspectorXPosExpression = "0";
+                InspectorYPosExpression = "0";
+                InspectorIsFullWidth = false;
+                InspectorIsFullHeight = false;
+                InspectorWideExpression = "80";
+                InspectorTallExpression = "32";
+                InspectorPinToSibling = NoneSiblingOption;
+                InspectorPinToSiblingCorner = "0";
+                InspectorPinCornerToSibling = "0";
+                HasSelectedItemOutOfBoundsNotice = false;
+                SelectedItemOutOfBoundsNotice = string.Empty;
+                AvailableSiblingTargets.Clear();
+                ClearPinToSiblingCommand.NotifyCanExecuteChanged();
                 RebuildInspectorChildrenAndBreadcrumbs();
                 RefreshSelectedCapabilities();
                 RefreshInspectorSwatches();
@@ -3068,6 +3743,35 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
             InspectorBorderDefault = SelectedItem.Model.BorderDefaultName ?? string.Empty;
             InspectorBorderArmed = SelectedItem.Model.BorderArmedName ?? string.Empty;
             InspectorPaintBackgroundType = SelectedItem.Model.PaintBackgroundTypeRaw ?? string.Empty;
+
+            AvailableSiblingTargets.Clear();
+            AvailableSiblingTargets.Add(NoneSiblingOption);
+            foreach (var candidate in CanvasItems.Where(c =>
+                         !ReferenceEquals(c, SelectedItem) &&
+                         !c.Model.IsParentContainer &&
+                         !c.Model.IsRootScreenLocked))
+            {
+                AvailableSiblingTargets.Add(candidate.Model.Id);
+            }
+
+            if (!string.IsNullOrWhiteSpace(SelectedItem.Model.PinToSibling) &&
+                !AvailableSiblingTargets.Any(t => string.Equals(t, SelectedItem.Model.PinToSibling, StringComparison.OrdinalIgnoreCase)))
+            {
+                AvailableSiblingTargets.Add(SelectedItem.Model.PinToSibling);
+            }
+
+            InspectorPinToSibling = string.IsNullOrWhiteSpace(SelectedItem.Model.PinToSibling)
+                ? NoneSiblingOption
+                : SelectedItem.Model.PinToSibling!;
+            InspectorPinToSiblingCorner = string.IsNullOrWhiteSpace(SelectedItem.Model.PinToSiblingCorner)
+                ? "0"
+                : SelectedItem.Model.PinToSiblingCorner!;
+            InspectorPinCornerToSibling = string.IsNullOrWhiteSpace(SelectedItem.Model.PinCornerToSibling)
+                ? "0"
+                : SelectedItem.Model.PinCornerToSibling!;
+
+            SyncInspectorAnchorFieldsCore(SelectedItem);
+            ClearPinToSiblingCommand.NotifyCanExecuteChanged();
 
             if (SelectedItem.Model.IsKillfeedPanel)
             {
@@ -3409,8 +4113,186 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
 
         RefreshTopBarDynamicPreviewPositions();
         RefreshTopBarLiveAnchors();
+        RefreshAspectOutOfBoundsIndicators();
         RefreshSelectionOverlay();
         RefreshHoverOverlay();
+    }
+
+    private void ApplyExplicitCoordinateAnchor(
+        string description,
+        Action<HudCanvasItemViewModel> mutate,
+        bool reResolveScreenLayout = false)
+    {
+        if (SelectedItem is null)
+        {
+            return;
+        }
+
+        CommitInspectorUndoIfChanged();
+        var item = SelectedItem;
+        var before = item.CaptureSnapshot();
+
+        mutate(item);
+        if (reResolveScreenLayout && _activeScreenDocument is not null)
+        {
+            _hudScreenService.ResolveLayoutForMode(_activeScreenDocument, IsMinmodePreview);
+            foreach (var vm in CanvasItems)
+            {
+                vm.SyncFromModel(IsMinmodePreview);
+            }
+
+            foreach (var nestedVm in _nestedChildVmCache.Values)
+            {
+                nestedVm.SyncFromModel(IsMinmodePreview);
+            }
+        }
+        else
+        {
+            var containerW = item.Model.ParentContainerWidth ?? ActiveCanvasWidth;
+            var containerH = item.Model.ParentContainerHeight ?? ActiveCanvasHeight;
+            var resolved = _layoutResolver.ResolveElement(
+                item.Model.XPosRaw,
+                item.Model.YPosRaw,
+                item.Model.WideRaw,
+                item.Model.TallRaw,
+                item.Model.XPosMinmodeRaw,
+                item.Model.YPosMinmodeRaw,
+                item.Model.WideMinmodeRaw,
+                item.Model.TallMinmodeRaw,
+                IsMinmodePreview,
+                containerW,
+                containerH);
+            item.Model.CanvasX = Math.Round(item.Model.ParentOffsetX + resolved.X, 1);
+            item.Model.CanvasY = Math.Round(item.Model.ParentOffsetY + resolved.Y, 1);
+            item.Model.CanvasWidth = resolved.Width;
+            item.Model.CanvasHeight = resolved.Height;
+            item.SyncFromModel(IsMinmodePreview);
+        }
+
+        SyncContainerLayoutAndRefresh(item);
+        RefreshNestedAncestorPreview(item);
+        RefreshAspectOutOfBoundsIndicators();
+        SyncInspectorAnchorFieldsOnly();
+
+        var after = item.CaptureSnapshot();
+        _inspectorBaseline = after;
+
+        _undoRedoService.RecordExecuted(
+            new ModifyHudElementAction(
+                description,
+                item,
+                before,
+                after,
+                () =>
+                {
+                    if (reResolveScreenLayout && _activeScreenDocument is not null)
+                    {
+                        _hudScreenService.ResolveLayoutForMode(_activeScreenDocument, IsMinmodePreview);
+                    }
+
+                    SyncContainerLayoutAndRefresh(item);
+                    RefreshNestedAncestorPreview(item);
+                    RefreshAllCanvasVisibilities();
+                    RefreshAspectOutOfBoundsIndicators();
+                    SyncInspectorFromSelection();
+                    MarkDirty();
+                }));
+
+        MarkDirty();
+    }
+
+    private void SyncInspectorAnchorFieldsOnly()
+    {
+        if (SelectedItem is null)
+        {
+            return;
+        }
+
+        var prevSync = _isSyncingInspector;
+        _isSyncingInspector = true;
+        try
+        {
+            InspectorWidth = SelectedItem.CanvasWidth;
+            InspectorHeight = SelectedItem.CanvasHeight;
+            InspectorX = SelectedItem.CanvasX;
+            InspectorY = SelectedItem.CanvasY;
+            SyncInspectorAnchorFieldsCore(SelectedItem);
+        }
+        finally
+        {
+            _isSyncingInspector = prevSync;
+        }
+    }
+
+    private void SyncInspectorAnchorFieldsCore(HudCanvasItemViewModel item)
+    {
+        var effX = IsMinmodePreview && !string.IsNullOrWhiteSpace(item.Model.XPosMinmodeRaw)
+            ? item.Model.XPosMinmodeRaw
+            : item.Model.XPosRaw;
+        var effY = IsMinmodePreview && !string.IsNullOrWhiteSpace(item.Model.YPosMinmodeRaw)
+            ? item.Model.YPosMinmodeRaw
+            : item.Model.YPosRaw;
+        var effW = IsMinmodePreview && !string.IsNullOrWhiteSpace(item.Model.WideMinmodeRaw)
+            ? item.Model.WideMinmodeRaw
+            : item.Model.WideRaw;
+        var effH = IsMinmodePreview && !string.IsNullOrWhiteSpace(item.Model.TallMinmodeRaw)
+            ? item.Model.TallMinmodeRaw
+            : item.Model.TallRaw;
+
+        var containerW = item.Model.ParentContainerWidth ?? ActiveCanvasWidth;
+        var containerH = item.Model.ParentContainerHeight ?? ActiveCanvasHeight;
+        var localX = item.CanvasX - item.Model.ParentOffsetX;
+        var localY = item.CanvasY - item.Model.ParentOffsetY;
+
+        InspectorHorizontalAnchor = HudAnchorCalculator.ParseHorizontalAnchor(effX);
+        InspectorVerticalAnchor = HudAnchorCalculator.ParseVerticalAnchor(effY);
+        InspectorAnchorOffsetX = HudAnchorCalculator.ExtractCoordinateOffset(effX, localX, containerW);
+        InspectorAnchorOffsetY = HudAnchorCalculator.ExtractCoordinateOffset(effY, localY, containerH);
+        InspectorXPosExpression = effX ?? "0";
+        InspectorYPosExpression = effY ?? "0";
+        InspectorIsFullWidth = HudAnchorCalculator.IsFullFillSize(effW);
+        InspectorIsFullHeight = HudAnchorCalculator.IsFullFillSize(effH);
+        InspectorWideExpression = effW ?? ((int)Math.Round(item.CanvasWidth)).ToString(CultureInfo.InvariantCulture);
+        InspectorTallExpression = effH ?? ((int)Math.Round(item.CanvasHeight)).ToString(CultureInfo.InvariantCulture);
+
+        var aspectLabel = HudAnchorCalculator.FormatAspectShortLabel(SelectedAspectRatio);
+        var boundsStatus = item.UpdateAspectOutOfBoundsState(
+            ActiveCanvasWidth,
+            ActiveCanvasHeight,
+            aspectLabel,
+            ResolveLiveCanvasRect);
+        HasSelectedItemOutOfBoundsNotice = boundsStatus.Kind != HudOutOfBoundsKind.Inside;
+        SelectedItemOutOfBoundsNotice = boundsStatus.InspectorNotice ?? string.Empty;
+    }
+
+    private void RefreshAspectOutOfBoundsIndicators()
+    {
+        var aspectLabel = HudAnchorCalculator.FormatAspectShortLabel(SelectedAspectRatio);
+        foreach (var item in CanvasItems)
+        {
+            item.UpdateAspectOutOfBoundsState(ActiveCanvasWidth, ActiveCanvasHeight, aspectLabel, ResolveLiveCanvasRect);
+        }
+
+        foreach (var nestedVm in _nestedChildVmCache.Values)
+        {
+            nestedVm.UpdateAspectOutOfBoundsState(ActiveCanvasWidth, ActiveCanvasHeight, aspectLabel, ResolveLiveCanvasRect);
+        }
+
+        if (SelectedItem is not null)
+        {
+            var selectedStatus = SelectedItem.UpdateAspectOutOfBoundsState(
+                ActiveCanvasWidth,
+                ActiveCanvasHeight,
+                aspectLabel,
+                ResolveLiveCanvasRect);
+            HasSelectedItemOutOfBoundsNotice = selectedStatus.Kind != HudOutOfBoundsKind.Inside;
+            SelectedItemOutOfBoundsNotice = selectedStatus.InspectorNotice ?? string.Empty;
+        }
+        else
+        {
+            HasSelectedItemOutOfBoundsNotice = false;
+            SelectedItemOutOfBoundsNotice = string.Empty;
+        }
     }
 
     private void ClearCanvasItemsWithHooks()
@@ -3996,3 +4878,6 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
 }
 
 public sealed record HudBreadcrumbItem(string Label, HudCanvasItemViewModel Item);
+public sealed record HudHorizontalAnchorOption(string Label, HudHorizontalAnchor Anchor);
+public sealed record HudVerticalAnchorOption(string Label, HudVerticalAnchor Anchor);
+public sealed record HudPinCornerOption(string Label, string CornerCode);

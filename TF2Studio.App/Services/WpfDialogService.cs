@@ -141,6 +141,18 @@ public sealed class WpfDialogService : IDialogService
         return Task.FromResult(result == true);
     }
 
+    public Task<bool> ShowGlobalSettingsDialogAsync(object globalSettingsViewModel)
+    {
+        var window = new GlobalSettingsWindow
+        {
+            DataContext = globalSettingsViewModel,
+            Owner = System.Windows.Application.Current?.MainWindow
+        };
+
+        var result = window.ShowDialog();
+        return Task.FromResult(result == true);
+    }
+
     public Task<bool> ConfirmActionAsync(string title, string message)
     {
         var owner = System.Windows.Application.Current?.MainWindow;
