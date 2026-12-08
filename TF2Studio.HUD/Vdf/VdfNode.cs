@@ -7,6 +7,12 @@ public sealed class VdfDocument
 {
     public List<VdfNode> Children { get; } = [];
 
+    /// <summary>
+    /// Documentos #base heredados en tiempo de lectura (p. ej. clientscheme_borders.res);
+    /// el serializador no los fusiona al guardar para mantener los #base intactos.
+    /// </summary>
+    public List<VdfDocument> BaseDocuments { get; } = [];
+
     public VdfBlockNode? FirstRootBlock => Children.OfType<VdfBlockNode>().FirstOrDefault();
 
     public VdfBlockNode? FindBlock(string key) =>
@@ -141,38 +147,44 @@ public sealed class VdfBlockNode : VdfNode
         }
 
         var indent = DetectChildIndentation();
-        var leading = Children.Count == 0 ? $"\n{indent}" : indent;
+        var insertIndex = Children.FindLastIndex(c => c is VdfPropertyNode);
+        var needsLeadingNewLine = insertIndex < 0 ||
+            !(Children[insertIndex].TrailingTrivia.EndsWith('\n') || Children[insertIndex].TrailingTrivia.EndsWith('\r'));
         var newProp = new VdfPropertyNode(key, value)
         {
-            LeadingTrivia = leading,
+            LeadingTrivia = needsLeadingNewLine ? $"\n{indent}" : indent,
             TrailingTrivia = "\n",
             IsModified = true
         };
 
-        var insertIndex = Children.FindLastIndex(c => c is VdfPropertyNode);
         if (insertIndex >= 0)
         {
             Children.Insert(insertIndex + 1, newProp);
         }
         else
         {
+            if (Children.Count > 0 && Children[0].LeadingTrivia.StartsWith("\r\n", StringComparison.Ordinal))
+            {
+                Children[0].LeadingTrivia = Children[0].LeadingTrivia[2..];
+            }
+            else if (Children.Count > 0 && Children[0].LeadingTrivia.StartsWith('\n'))
+            {
+                Children[0].LeadingTrivia = Children[0].LeadingTrivia[1..];
+            }
+
             Children.Insert(0, newProp);
         }
     }
 
-    public void RemoveProperty(string key)
-    {
-        Children.RemoveAll(c =>
+    public void RemoveProperty(string key) =>
+        RemoveChildrenWhere(c =>
             c is VdfPropertyNode prop &&
             string.Equals(prop.Key, key, StringComparison.OrdinalIgnoreCase));
-    }
 
-    public void RemoveBlock(string key)
-    {
-        Children.RemoveAll(c =>
+    public void RemoveBlock(string key) =>
+        RemoveChildrenWhere(c =>
             c is VdfBlockNode block &&
             string.Equals(block.Key, key, StringComparison.OrdinalIgnoreCase));
-    }
 
     public void DeduplicateUnconditionalProperty(string key)
     {
@@ -182,19 +194,54 @@ public sealed class VdfBlockNode : VdfNode
             return;
         }
 
-        Children.RemoveAll(c =>
+        RemoveChildrenWhere(c =>
             c is VdfPropertyNode prop &&
             !ReferenceEquals(prop, primary) &&
             string.Equals(prop.Key, key, StringComparison.OrdinalIgnoreCase) &&
             string.IsNullOrWhiteSpace(prop.Condition));
     }
 
+    private void RemoveChildrenWhere(Func<VdfNode, bool> predicate)
+    {
+        for (var i = Children.Count - 1; i >= 0; i--)
+        {
+            if (!predicate(Children[i]))
+            {
+                continue;
+            }
+
+            var removed = Children[i];
+            Children.RemoveAt(i);
+            if (i < Children.Count)
+            {
+                var next = Children[i];
+                var nextStartsWithNewline = next.LeadingTrivia.StartsWith('\n') || next.LeadingTrivia.StartsWith('\r');
+                if (!nextStartsWithNewline)
+                {
+                    var prevEndsWithNewline = i > 0 &&
+                        (Children[i - 1].TrailingTrivia.EndsWith('\n') || Children[i - 1].TrailingTrivia.EndsWith('\r'));
+                    if (!prevEndsWithNewline &&
+                        (i == 0 || removed.TrailingTrivia.Contains('\n', StringComparison.Ordinal) || removed.LeadingTrivia.Contains('\n', StringComparison.Ordinal)))
+                    {
+                        next.LeadingTrivia = "\n" + next.LeadingTrivia;
+                    }
+                }
+            }
+        }
+    }
+
     public void AddBlock(VdfBlockNode block)
     {
         var indent = DetectChildIndentation();
+        var needsLeadingNewLine = Children.Count == 0 ||
+            !(Children[^1].TrailingTrivia.EndsWith('\n') || Children[^1].TrailingTrivia.EndsWith('\r'));
         if (string.IsNullOrEmpty(block.LeadingTrivia))
         {
-            block.LeadingTrivia = indent;
+            block.LeadingTrivia = needsLeadingNewLine ? $"\n{indent}" : indent;
+        }
+        else if (needsLeadingNewLine && !(block.LeadingTrivia.StartsWith('\n') || block.LeadingTrivia.StartsWith('\r')))
+        {
+            block.LeadingTrivia = "\n" + block.LeadingTrivia;
         }
 
         block.HeaderToBraceTrivia = $"\n{indent}";

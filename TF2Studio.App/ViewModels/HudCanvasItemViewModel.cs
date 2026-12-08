@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Media;
@@ -208,6 +209,7 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
 
     [ObservableProperty]
     private ImageSource? _previewBorderImageSource;
+    private HudColor? _resolvedBorderFillColor;
 
     [ObservableProperty]
     private FontFamily _previewFontFamily = new("Segoe UI");
@@ -381,14 +383,16 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
     };
 
     public string DisplayLabel => string.IsNullOrWhiteSpace(LabelText)
-        ? FriendlyName
+        ? (string.Equals(Model.Id, "SpectatorGUIHealth", StringComparison.OrdinalIgnoreCase) && Model.SubElements.Count == 0
+            ? "125"
+            : FriendlyName)
         : ResolveDisplayText(LabelText);
 
     public void UpdateScheme(VdfDocument? schemeDocument)
     {
         _schemeDocument = schemeDocument;
-        ResolveAbsoluteImagePath();
         RefreshVisualBrushesAndFont();
+        ResolveAbsoluteImagePath();
         RefreshPreviewSubElements();
     }
 
@@ -496,8 +500,8 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
                 RecalculateSubElementsForSize(CanvasWidth, CanvasHeight);
             }
 
-            ResolveAbsoluteImagePath();
             RefreshVisualBrushesAndFont();
+            ResolveAbsoluteImagePath();
             RefreshPreviewSubElements();
             OnPropertyChanged(nameof(DisplayLabel));
             OnPropertyChanged(nameof(FriendlyName));
@@ -627,6 +631,11 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
             Model.CanvasWidth = CanvasWidth;
             Model.CanvasHeight = CanvasHeight;
 
+            var allowRelative = HudAnchorCalculator.CanChildUseRelativeAnchors(
+                Model,
+                _layoutResolver.CanvasWidth,
+                _layoutResolver.CanvasHeight);
+
             if (isMinmode)
             {
                 Model.MinmodeBoundsModifiedByUser = true;
@@ -636,22 +645,24 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
                     CanvasWidth,
                     Model.XPosMinmodeRaw ?? Model.XPosRaw,
                     autoAnchorByZone,
-                    isHorizontal: true);
+                    isHorizontal: true,
+                    allowRelativeTokens: allowRelative);
                 Model.YPosMinmodeRaw = _layoutResolver.ToVguiCoordinate(
                     localY,
                     containerH,
                     CanvasHeight,
                     Model.YPosMinmodeRaw ?? Model.YPosRaw,
                     autoAnchorByZone,
-                    isHorizontal: false);
+                    isHorizontal: false,
+                    allowRelativeTokens: allowRelative);
                 Model.WideMinmodeRaw = _layoutResolver.ToVguiSize(
                     CanvasWidth,
                     containerW,
-                    Model.WideMinmodeRaw ?? Model.WideRaw);
+                    allowRelative ? (Model.WideMinmodeRaw ?? Model.WideRaw) : null);
                 Model.TallMinmodeRaw = _layoutResolver.ToVguiSize(
                     CanvasHeight,
                     containerH,
-                    Model.TallMinmodeRaw ?? Model.TallRaw);
+                    allowRelative ? (Model.TallMinmodeRaw ?? Model.TallRaw) : null);
             }
             else
             {
@@ -662,22 +673,24 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
                     CanvasWidth,
                     Model.XPosRaw,
                     autoAnchorByZone,
-                    isHorizontal: true);
+                    isHorizontal: true,
+                    allowRelativeTokens: allowRelative);
                 Model.YPosRaw = _layoutResolver.ToVguiCoordinate(
                     localY,
                     containerH,
                     CanvasHeight,
                     Model.YPosRaw,
                     autoAnchorByZone,
-                    isHorizontal: false);
+                    isHorizontal: false,
+                    allowRelativeTokens: allowRelative);
                 Model.WideRaw = _layoutResolver.ToVguiSize(
                     CanvasWidth,
                     containerW,
-                    Model.WideRaw);
+                    allowRelative ? Model.WideRaw : null);
                 Model.TallRaw = _layoutResolver.ToVguiSize(
                     CanvasHeight,
                     containerH,
-                    Model.TallRaw);
+                    allowRelative ? Model.TallRaw : null);
             }
 
             RefreshBorderPreview();
@@ -848,8 +861,12 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
         var stateBgRaw = isButton ? ResolveActiveButtonBgRaw() : null;
         var stateFgRaw = isButton ? ResolveActiveButtonFgRaw() : null;
 
+        var isSpectatorGuiHealth = string.Equals(Model.Id, "SpectatorGUIHealth", StringComparison.OrdinalIgnoreCase);
         var fg = _schemeService.ResolveColor(_schemeDocument, stateFgRaw)
             ?? _schemeService.ResolveColor(_schemeDocument, FgColorText)
+            ?? (isSpectatorGuiHealth
+                ? _schemeService.ResolveColor(_schemeDocument, Model.SourceBlock?.GetPropertyValue("TextColor"))
+                : null)
             ?? _schemeService.ResolveColor(_schemeDocument, "TanLight")
             ?? new HudColor(235, 226, 202, 255);
 
@@ -861,23 +878,25 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
         {
             PreviewBackgroundBrush = CreateFrozenBrush(new HudColor(16, 20, 28, 35));
         }
-        else if (Model.IsDamageAccountPanel)
+        else if (Model.IsDamageAccountPanel || isSpectatorGuiHealth)
         {
             PreviewBackgroundBrush = Brushes.Transparent;
         }
-        else if (bg is not null)
+        else if (bg is not null &&
+                 (!isButton ||
+                  Model.PaintBackground != false ||
+                  !string.IsNullOrWhiteSpace(stateBgRaw) ||
+                  Model.BgColorModifiedByUser))
         {
-            if (isButton &&
-                Model.PaintBackground == false &&
-                string.IsNullOrWhiteSpace(stateBgRaw) &&
-                !Model.BgColorModifiedByUser)
-            {
-                PreviewBackgroundBrush = Brushes.Transparent;
-            }
-            else
-            {
-                PreviewBackgroundBrush = CreateFrozenBrush(bg.Value);
-            }
+            PreviewBackgroundBrush = CreateFrozenBrush(bg.Value);
+        }
+        else if (_resolvedBorderFillColor is { A: > 0 } borderFill && !HasResolvedBorderImage)
+        {
+            PreviewBackgroundBrush = CreateFrozenBrush(borderFill);
+        }
+        else if (bg is not null && isButton && Model.PaintBackground == false)
+        {
+            PreviewBackgroundBrush = Brushes.Transparent;
         }
         else if (Kind is HudElementKind.Rectangle or HudElementKind.Circle)
         {
@@ -948,6 +967,7 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
         if (Model.PaintBorder == false ||
             string.Equals(Model.BorderName, "NoBorder", StringComparison.OrdinalIgnoreCase))
         {
+            _resolvedBorderFillColor = null;
             PreviewBorderBrush = Brushes.Transparent;
             PreviewBorderThickness = new Thickness(0);
             PreviewCornerRadius = new CornerRadius(0);
@@ -959,6 +979,7 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
 
         if (Model.BorderModifiedByUser && !string.IsNullOrWhiteSpace(Model.CustomBorderColorRaw))
         {
+            _resolvedBorderFillColor = null;
             var customColor = _schemeService.ResolveColor(_schemeDocument, Model.CustomBorderColorRaw);
             var thickness = Math.Clamp(Model.CustomBorderThickness, 0, 8);
             PreviewBorderBrush = customColor is not null ? CreateFrozenBrush(customColor.Value) : Brushes.Transparent;
@@ -980,12 +1001,14 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
             return;
         }
 
-        var borderKey = Capabilities.SupportsButtonStates
-            ? ResolveActiveButtonBorderKey()
-            : Model.BorderName ?? Model.BorderDefaultName ?? Model.BorderArmedName;
+        var borderKey = ResolveTargetIdActiveBorderKey()
+            ?? (Capabilities.SupportsButtonStates
+                ? ResolveActiveButtonBorderKey()
+                : Model.BorderName ?? Model.BorderDefaultName ?? Model.BorderArmedName);
         var resolved = _schemeService.ResolveBorderPreview(_schemeDocument, borderKey);
         if (!resolved.HasBorder)
         {
+            _resolvedBorderFillColor = null;
             PreviewBorderBrush = Brushes.Transparent;
             PreviewBorderThickness = new Thickness(0);
             PreviewCornerRadius = new CornerRadius(0);
@@ -995,8 +1018,9 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
             return;
         }
 
+        _resolvedBorderFillColor = resolved.BackgroundColor;
         PreviewBorderBrush = CreateFrozenBrush(resolved.BorderColor);
-        PreviewBorderThickness = new Thickness(Math.Clamp(resolved.Thickness, 1, 8));
+        PreviewBorderThickness = new Thickness(resolved.Thickness <= 0 ? 0 : Math.Clamp(resolved.Thickness, 1, 8));
         PreviewCornerRadius = new CornerRadius(resolved.IsRounded ? 6 : 0);
         var borderTint = _schemeService.ResolveColor(_schemeDocument, resolved.ImageDrawColorRaw);
         PreviewBorderImageSource = resolved.IsScalableImage
@@ -1013,6 +1037,42 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
             : _textureCache?.ResolveTexture(_projectRootDirectory, resolved.ImageName, borderTint);
         PreviewBorderImagePath = PreviewBorderImageSource is not null ? null : ResolveMediaFilePath(resolved.ImageName);
         OnPropertyChanged(nameof(HasResolvedBorderImage));
+    }
+
+    private string? ResolveTargetIdActiveBorderKey()
+    {
+        if (!string.Equals(Model.Id, "TargetIDBG", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var explicitBorder = Capabilities.SupportsButtonStates
+            ? ResolveActiveButtonBorderKey()
+            : Model.BorderName ?? Model.BorderDefaultName ?? Model.BorderArmedName;
+
+        if (Model.BorderModifiedByUser ||
+            (!string.IsNullOrWhiteSpace(explicitBorder) &&
+             !string.Equals(explicitBorder, "TFFatLineBorder", StringComparison.OrdinalIgnoreCase)))
+        {
+            return explicitBorder;
+        }
+
+        if (Model.SourceBlock is { } src)
+        {
+            if (!string.IsNullOrWhiteSpace(src.GetPropertyValue("teambg_3")) &&
+                _schemeService.ResolveBorderPreview(_schemeDocument, "TFFatLineBorderBlueBG").HasBorder)
+            {
+                return "TFFatLineBorderBlueBG";
+            }
+
+            if (!string.IsNullOrWhiteSpace(src.GetPropertyValue("teambg_2")) &&
+                _schemeService.ResolveBorderPreview(_schemeDocument, "TFFatLineBorderRedBG").HasBorder)
+            {
+                return "TFFatLineBorderRedBG";
+            }
+        }
+
+        return explicitBorder;
     }
 
     private void RefreshSubElementsForCurrentSize(bool fullRefresh)
@@ -1229,9 +1289,50 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
 
     private void ResolveAbsoluteImagePath()
     {
-        AbsoluteImagePath = ResolveMediaFilePath(Image);
+        var isTargetIdBg = string.Equals(Model.Id, "TargetIDBG", StringComparison.OrdinalIgnoreCase);
+        if (isTargetIdBg && !Model.ImageModifiedByUser && HasResolvedBorderImage)
+        {
+            // TargetIDBG se previsualiza mediante su borde activo (TFFatLineBorderBlueBG / RedBG / personalizado)
+            // para evitar que color_panel_brown plano tape el borde 9-slice del equipo.
+            AbsoluteImagePath = null;
+            PreviewImageSource = null;
+            PreviewImageStretch = Stretch.Fill;
+            OnPropertyChanged(nameof(HasResolvedImage));
+            OnPropertyChanged(nameof(ShowGenericControlFallbackLabel));
+            return;
+        }
+
+        var effectiveImage = Image;
+        if (isTargetIdBg && !Model.ImageModifiedByUser && Model.SourceBlock is { } teamSrc)
+        {
+            effectiveImage = teamSrc.GetPropertyValue("teambg_3")
+                ?? teamSrc.GetPropertyValue("teambg_2")
+                ?? Image;
+        }
+
+        AbsoluteImagePath = ResolveMediaFilePath(effectiveImage);
         var imageTint = _schemeService.ResolveColor(_schemeDocument, Model.ImageDrawColorRaw);
-        PreviewImageSource = _textureCache?.ResolveTexture(_projectRootDirectory, Image, imageTint);
+
+        ImageSource? resolvedTex = null;
+        if (Model.SourceBlock is { } src &&
+            int.TryParse(src.GetPropertyValue("src_corner_width"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var srcW) && srcW > 0 &&
+            int.TryParse(src.GetPropertyValue("src_corner_height"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var srcH) && srcH > 0 &&
+            int.TryParse(src.GetPropertyValue("draw_corner_width"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var drawW) && drawW > 0 &&
+            int.TryParse(src.GetPropertyValue("draw_corner_height"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var drawH) && drawH > 0)
+        {
+            resolvedTex = _textureCache?.ResolveNineSliceBorder(
+                _projectRootDirectory,
+                effectiveImage,
+                (int)Math.Round(CanvasWidth),
+                (int)Math.Round(CanvasHeight),
+                srcW,
+                srcH,
+                drawW,
+                drawH,
+                imageTint);
+        }
+
+        PreviewImageSource = resolvedTex ?? _textureCache?.ResolveTexture(_projectRootDirectory, effectiveImage, imageTint);
         PreviewImageStretch = Model.ScaleImage ? Stretch.Fill : Stretch.Uniform;
         OnPropertyChanged(nameof(HasResolvedImage));
         OnPropertyChanged(nameof(ShowGenericControlFallbackLabel));

@@ -681,13 +681,83 @@ public sealed class HudScreenService : IHudScreenService
             }
 
             var content = await File.ReadAllTextAsync(schemePath, cancellationToken);
-            return Result<VdfDocument>.Success(_vdfParser.Parse(content));
+            var doc = _vdfParser.Parse(content);
+            var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { schemePath };
+            await PopulateClientSchemeBaseDocumentsAsync(
+                project.RootDirectory,
+                schemePath,
+                doc,
+                doc.BaseDocuments,
+                visited,
+                depth: 0,
+                cancellationToken);
+            return Result<VdfDocument>.Success(doc);
         }
         catch (Exception ex)
         {
             return Result<VdfDocument>.Failure(
                 "Hud.ClientSchemeLoadFailed",
                 $"Error al leer ClientScheme.res: {ex.Message}");
+        }
+    }
+
+    private async Task PopulateClientSchemeBaseDocumentsAsync(
+        string projectRootDirectory,
+        string currentFilePath,
+        VdfDocument currentDocument,
+        List<VdfDocument> targetBaseDocuments,
+        HashSet<string> visitedPaths,
+        int depth,
+        CancellationToken cancellationToken)
+    {
+        if (depth >= 8)
+        {
+            return;
+        }
+
+        var fullRoot = Path.GetFullPath(projectRootDirectory);
+        var currentDir = Path.GetDirectoryName(Path.GetFullPath(currentFilePath)) ?? fullRoot;
+
+        foreach (var directive in currentDocument.Children.OfType<VdfDirectiveNode>())
+        {
+            var raw = directive.RawDirective.Trim();
+            if (!raw.StartsWith("#base", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var remainder = raw[5..].Trim().Trim('"');
+            if (string.IsNullOrWhiteSpace(remainder))
+            {
+                continue;
+            }
+
+            var candidate = Path.GetFullPath(Path.Combine(currentDir, remainder.Replace('/', Path.DirectorySeparatorChar)));
+            if (!candidate.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase) ||
+                !File.Exists(candidate) ||
+                !visitedPaths.Add(candidate))
+            {
+                continue;
+            }
+
+            try
+            {
+                var baseText = await File.ReadAllTextAsync(candidate, cancellationToken);
+                var baseDoc = _vdfParser.Parse(baseText);
+                await PopulateClientSchemeBaseDocumentsAsync(
+                    fullRoot,
+                    candidate,
+                    baseDoc,
+                    targetBaseDocuments,
+                    visitedPaths,
+                    depth + 1,
+                    cancellationToken);
+                targetBaseDocuments.Add(baseDoc);
+            }
+            catch
+            {
+                // Ignorar archivos #base externos ilegibles sin bloquear el esquema principal
+            }
         }
     }
 

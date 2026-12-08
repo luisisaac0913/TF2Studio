@@ -10,9 +10,22 @@
             CornerRadius="8"
             Padding="10,9">
         <StackPanel>
-            <TextBlock Text="Fuente personalizada del proyecto"
-                       Style="{StaticResource MutedTextStyle}"
-                       Margin="0,0,0,5" />
+            <Grid Margin="0,0,0,5">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="8" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0"
+                           Text="Fuente personalizada del proyecto"
+                           Style="{StaticResource MutedTextStyle}"
+                           VerticalAlignment="Center" />
+                <TextBlock Grid.Column="2"
+                           Text="Tamaño (px)"
+                           Style="{StaticResource MutedTextStyle}"
+                           VerticalAlignment="Center"
+                           Visibility="{Binding ShowFontSize, ElementName=Root, Converter={StaticResource BoolToVisibilityConverter}}" />
+            </Grid>
             <Grid>
                 <Grid.Style>
                     <Style TargetType="Grid">
@@ -25,11 +38,12 @@
                 </Grid.RowDefinitions>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="8" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
                 <!-- ComboBox secundario con estado vacío claro -->
-                <Grid x:Name="PickerHost" Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="2">
+                <Grid x:Name="PickerHost" Grid.Row="0" Grid.Column="0">
                     <ComboBox Style="{StaticResource PaperComboBoxStyle}"
                               ItemsSource="{Binding Selector.CustomFonts, ElementName=Root}"
                               SelectedItem="{Binding Selector.SelectedCustomFont, ElementName=Root, Mode=TwoWay}"
@@ -43,9 +57,18 @@
                                Visibility="{Binding Selector.HasNoCustomFonts, ElementName=Root, Converter={StaticResource BoolToVisibilityConverter}}" />
                 </Grid>
 
+                <ui:TextBox Grid.Row="0"
+                            Grid.Column="2"
+                            Width="68"
+                            Style="{StaticResource PaperInputTextBoxStyle}"
+                            Text="{Binding Selector.CustomFontSize, ElementName=Root, UpdateSourceTrigger=PropertyChanged}"
+                            PlaceholderText="24"
+                            ToolTip="Tamaño en píxeles (tall) en ClientScheme.res"
+                            Visibility="{Binding ShowFontSize, ElementName=Root, Converter={StaticResource BoolToVisibilityConverter}}" />
+
                 <ui:Button Grid.Row="1"
                            Grid.Column="0"
-                           Grid.ColumnSpan="2"
+                           Grid.ColumnSpan="3"
                            Style="{StaticResource SecondaryActionButtonStyle}"
                            Content="Cargar fuente (.ttf / .otf)..."
                            Command="{Binding ImportCommand, ElementName=Root}"
@@ -56,4 +79,3 @@
         </StackPanel>
     </Border>
 </UserControl>
-

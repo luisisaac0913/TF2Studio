@@ -1,4 +1,5 @@
 using System.Globalization;
+using TF2Studio.HUD.Models;
 using TF2Studio.HUD.Screens;
 
 namespace TF2Studio.HUD.Layout;
@@ -65,6 +66,43 @@ public static class HudAnchorCalculator
         }
 
         return HudVerticalAnchor.Top;
+    }
+
+    public static bool UsesRelativeVguiToken(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return false;
+        }
+
+        var token = raw.Trim();
+        return token.StartsWith("c", StringComparison.OrdinalIgnoreCase) ||
+               token.StartsWith("r", StringComparison.OrdinalIgnoreCase) ||
+               token.StartsWith("p", StringComparison.OrdinalIgnoreCase) ||
+               token.StartsWith("f", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static bool CanChildUseRelativeAnchors(
+        HudVisualElement? element,
+        double canvasWidth,
+        double canvasHeight)
+    {
+        if (element is null || string.IsNullOrWhiteSpace(element.ParentContainerId))
+        {
+            return true;
+        }
+
+        if (element.ProportionalToParent)
+        {
+            return true;
+        }
+
+        var parentW = element.ParentContainerWidth ?? canvasWidth;
+        var parentH = element.ParentContainerHeight ?? canvasHeight;
+        return Math.Abs(element.ParentOffsetX) < 1.0 &&
+               Math.Abs(element.ParentOffsetY) < 1.0 &&
+               parentW >= canvasWidth - 1.0 &&
+               parentH >= canvasHeight - 1.0;
     }
 
     public static bool IsUnanchoredFixedCoordinate(string? raw)

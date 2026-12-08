@@ -236,8 +236,14 @@ public sealed class VguiLayoutResolver
         double elementSize,
         string? previousRaw,
         bool autoAnchorByZone,
-        bool isHorizontal)
+        bool isHorizontal,
+        bool allowRelativeTokens = true)
     {
+        if (!allowRelativeTokens)
+        {
+            return ((int)Math.Round(canvasCoordinate)).ToString(CultureInfo.InvariantCulture);
+        }
+
         if (!autoAnchorByZone || !HudAnchorCalculator.IsUnanchoredFixedCoordinate(previousRaw))
         {
             return ToVguiCoordinate(canvasCoordinate, containerSize, elementSize, previousRaw);

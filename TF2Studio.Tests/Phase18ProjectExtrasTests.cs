@@ -181,13 +181,27 @@ public sealed class Phase18ProjectExtrasTests : IDisposable
 
         var vtfBytes = await File.ReadAllBytesAsync(vtfPath);
         Assert.Equal(TF2Studio.HUD.Materials.VtfGenerator.VtfHeaderSize + 16 * 4, vtfBytes.Length);
+        Assert.Equal((ushort)4, BinaryPrimitives.ReadUInt16LittleEndian(vtfBytes.AsSpan(16, 2)));
+        Assert.Equal((ushort)4, BinaryPrimitives.ReadUInt16LittleEndian(vtfBytes.AsSpan(18, 2)));
+        var vtfFlags = BinaryPrimitives.ReadUInt32LittleEndian(vtfBytes.AsSpan(20, 4));
+        Assert.NotEqual(0u, vtfFlags & TF2Studio.HUD.Materials.VtfGenerator.FlagEightBitAlpha);
+        Assert.Equal(
+            TF2Studio.HUD.Materials.VtfGenerator.ImageFormatBgra8888,
+            BinaryPrimitives.ReadUInt32LittleEndian(vtfBytes.AsSpan(52, 4)));
         for (var p = TF2Studio.HUD.Materials.VtfGenerator.VtfHeaderSize; p < vtfBytes.Length; p += 4)
         {
-            Assert.Equal((byte)128, vtfBytes[p]);
+            // BGRA8888 en disco: B=255, G=128, R=128, A=87
+            Assert.Equal((byte)255, vtfBytes[p]);
             Assert.Equal((byte)128, vtfBytes[p + 1]);
-            Assert.Equal((byte)255, vtfBytes[p + 2]);
+            Assert.Equal((byte)128, vtfBytes[p + 2]);
             Assert.Equal((byte)87, vtfBytes[p + 3]);
         }
+
+        var decodedNormal = TF2Studio.HUD.Materials.VtfDecoder.Decode(vtfBytes);
+        Assert.Equal((byte)128, decodedNormal.Pixels[0]);
+        Assert.Equal((byte)128, decodedNormal.Pixels[1]);
+        Assert.Equal((byte)255, decodedNormal.Pixels[2]);
+        Assert.Equal((byte)87, decodedNormal.Pixels[3]);
 
         var vmtText = await File.ReadAllTextAsync(vmtPath);
         Assert.Contains("\"Refract\"", vmtText);
@@ -212,6 +226,15 @@ public sealed class Phase18ProjectExtrasTests : IDisposable
         Assert.NotNull(layoutAfterCanvasSave.FirstRootBlock!.FindBlock("HudWeaponAmmo"));
         Assert.NotNull(layoutAfterCanvasSave.FirstRootBlock.FindBlock("HudPlayerStatus"));
         var vmBlock = layoutAfterCanvasSave.FirstRootBlock.FindBlock(TransparentViewmodelService.HudLayoutBlockName)!;
+        Assert.Equal("ImagePanel", vmBlock.GetPropertyValue("ControlName"));
+        Assert.Equal("0", vmBlock.GetPropertyValue("xpos"));
+        Assert.Equal("0", vmBlock.GetPropertyValue("ypos"));
+        Assert.Equal("-100", vmBlock.GetPropertyValue("zpos"));
+        Assert.Equal("f0", vmBlock.GetPropertyValue("wide"));
+        Assert.Equal("480", vmBlock.GetPropertyValue("tall"));
+        Assert.Equal("1", vmBlock.GetPropertyValue("visible"));
+        Assert.Equal("1", vmBlock.GetPropertyValue("enabled"));
+        Assert.Equal("1", vmBlock.GetPropertyValue("scaleImage"));
         Assert.Equal(TransparentViewmodelService.HudImageReference, vmBlock.GetPropertyValue("image"));
         Assert.Equal("255", vmBlock.GetPropertyValue("alpha"));
         Assert.Equal(

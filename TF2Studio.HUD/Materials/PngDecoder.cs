@@ -180,19 +180,33 @@ public static class PngDecoder
                     case 2 when bitDepth == 8:
                     {
                         var i = rowOffset + x * 3;
-                        dst[outIndex] = src[i];
-                        dst[outIndex + 1] = src[i + 1];
-                        dst[outIndex + 2] = src[i + 2];
-                        dst[outIndex + 3] = 255;
+                        var r = src[i];
+                        var g = src[i + 1];
+                        var b = src[i + 2];
+                        var isTransparentKey = transparency is { Length: >= 6 } &&
+                                               r == (BinaryPrimitives.ReadUInt16BigEndian(transparency.AsSpan(0, 2)) & 0xFF) &&
+                                               g == (BinaryPrimitives.ReadUInt16BigEndian(transparency.AsSpan(2, 2)) & 0xFF) &&
+                                               b == (BinaryPrimitives.ReadUInt16BigEndian(transparency.AsSpan(4, 2)) & 0xFF);
+                        dst[outIndex] = r;
+                        dst[outIndex + 1] = g;
+                        dst[outIndex + 2] = b;
+                        dst[outIndex + 3] = isTransparentKey ? (byte)0 : (byte)255;
                         break;
                     }
                     case 2 when bitDepth == 16:
                     {
                         var i = rowOffset + x * 6;
-                        dst[outIndex] = src[i];
-                        dst[outIndex + 1] = src[i + 2];
-                        dst[outIndex + 2] = src[i + 4];
-                        dst[outIndex + 3] = 255;
+                        var r16 = BinaryPrimitives.ReadUInt16BigEndian(src.AsSpan(i, 2));
+                        var g16 = BinaryPrimitives.ReadUInt16BigEndian(src.AsSpan(i + 2, 2));
+                        var b16 = BinaryPrimitives.ReadUInt16BigEndian(src.AsSpan(i + 4, 2));
+                        var isTransparentKey = transparency is { Length: >= 6 } &&
+                                               r16 == BinaryPrimitives.ReadUInt16BigEndian(transparency.AsSpan(0, 2)) &&
+                                               g16 == BinaryPrimitives.ReadUInt16BigEndian(transparency.AsSpan(2, 2)) &&
+                                               b16 == BinaryPrimitives.ReadUInt16BigEndian(transparency.AsSpan(4, 2));
+                        dst[outIndex] = (byte)(r16 >> 8);
+                        dst[outIndex + 1] = (byte)(g16 >> 8);
+                        dst[outIndex + 2] = (byte)(b16 >> 8);
+                        dst[outIndex + 3] = isTransparentKey ? (byte)0 : (byte)255;
                         break;
                     }
                     case 4 when bitDepth == 8:
@@ -208,11 +222,20 @@ public static class PngDecoder
                     case 0:
                     {
                         var sample = ReadSample(src, rowOffset, x, bitDepth);
-                        var g = bitDepth < 8 ? (byte)(sample * 255 / ((1 << bitDepth) - 1)) : (byte)sample;
+                        var rawSample = bitDepth == 16
+                            ? BinaryPrimitives.ReadUInt16BigEndian(src.AsSpan(rowOffset + x * 2, 2))
+                            : (ushort)sample;
+                        var g = bitDepth == 16
+                            ? (byte)(rawSample >> 8)
+                            : bitDepth < 8
+                                ? (byte)(sample * 255 / ((1 << bitDepth) - 1))
+                                : (byte)sample;
+                        var isTransparentKey = transparency is { Length: >= 2 } &&
+                                               rawSample == BinaryPrimitives.ReadUInt16BigEndian(transparency.AsSpan(0, 2));
                         dst[outIndex] = g;
                         dst[outIndex + 1] = g;
                         dst[outIndex + 2] = g;
-                        dst[outIndex + 3] = 255;
+                        dst[outIndex + 3] = isTransparentKey ? (byte)0 : (byte)255;
                         break;
                     }
                     case 3:

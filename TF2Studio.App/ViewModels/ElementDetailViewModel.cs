@@ -33,12 +33,41 @@ public sealed record ContainerChildPreviewItem(
     double Y,
     HudCanvasItemViewModel Item);
 
+public sealed record DetailPendingElementChange(
+    HudCanvasItemViewModel Target,
+    HudElementSnapshot Before,
+    HudElementSnapshot After);
+
+public sealed record DetailSiblingNavigationItem(
+    HudCanvasItemViewModel Item,
+    string DisplayName,
+    bool IsCurrent);
+
 /// <summary>
-/// ViewModel del modal "Editar en detalle" v2 con vista fiel, capas (zpos), imagen .vtf y bordes personalizados.
+/// ViewModel del modal "Editar en detalle" v2 con vista fiel, capas (zpos), navegación in-place de hijos,
+/// imagen .vtf y bordes personalizados.
 /// </summary>
 public sealed partial class ElementDetailViewModel : ObservableObject
 {
-    private readonly HudCanvasItemViewModel _sourceItem;
+    private sealed class DetailElementDraft
+    {
+        public required HudElementSnapshot BaselineSnapshot { get; init; }
+        public required HudElementSnapshot CurrentSnapshot { get; set; }
+        public required string? InitialBgColorRaw { get; init; }
+        public bool HasPendingCustomBorder { get; set; }
+        public bool BorderRemovedByUser { get; set; }
+        public bool BorderStateModifiedByUser { get; set; }
+        public bool OpacityModifiedByUser { get; set; }
+        public bool ImageModifiedByUser { get; set; }
+        public bool ButtonStatesModifiedByUser { get; set; }
+        public string BorderColorText { get; set; } = "235 226 202 255";
+        public int BorderThickness { get; set; } = 2;
+        public bool BorderRounded { get; set; }
+        public string BorderImagePath { get; set; } = string.Empty;
+        public string? PendingCustomBorderName { get; set; }
+    }
+
+    private HudCanvasItemViewModel _sourceItem;
     private readonly IReadOnlyList<HudCanvasItemViewModel> _screenItems;
     private readonly StudioProject _project;
     private readonly IHudScreenService _hudScreenService;
@@ -48,7 +77,13 @@ public sealed partial class ElementDetailViewModel : ObservableObject
     private readonly VguiLayoutResolver _layoutResolver;
     private readonly VdfDocument? _schemeDocument;
     private readonly Tf2FontRegistryService? _fontRegistry;
-    private readonly string? _initialBgColorRaw;
+    private readonly Tf2TextureCacheService? _textureCache;
+    private readonly Tf2LocalizationService? _localizationService;
+    private readonly Func<HudCanvasItemViewModel, IReadOnlyList<HudCanvasItemViewModel>>? _childrenResolver;
+    private readonly IReadOnlyList<string> _fallbackFontPresets;
+    private readonly Dictionary<HudCanvasItemViewModel, DetailElementDraft> _draftsByItemFallback = [];
+    private readonly HudDetailNavigationSession<HudCanvasItemViewModel, DetailElementDraft> _navigationSession;
+    private string? _initialBgColorRaw;
 
     [ObservableProperty]
     private string _bgColorText;
@@ -144,6 +179,9 @@ public sealed partial class ElementDetailViewModel : ObservableObject
     private string _imageArmedColorText = string.Empty;
 
     [ObservableProperty]
+    private string _borderNameText = string.Empty;
+
+    [ObservableProperty]
     private string _borderDefaultText = string.Empty;
 
     [ObservableProperty]
@@ -225,7 +263,8 @@ public sealed partial class ElementDetailViewModel : ObservableObject
         Tf2FontRegistryService? fontRegistry = null,
         Tf2TextureCacheService? textureCache = null,
         Tf2LocalizationService? localizationService = null,
-        IReadOnlyList<HudCanvasItemViewModel>? navigableChildren = null)
+        IReadOnlyList<HudCanvasItemViewModel>? navigableChildren = null,
+        Func<HudCanvasItemViewModel, IReadOnlyList<HudCanvasItemViewModel>>? childrenResolver = null)
     {
         _sourceItem = sourceItem;
         _screenItems = screenItems;
@@ -236,8 +275,19 @@ public sealed partial class ElementDetailViewModel : ObservableObject
         _layoutResolver = layoutResolver;
         _schemeDocument = schemeDocument;
         _fontRegistry = fontRegistry;
+        _textureCache = textureCache;
+        _localizationService = localizationService;
         _dialogService = dialogService;
-        _initialBgColorRaw = sourceItem.Model.BgColorRaw ?? sourceItem.Model.FillColorRaw;
+        _childrenResolver = childrenResolver;
+        _fallbackFontPresets = availableFonts
+            .Where(f => !string.Equals(f, ClientSchemeService.CustomFontOptionLabel, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        _bgColorText = string.Empty;
+        _fgColorText = string.Empty;
+        _font = string.Empty;
+        _labelText = string.Empty;
+        _elementImagePath = string.Empty;
 
         FontSelector = new CustomFontSelectorState(
             FontPickerTargetMode.SchemeStyleKey,
@@ -258,136 +308,38 @@ public sealed partial class ElementDetailViewModel : ObservableObject
                     ClientSchemeModified = true;
                     if (_schemeDocument is not null && PreviewItem is not null)
                     {
+                        EnsureMedicLabelBoundsFitFont();
                         PreviewItem.UpdateScheme(_schemeDocument);
                     }
                 }
             });
 
-        var previewModel = new HudVisualElement
-        {
-            Id = sourceItem.Model.Id,
-            ControlName = sourceItem.Model.ControlName,
-            FieldName = sourceItem.Model.FieldName,
-            FriendlyName = sourceItem.FriendlyName,
-            Kind = sourceItem.Model.Kind,
-            XPosRaw = sourceItem.Model.XPosRaw,
-            YPosRaw = sourceItem.Model.YPosRaw,
-            WideRaw = sourceItem.Model.WideRaw,
-            TallRaw = sourceItem.Model.TallRaw,
-            CanvasX = sourceItem.CanvasX,
-            CanvasY = sourceItem.CanvasY,
-            CanvasWidth = sourceItem.CanvasWidth,
-            CanvasHeight = sourceItem.CanvasHeight,
-            Visible = sourceItem.Visible,
-            Enabled = sourceItem.Model.Enabled,
-            ZPos = sourceItem.ZPos,
-            FgColorRaw = sourceItem.FgColorText,
-            BgColorRaw = sourceItem.BgColorText,
-            FillColorRaw = sourceItem.Model.FillColorRaw,
-            DefaultBgColorRaw = sourceItem.Model.DefaultBgColorRaw,
-            ArmedBgColorRaw = sourceItem.Model.ArmedBgColorRaw,
-            DepressedBgColorRaw = sourceItem.Model.DepressedBgColorRaw,
-            DefaultFgColorRaw = sourceItem.Model.DefaultFgColorRaw,
-            ArmedFgColorRaw = sourceItem.Model.ArmedFgColorRaw,
-            DepressedFgColorRaw = sourceItem.Model.DepressedFgColorRaw,
-            Font = sourceItem.Font,
-            LabelText = sourceItem.LabelText,
-            CommandRaw = sourceItem.Model.CommandRaw,
-            TextAlignmentRaw = sourceItem.Model.TextAlignmentRaw,
-            Image = sourceItem.Image,
-            ImageModifiedByUser = sourceItem.Model.ImageModifiedByUser,
-            ImageDrawColorRaw = sourceItem.Model.ImageDrawColorRaw,
-            ImageArmedColorRaw = sourceItem.Model.ImageArmedColorRaw,
-            ScaleImage = sourceItem.Model.ScaleImage,
-            Alpha = sourceItem.Model.Alpha,
-            BorderName = sourceItem.Model.BorderName,
-            BorderDefaultName = sourceItem.Model.BorderDefaultName,
-            BorderArmedName = sourceItem.Model.BorderArmedName,
-            PaintBorder = sourceItem.Model.PaintBorder,
-            PaintBackground = sourceItem.Model.PaintBackground,
-            PaintBackgroundTypeRaw = sourceItem.Model.PaintBackgroundTypeRaw,
-            BgColorModifiedByUser = sourceItem.Model.BgColorModifiedByUser,
-            ButtonStatesModifiedByUser = sourceItem.Model.ButtonStatesModifiedByUser,
-            BorderModifiedByUser = sourceItem.Model.BorderModifiedByUser,
-            CustomBorderColorRaw = sourceItem.Model.CustomBorderColorRaw,
-            CustomBorderThickness = sourceItem.Model.CustomBorderThickness,
-            CustomBorderRounded = sourceItem.Model.CustomBorderRounded,
-            CustomBorderImage = sourceItem.Model.CustomBorderImage
-        };
-        previewModel.SubElements.AddRange(sourceItem.Model.SubElements);
-        previewModel.NestedChildren.AddRange(sourceItem.Model.NestedChildren);
-
-        PreviewItem = new HudCanvasItemViewModel(
-            previewModel,
-            project.RootDirectory,
-            layoutResolver,
-            schemeService,
-            schemeDocument,
-            fontRegistry,
-            textureCache,
-            localizationService);
-
-        MockPreviewKind = ElementMockPreviewResolver.Resolve(
-            sourceItem.Model.Id,
-            sourceItem.Model.ControlName);
-
-        _isInitializing = true;
-        _bgColorText = sourceItem.BgColorText;
-        _fgColorText = sourceItem.FgColorText;
-        _font = sourceItem.Font;
-        _widthValue = sourceItem.CanvasWidth;
-        _heightValue = sourceItem.CanvasHeight;
-        _opacityPercent = sourceItem.OpacityPercent;
-        _xValue = sourceItem.CanvasX;
-        _yValue = sourceItem.CanvasY;
-        _labelText = sourceItem.LabelText;
-        _visible = sourceItem.Visible;
-        _zPosValue = sourceItem.ZPos;
-        _elementImagePath = sourceItem.Image;
-        _actionCommand = sourceItem.Model.CommandRaw ?? string.Empty;
-        _defaultBgColorText = sourceItem.Model.DefaultBgColorRaw ?? string.Empty;
-        _armedBgColorText = sourceItem.Model.ArmedBgColorRaw ?? string.Empty;
-        _depressedBgColorText = sourceItem.Model.DepressedBgColorRaw ?? string.Empty;
-        _defaultFgColorText = sourceItem.Model.DefaultFgColorRaw ?? string.Empty;
-        _armedFgColorText = sourceItem.Model.ArmedFgColorRaw ?? string.Empty;
-        _depressedFgColorText = sourceItem.Model.DepressedFgColorRaw ?? string.Empty;
-        _imageDrawColorText = sourceItem.Model.ImageDrawColorRaw ?? string.Empty;
-        _imageArmedColorText = sourceItem.Model.ImageArmedColorRaw ?? string.Empty;
-        _borderDefaultText = sourceItem.Model.BorderDefaultName ?? string.Empty;
-        _borderArmedText = sourceItem.Model.BorderArmedName ?? string.Empty;
-        _paintBackgroundTypeText = sourceItem.Model.PaintBackgroundTypeRaw ?? string.Empty;
-
-        if (navigableChildren is not null)
-        {
-            foreach (var child in navigableChildren)
+        _navigationSession = new HudDetailNavigationSession<HudCanvasItemViewModel, DetailElementDraft>(
+            sourceItem,
+            ResolveChildrenForItem,
+            item => item.FriendlyName,
+            item =>
             {
-                NavigableChildItems.Add(child);
-            }
-        }
+                var baseline = item.CaptureSnapshot();
+                return new DetailElementDraft
+                {
+                    BaselineSnapshot = baseline,
+                    CurrentSnapshot = baseline,
+                    InitialBgColorRaw = item.Model.BgColorRaw ?? item.Model.FillColorRaw
+                };
+            },
+            navigableChildren);
 
-        Capabilities = sourceItem.Model.GetCapabilities(NavigableChildItems.Count > 0);
-        _isInitializing = false;
-
-        BuildContainerChildPreviews();
-        InitializeBorderControls();
-        RefreshSwatches();
-        RebuildLayers();
-
-        FontSelector.LoadOptions(
-            _project.RootDirectory,
-            _schemeDocument,
-            _fontRegistry is not null ? _fontRegistry.ReadFontFamilyName : null,
-            fallbackPresets: availableFonts
-                .Where(f => !string.Equals(f, ClientSchemeService.CustomFontOptionLabel, StringComparison.OrdinalIgnoreCase))
-                .ToList());
-        FontSelector.SyncFromUnderlying(sourceItem.Font, _schemeDocument);
+        LoadItemIntoEditor(sourceItem);
     }
 
     public event Action<bool>? CloseRequested;
 
-    public HudCanvasItemViewModel PreviewItem { get; }
+    public HudCanvasItemViewModel CurrentItem => _sourceItem;
+    public HudCanvasItemViewModel PreviewItem { get; private set; } = null!;
     public CustomFontSelectorState FontSelector { get; }
     public ObservableCollection<string> AvailableFonts => FontSelector.PrimaryOptions;
+    public ObservableCollection<string> AvailableBorders { get; } = [];
     public bool CustomFontsModified { get; private set; }
     public IReadOnlyList<Tf2MenuActionOption> AvailableMenuActions => Tf2MenuActionCatalog.All;
     public bool IsActionButton =>
@@ -396,7 +348,7 @@ public sealed partial class ElementDetailViewModel : ObservableObject
          !_sourceItem.Model.IsPositionLocked &&
          !string.Equals(_sourceItem.Model.ParentContainerId, "TopBar", StringComparison.OrdinalIgnoreCase) &&
          !string.IsNullOrWhiteSpace(_sourceItem.Model.CommandRaw));
-    public HudControlCapabilities Capabilities { get; }
+    public HudControlCapabilities Capabilities { get; private set; } = null!;
     public string ControlCategoryDisplayName => Capabilities.CategoryDisplayName;
     public bool SupportsText => Capabilities.SupportsText;
     public bool SupportsFont => Capabilities.SupportsFont;
@@ -413,6 +365,11 @@ public sealed partial class ElementDetailViewModel : ObservableObject
     public bool IsDepressedPreviewState => ActivePreviewState == HudButtonPreviewState.Depressed;
     public ObservableCollection<HudCanvasItemViewModel> NavigableChildItems { get; } = [];
     public bool HasNavigableChildren => NavigableChildItems.Count > 0;
+    public ObservableCollection<DetailSiblingNavigationItem> SiblingNavigationItems { get; } = [];
+    public bool HasSiblingNavigationItems => SiblingNavigationItems.Count > 1;
+    public bool CanNavigateBack => _navigationSession.CanNavigateBack;
+    public string BreadcrumbText => _navigationSession.BreadcrumbText;
+    public string ParentContainerLabel => _navigationSession.ParentLabel;
     public HudCanvasItemViewModel? RequestedChildToSelect { get; private set; }
     public bool RequestedMaterializeSubImage { get; private set; }
     public ObservableCollection<ElementLayerEntryViewModel> Layers { get; } = [];
@@ -423,7 +380,7 @@ public sealed partial class ElementDetailViewModel : ObservableObject
     public bool ClientSchemeModified { get; private set; }
     public bool HasContainerChildren => ContainerChildItems.Count > 0;
 
-    public ElementMockPreviewKind MockPreviewKind { get; }
+    public ElementMockPreviewKind MockPreviewKind { get; private set; }
     public bool HasMockPreview => MockPreviewKind != ElementMockPreviewKind.None;
     public bool HasRealVisualContent =>
         HasContainerChildren ||
@@ -494,6 +451,11 @@ public sealed partial class ElementDetailViewModel : ObservableObject
         var containerW = _sourceItem.Model.ParentContainerWidth ?? VguiLayoutResolver.DefaultCanvasWidth;
         var containerH = _sourceItem.Model.ParentContainerHeight ?? VguiLayoutResolver.DefaultCanvasHeight;
 
+        var allowRelative = HudAnchorCalculator.CanChildUseRelativeAnchors(
+            _sourceItem.Model,
+            VguiLayoutResolver.DefaultCanvasWidth,
+            VguiLayoutResolver.DefaultCanvasHeight);
+
         return baseline with
         {
             CanvasX = Math.Round(nextX, 1),
@@ -501,20 +463,20 @@ public sealed partial class ElementDetailViewModel : ObservableObject
             CanvasWidth = Math.Round(cleanW, 1),
             CanvasHeight = Math.Round(cleanH, 1),
             XPosRaw = boundsEdited
-                ? _layoutResolver.ToVguiCoordinate(localX, containerW, cleanW, baseline.XPosRaw)
+                ? _layoutResolver.ToVguiCoordinate(localX, containerW, cleanW, baseline.XPosRaw, autoAnchorByZone: false, isHorizontal: true, allowRelativeTokens: allowRelative)
                 : baseline.XPosRaw,
             YPosRaw = boundsEdited
-                ? _layoutResolver.ToVguiCoordinate(localY, containerH, cleanH, baseline.YPosRaw)
+                ? _layoutResolver.ToVguiCoordinate(localY, containerH, cleanH, baseline.YPosRaw, autoAnchorByZone: false, isHorizontal: false, allowRelativeTokens: allowRelative)
                 : baseline.YPosRaw,
             WideRaw = boundsEdited
-                ? _layoutResolver.ToVguiSize(cleanW, containerW, baseline.WideRaw)
+                ? _layoutResolver.ToVguiSize(cleanW, containerW, allowRelative ? baseline.WideRaw : null)
                 : baseline.WideRaw,
             TallRaw = boundsEdited
-                ? _layoutResolver.ToVguiSize(cleanH, containerH, baseline.TallRaw)
+                ? _layoutResolver.ToVguiSize(cleanH, containerH, allowRelative ? baseline.TallRaw : null)
                 : baseline.TallRaw,
             BoundsModifiedByUser = baseline.BoundsModifiedByUser || boundsEdited,
             Visible = Visible,
-            IsHiddenByUser = !Visible && (baseline.Visible || baseline.IsHiddenByUser),
+            IsHiddenByUser = !Visible && !_sourceItem.Model.IsHudLayoutContainer && (baseline.Visible || baseline.IsHiddenByUser),
             Alpha = alpha,
             ZPos = ZPosValue,
             BgColorRaw = cleanBg,
@@ -568,23 +530,49 @@ public sealed partial class ElementDetailViewModel : ObservableObject
 
     public void CommitClientSchemeChangesIfAny()
     {
-        if (!_hasPendingCustomBorder || _schemeDocument is null || string.IsNullOrWhiteSpace(PreviewItem.Model.BorderName))
+        StashCurrentItemDraft();
+        if (_schemeDocument is null)
         {
             return;
         }
 
-        _schemeService.ApplyCustomBorder(
-            _schemeDocument,
-            PreviewItem.Model.BorderName,
-            BorderColorText,
-            BorderThickness,
-            BorderRounded,
-            string.IsNullOrWhiteSpace(BorderImagePath) ? null : BorderImagePath);
-        ClientSchemeModified = true;
+        foreach (var draft in _navigationSession.DraftsByItem.Values)
+        {
+            if (!draft.HasPendingCustomBorder || string.IsNullOrWhiteSpace(draft.PendingCustomBorderName))
+            {
+                continue;
+            }
+
+            _schemeService.ApplyCustomBorder(
+                _schemeDocument,
+                draft.PendingCustomBorderName,
+                draft.BorderColorText,
+                draft.BorderThickness,
+                draft.BorderRounded,
+                string.IsNullOrWhiteSpace(draft.BorderImagePath) ? null : draft.BorderImagePath);
+            ClientSchemeModified = true;
+        }
+    }
+
+    public IReadOnlyList<DetailPendingElementChange> BuildPendingElementChanges()
+    {
+        StashCurrentItemDraft();
+
+        var changes = new List<DetailPendingElementChange>();
+        foreach (var (target, draft) in _navigationSession.DraftsByItem)
+        {
+            if (!Equals(draft.CurrentSnapshot, draft.BaselineSnapshot))
+            {
+                changes.Add(new DetailPendingElementChange(target, draft.BaselineSnapshot, draft.CurrentSnapshot));
+            }
+        }
+
+        return changes;
     }
 
     partial void OnBgColorTextChanged(string value)
     {
+        if (_isInitializing) return;
         PreviewItem.BgColorText = value;
         PreviewItem.RefreshVisualBrushesAndFont();
         RefreshSwatches();
@@ -592,6 +580,7 @@ public sealed partial class ElementDetailViewModel : ObservableObject
 
     partial void OnFgColorTextChanged(string value)
     {
+        if (_isInitializing) return;
         PreviewItem.FgColorText = value;
         PreviewItem.RefreshVisualBrushesAndFont();
         RefreshSwatches();
@@ -599,17 +588,41 @@ public sealed partial class ElementDetailViewModel : ObservableObject
 
     partial void OnFontChanged(string value)
     {
+        if (_isInitializing) return;
         PreviewItem.Font = value;
+        EnsureMedicLabelBoundsFitFont();
         PreviewItem.RefreshVisualBrushesAndFont();
+    }
+
+    private void EnsureMedicLabelBoundsFitFont()
+    {
+        if (!HudScreenParser.IsMedicChargeLabel(PreviewItem.Model))
+        {
+            return;
+        }
+
+        var fontMeta = _schemeService.ResolveFontMetadata(_schemeDocument, Font);
+        if (HudScreenParser.EnsureMedicLabelFitsFontHeight(PreviewItem.Model, fontMeta.ApproximatePixelSize, _layoutResolver))
+        {
+            var wasInit = _isInitializing;
+            _isInitializing = true;
+            WidthValue = PreviewItem.Model.CanvasWidth;
+            HeightValue = PreviewItem.Model.CanvasHeight;
+            _isInitializing = wasInit;
+            PreviewItem.SyncFromModel();
+            NotifyPreviewOverlayChanged();
+        }
     }
 
     partial void OnActionCommandChanged(string value)
     {
+        if (_isInitializing) return;
         PreviewItem.Model.CommandRaw = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     }
 
     partial void OnWidthValueChanged(double value)
     {
+        if (_isInitializing) return;
         PreviewItem.CanvasWidth = Math.Max(10.0, value);
         PreviewItem.RefreshBorderPreview();
         OnPropertyChanged(nameof(PreviewCanvasWidth));
@@ -617,6 +630,7 @@ public sealed partial class ElementDetailViewModel : ObservableObject
 
     partial void OnHeightValueChanged(double value)
     {
+        if (_isInitializing) return;
         PreviewItem.CanvasHeight = Math.Max(10.0, value);
         PreviewItem.RefreshBorderPreview();
         OnPropertyChanged(nameof(PreviewCanvasHeight));
@@ -624,6 +638,7 @@ public sealed partial class ElementDetailViewModel : ObservableObject
 
     partial void OnElementImagePathChanged(string value)
     {
+        if (_isInitializing) return;
         _imageModifiedByUser = true;
         var trimmed = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
         PreviewItem.Image = trimmed ?? string.Empty;
@@ -656,6 +671,12 @@ public sealed partial class ElementDetailViewModel : ObservableObject
 
         // VGUI resuelve "image" relativo a materials/vgui/ sin prefijo ni extensión .vtf
         PreviewItem.Model.ScaleImage = true;
+        if (!PreviewItem.Model.BgColorModifiedByUser &&
+            string.IsNullOrWhiteSpace(BgColorText))
+        {
+            PreviewItem.Model.PaintBackground = false;
+        }
+
         ElementImagePath = importResult.Value!.VguiImageValue;
     }
 
@@ -679,6 +700,7 @@ public sealed partial class ElementDetailViewModel : ObservableObject
 
     partial void OnLabelTextChanged(string value)
     {
+        if (_isInitializing) return;
         PreviewItem.LabelText = value;
         OnPropertyChanged(nameof(HealthMockValue));
         OnPropertyChanged(nameof(AmmoMockPrimaryValue));
@@ -687,11 +709,13 @@ public sealed partial class ElementDetailViewModel : ObservableObject
 
     partial void OnVisibleChanged(bool value)
     {
+        if (_isInitializing) return;
         PreviewItem.Visible = value;
     }
 
     partial void OnActivePreviewStateChanged(HudButtonPreviewState value)
     {
+        if (_isInitializing) return;
         PreviewItem.ButtonPreviewState = value;
     }
 
@@ -709,13 +733,28 @@ public sealed partial class ElementDetailViewModel : ObservableObject
     [RelayCommand]
     private void EditChildElement(HudCanvasItemViewModel? child)
     {
-        if (child is null)
+        if (child is not null && _navigationSession.NavigateToChild(child, StashCurrentItemDraft))
         {
-            return;
+            LoadItemIntoEditor(_navigationSession.CurrentItem);
         }
+    }
 
-        RequestedChildToSelect = child;
-        CloseRequested?.Invoke(true);
+    [RelayCommand(CanExecute = nameof(CanNavigateBack))]
+    private void NavigateBack()
+    {
+        if (_navigationSession.NavigateBack(StashCurrentItemDraft))
+        {
+            LoadItemIntoEditor(_navigationSession.CurrentItem);
+        }
+    }
+
+    [RelayCommand]
+    private void SelectSiblingElement(HudCanvasItemViewModel? sibling)
+    {
+        if (sibling is not null && _navigationSession.NavigateToSibling(sibling, StashCurrentItemDraft))
+        {
+            LoadItemIntoEditor(_navigationSession.CurrentItem);
+        }
     }
 
     [RelayCommand]
@@ -800,6 +839,26 @@ public sealed partial class ElementDetailViewModel : ObservableObject
         RefreshSwatches();
     }
 
+    partial void OnBorderNameTextChanged(string value)
+    {
+        if (_isInitializing) return;
+        var trimmed = NullIfWhiteSpace(value);
+        _hasPendingCustomBorder = false;
+        _borderRemovedByUser = string.Equals(trimmed, "NoBorder", StringComparison.OrdinalIgnoreCase);
+        _borderStateModifiedByUser = true;
+        PreviewItem.Model.BorderModifiedByUser = true;
+        PreviewItem.Model.CustomBorderColorRaw = null;
+        PreviewItem.Model.CustomBorderImage = null;
+        PreviewItem.Model.BorderName = trimmed;
+        PreviewItem.Model.PaintBorder = string.IsNullOrEmpty(trimmed)
+            ? null
+            : !string.Equals(trimmed, "NoBorder", StringComparison.OrdinalIgnoreCase);
+        PreviewItem.RefreshBorderPreview();
+        PreviewItem.RefreshVisualBrushesAndFont();
+        UpdateBorderStatus();
+        NotifyPreviewOverlayChanged();
+    }
+
     partial void OnBorderDefaultTextChanged(string value)
     {
         if (_isInitializing) return;
@@ -867,6 +926,7 @@ public sealed partial class ElementDetailViewModel : ObservableObject
 
     partial void OnZPosValueChanged(int value)
     {
+        if (_isInitializing) return;
         PreviewItem.ZPos = value;
         PreviewItem.Model.ZPos = value;
         RebuildLayers();
@@ -874,6 +934,7 @@ public sealed partial class ElementDetailViewModel : ObservableObject
 
     partial void OnBorderColorTextChanged(string value)
     {
+        if (_isInitializing) return;
         RefreshSwatches();
     }
 
@@ -920,6 +981,7 @@ public sealed partial class ElementDetailViewModel : ObservableObject
         PreviewItem.Model.BorderArmedName = "NoBorder";
         PreviewItem.Model.CustomBorderColorRaw = null;
         PreviewItem.Model.CustomBorderImage = null;
+        SetBorderTextsSilent("NoBorder", "NoBorder", "NoBorder");
         PreviewItem.RefreshBorderPreview();
         PreviewItem.RefreshVisualBrushesAndFont();
 
@@ -999,6 +1061,7 @@ public sealed partial class ElementDetailViewModel : ObservableObject
         PreviewItem.Model.CustomBorderThickness = Math.Clamp(BorderThickness, 1, 8);
         PreviewItem.Model.CustomBorderRounded = BorderRounded;
         PreviewItem.Model.CustomBorderImage = string.IsNullOrWhiteSpace(BorderImagePath) ? null : BorderImagePath.Trim();
+        SetBorderTextsSilent(customBorderName, customBorderName, customBorderName);
 
         PreviewItem.RefreshBorderPreview();
         PreviewItem.RefreshVisualBrushesAndFont();
@@ -1176,6 +1239,52 @@ public sealed partial class ElementDetailViewModel : ObservableObject
         UpdateBorderStatus();
     }
 
+    private void PopulateAvailableBorders()
+    {
+        AvailableBorders.Clear();
+        AvailableBorders.Add("NoBorder");
+        foreach (var borderName in _schemeService.ListBorderNames(_schemeDocument))
+        {
+            if (!AvailableBorders.Contains(borderName, StringComparer.OrdinalIgnoreCase))
+            {
+                AvailableBorders.Add(borderName);
+            }
+        }
+
+        foreach (var existing in new[]
+                 {
+                     _sourceItem.Model.BorderName,
+                     _sourceItem.Model.BorderDefaultName,
+                     _sourceItem.Model.BorderArmedName
+                 })
+        {
+            if (!string.IsNullOrWhiteSpace(existing) &&
+                !AvailableBorders.Contains(existing, StringComparer.OrdinalIgnoreCase))
+            {
+                AvailableBorders.Add(existing.Trim());
+            }
+        }
+    }
+
+    private void SetBorderTextsSilent(string borderName, string borderDefault, string borderArmed)
+    {
+        var wasInit = _isInitializing;
+        _isInitializing = true;
+        try
+        {
+            BorderNameText = borderName;
+            if (Capabilities.SupportsButtonStates)
+            {
+                BorderDefaultText = borderDefault;
+                BorderArmedText = borderArmed;
+            }
+        }
+        finally
+        {
+            _isInitializing = wasInit;
+        }
+    }
+
     private void UpdateBorderStatus()
     {
         if (PreviewItem.Model.PaintBorder == false ||
@@ -1279,6 +1388,303 @@ public sealed partial class ElementDetailViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowElementControlFallbackLabel));
     }
 
+    private void StashCurrentItemDraft()
+    {
+        if (PreviewItem is null || _sourceItem is null)
+        {
+            return;
+        }
+
+        var draft = _navigationSession.EnsureDraft(_sourceItem);
+
+        draft.CurrentSnapshot = BuildUpdatedSnapshot(draft.BaselineSnapshot);
+        draft.HasPendingCustomBorder = _hasPendingCustomBorder;
+        draft.BorderRemovedByUser = _borderRemovedByUser;
+        draft.BorderStateModifiedByUser = _borderStateModifiedByUser;
+        draft.OpacityModifiedByUser = _opacityModifiedByUser;
+        draft.ImageModifiedByUser = _imageModifiedByUser;
+        draft.ButtonStatesModifiedByUser = _buttonStatesModifiedByUser;
+        draft.BorderColorText = BorderColorText;
+        draft.BorderThickness = BorderThickness;
+        draft.BorderRounded = BorderRounded;
+        draft.BorderImagePath = BorderImagePath;
+        draft.PendingCustomBorderName = PreviewItem.Model.BorderName;
+    }
+
+    private void LoadItemIntoEditor(HudCanvasItemViewModel targetItem)
+    {
+        _sourceItem = targetItem;
+        var draft = _navigationSession.EnsureDraft(targetItem);
+
+        var activeSnapshot = draft.CurrentSnapshot;
+        _initialBgColorRaw = draft.InitialBgColorRaw;
+        _hasPendingCustomBorder = draft.HasPendingCustomBorder;
+        _borderRemovedByUser = draft.BorderRemovedByUser;
+        _borderStateModifiedByUser = draft.BorderStateModifiedByUser;
+        _opacityModifiedByUser = draft.OpacityModifiedByUser;
+        _imageModifiedByUser = draft.ImageModifiedByUser;
+        _buttonStatesModifiedByUser = draft.ButtonStatesModifiedByUser;
+
+        var previewModel = new HudVisualElement
+        {
+            Id = targetItem.Model.Id,
+            ControlName = targetItem.Model.ControlName,
+            FieldName = targetItem.Model.FieldName,
+            FriendlyName = targetItem.FriendlyName,
+            Kind = targetItem.Model.Kind,
+            XPosRaw = activeSnapshot.XPosRaw,
+            YPosRaw = activeSnapshot.YPosRaw,
+            WideRaw = activeSnapshot.WideRaw,
+            TallRaw = activeSnapshot.TallRaw,
+            CanvasX = activeSnapshot.CanvasX,
+            CanvasY = activeSnapshot.CanvasY,
+            CanvasWidth = activeSnapshot.CanvasWidth,
+            CanvasHeight = activeSnapshot.CanvasHeight,
+            Visible = activeSnapshot.Visible,
+            Enabled = targetItem.Model.Enabled,
+            ZPos = activeSnapshot.ZPos,
+            FgColorRaw = activeSnapshot.FgColorRaw,
+            BgColorRaw = activeSnapshot.BgColorRaw,
+            FillColorRaw = activeSnapshot.FillColorRaw,
+            DefaultBgColorRaw = activeSnapshot.DefaultBgColorRaw,
+            ArmedBgColorRaw = activeSnapshot.ArmedBgColorRaw,
+            DepressedBgColorRaw = activeSnapshot.DepressedBgColorRaw,
+            DefaultFgColorRaw = activeSnapshot.DefaultFgColorRaw,
+            ArmedFgColorRaw = activeSnapshot.ArmedFgColorRaw,
+            DepressedFgColorRaw = activeSnapshot.DepressedFgColorRaw,
+            Font = activeSnapshot.Font,
+            LabelText = activeSnapshot.LabelText,
+            CommandRaw = activeSnapshot.CommandRaw,
+            TextAlignmentRaw = targetItem.Model.TextAlignmentRaw,
+            Image = activeSnapshot.Image,
+            ImageModifiedByUser = activeSnapshot.ImageModifiedByUser,
+            ImageDrawColorRaw = activeSnapshot.ImageDrawColorRaw,
+            ImageArmedColorRaw = activeSnapshot.ImageArmedColorRaw,
+            ScaleImage = activeSnapshot.ScaleImage,
+            Alpha = activeSnapshot.Alpha,
+            BorderName = activeSnapshot.BorderName,
+            BorderDefaultName = activeSnapshot.BorderDefaultName,
+            BorderArmedName = activeSnapshot.BorderArmedName,
+            PaintBorder = activeSnapshot.PaintBorder,
+            PaintBackground = activeSnapshot.PaintBackground,
+            PaintBackgroundTypeRaw = activeSnapshot.PaintBackgroundTypeRaw,
+            BgColorModifiedByUser = activeSnapshot.BgColorModifiedByUser,
+            ButtonStatesModifiedByUser = activeSnapshot.ButtonStatesModifiedByUser,
+            BorderModifiedByUser = activeSnapshot.BorderModifiedByUser,
+            CustomBorderColorRaw = activeSnapshot.CustomBorderColorRaw,
+            CustomBorderThickness = activeSnapshot.CustomBorderThickness,
+            CustomBorderRounded = activeSnapshot.CustomBorderRounded,
+            CustomBorderImage = activeSnapshot.CustomBorderImage,
+            OpacityModifiedByUser = activeSnapshot.OpacityModifiedByUser,
+            IsParentContainer = targetItem.Model.IsParentContainer,
+            IsHudLayoutContainer = targetItem.Model.IsHudLayoutContainer,
+            IsRootScreenLocked = targetItem.Model.IsRootScreenLocked,
+            IsPositionLocked = targetItem.Model.IsPositionLocked,
+            IsNestedChild = targetItem.Model.IsNestedChild,
+            ParentContainerId = targetItem.Model.ParentContainerId,
+            ParentOffsetX = targetItem.Model.ParentOffsetX,
+            ParentOffsetY = targetItem.Model.ParentOffsetY,
+            ParentContainerWidth = targetItem.Model.ParentContainerWidth,
+            ParentContainerHeight = targetItem.Model.ParentContainerHeight,
+            SourceBlock = targetItem.Model.SourceBlock,
+            BaseMergedBlock = targetItem.Model.BaseMergedBlock,
+            PreviewTemplateBlock = targetItem.Model.PreviewTemplateBlock
+        };
+        previewModel.SubElements.AddRange(targetItem.Model.SubElements);
+        previewModel.NestedChildren.AddRange(targetItem.Model.NestedChildren);
+
+        PreviewItem = new HudCanvasItemViewModel(
+            previewModel,
+            _project.RootDirectory,
+            _layoutResolver,
+            _schemeService,
+            _schemeDocument,
+            _fontRegistry,
+            _textureCache,
+            _localizationService);
+
+        MockPreviewKind = ElementMockPreviewResolver.Resolve(
+            targetItem.Model.Id,
+            targetItem.Model.ControlName);
+
+        NavigableChildItems.Clear();
+        foreach (var child in _navigationSession.CurrentChildren)
+        {
+            NavigableChildItems.Add(child);
+        }
+
+        SiblingNavigationItems.Clear();
+        foreach (var sibling in _navigationSession.CurrentSiblings)
+        {
+            SiblingNavigationItems.Add(new DetailSiblingNavigationItem(
+                sibling,
+                sibling.FriendlyName,
+                ReferenceEquals(sibling, targetItem)));
+        }
+
+        Capabilities = targetItem.Model.GetCapabilities(NavigableChildItems.Count > 0);
+
+        _isInitializing = true;
+        try
+        {
+            ActivePreviewState = HudButtonPreviewState.Default;
+            BgColorText = activeSnapshot.BgColorRaw ?? activeSnapshot.FillColorRaw ?? string.Empty;
+            FgColorText = activeSnapshot.FgColorRaw ?? string.Empty;
+            Font = activeSnapshot.Font ?? string.Empty;
+            WidthValue = activeSnapshot.CanvasWidth;
+            HeightValue = activeSnapshot.CanvasHeight;
+            OpacityPercent = (int)Math.Round(activeSnapshot.Alpha * 100.0 / 255.0);
+            XValue = activeSnapshot.CanvasX;
+            YValue = activeSnapshot.CanvasY;
+            LabelText = activeSnapshot.LabelText ?? string.Empty;
+            Visible = activeSnapshot.Visible;
+            ZPosValue = activeSnapshot.ZPos;
+            ElementImagePath = activeSnapshot.Image ?? string.Empty;
+            ActionCommand = activeSnapshot.CommandRaw ?? string.Empty;
+            DefaultBgColorText = activeSnapshot.DefaultBgColorRaw ?? string.Empty;
+            ArmedBgColorText = activeSnapshot.ArmedBgColorRaw ?? string.Empty;
+            DepressedBgColorText = activeSnapshot.DepressedBgColorRaw ?? string.Empty;
+            DefaultFgColorText = activeSnapshot.DefaultFgColorRaw ?? string.Empty;
+            ArmedFgColorText = activeSnapshot.ArmedFgColorRaw ?? string.Empty;
+            DepressedFgColorText = activeSnapshot.DepressedFgColorRaw ?? string.Empty;
+            ImageDrawColorText = activeSnapshot.ImageDrawColorRaw ?? string.Empty;
+            ImageArmedColorText = activeSnapshot.ImageArmedColorRaw ?? string.Empty;
+            BorderNameText = activeSnapshot.BorderName ?? string.Empty;
+            BorderDefaultText = activeSnapshot.BorderDefaultName ?? string.Empty;
+            BorderArmedText = activeSnapshot.BorderArmedName ?? string.Empty;
+            PaintBackgroundTypeText = activeSnapshot.PaintBackgroundTypeRaw ?? string.Empty;
+            HoveredChildElement = null;
+        }
+        finally
+        {
+            _isInitializing = false;
+        }
+
+        BuildContainerChildPreviews();
+        InitializeBorderControls();
+        if (draft.HasPendingCustomBorder)
+        {
+            _isInitializing = true;
+            try
+            {
+                BorderColorText = draft.BorderColorText;
+                BorderThickness = draft.BorderThickness;
+                BorderRounded = draft.BorderRounded;
+                BorderImagePath = draft.BorderImagePath;
+            }
+            finally
+            {
+                _isInitializing = false;
+            }
+        }
+
+        PopulateAvailableBorders();
+        RefreshSwatches();
+        RebuildLayers();
+
+        FontSelector.LoadOptions(
+            _project.RootDirectory,
+            _schemeDocument,
+            _fontRegistry is not null ? _fontRegistry.ReadFontFamilyName : null,
+            fallbackPresets: _fallbackFontPresets);
+        FontSelector.SyncFromUnderlying(Font, _schemeDocument);
+
+        NotifyElementSwappedProperties();
+    }
+
+    private IReadOnlyList<HudCanvasItemViewModel> ResolveChildrenForItem(HudCanvasItemViewModel parent)
+    {
+        if (_childrenResolver is not null)
+        {
+            return _childrenResolver(parent);
+        }
+
+        var result = new List<HudCanvasItemViewModel>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var candidate in _screenItems.Where(c =>
+                     !ReferenceEquals(c, parent) &&
+                     string.Equals(c.Model.ParentContainerId, parent.Model.Id, StringComparison.OrdinalIgnoreCase)))
+        {
+            if (seen.Add(candidate.Model.Id))
+            {
+                result.Add(candidate);
+            }
+        }
+
+        foreach (var nested in parent.Model.NestedChildren)
+        {
+            var nestedVm = _screenItems.FirstOrDefault(c => ReferenceEquals(c.Model, nested));
+            if (nestedVm is null)
+            {
+                nestedVm = new HudCanvasItemViewModel(
+                    nested,
+                    _project.RootDirectory,
+                    _layoutResolver,
+                    _schemeService,
+                    _schemeDocument,
+                    _fontRegistry,
+                    _textureCache,
+                    _localizationService);
+            }
+
+            if (seen.Add(nestedVm.Model.Id))
+            {
+                result.Add(nestedVm);
+            }
+        }
+
+        return result;
+    }
+
+    private void NotifyElementSwappedProperties()
+    {
+        OnPropertyChanged(nameof(CurrentItem));
+        OnPropertyChanged(nameof(PreviewItem));
+        OnPropertyChanged(nameof(ElementTitle));
+        OnPropertyChanged(nameof(TechnicalId));
+        OnPropertyChanged(nameof(ControlTypeName));
+        OnPropertyChanged(nameof(IsActionButton));
+        OnPropertyChanged(nameof(Capabilities));
+        OnPropertyChanged(nameof(ControlCategoryDisplayName));
+        OnPropertyChanged(nameof(SupportsText));
+        OnPropertyChanged(nameof(SupportsFont));
+        OnPropertyChanged(nameof(SupportsImage));
+        OnPropertyChanged(nameof(SupportsButtonStates));
+        OnPropertyChanged(nameof(SupportsButtonImageColors));
+        OnPropertyChanged(nameof(SupportsBackgroundColor));
+        OnPropertyChanged(nameof(SupportsForegroundColor));
+        OnPropertyChanged(nameof(SupportsBorder));
+        OnPropertyChanged(nameof(SupportsPaintBackgroundType));
+        OnPropertyChanged(nameof(CanMaterializeSubImage));
+        OnPropertyChanged(nameof(HasNavigableChildren));
+        OnPropertyChanged(nameof(HasSiblingNavigationItems));
+        OnPropertyChanged(nameof(CanNavigateBack));
+        OnPropertyChanged(nameof(BreadcrumbText));
+        OnPropertyChanged(nameof(ParentContainerLabel));
+        OnPropertyChanged(nameof(MockPreviewKind));
+        OnPropertyChanged(nameof(HasMockPreview));
+        OnPropertyChanged(nameof(IsPositionLocked));
+        OnPropertyChanged(nameof(PositionLockedNoticeText));
+        OnPropertyChanged(nameof(PositionSyncNoticeText));
+        OnPropertyChanged(nameof(HasPositionSyncNotice));
+        OnPropertyChanged(nameof(CanMoveOrResize));
+        OnPropertyChanged(nameof(IsFriendsContainerMock));
+        OnPropertyChanged(nameof(IsBackpackMock));
+        OnPropertyChanged(nameof(IsStoreMock));
+        OnPropertyChanged(nameof(IsHealthMock));
+        OnPropertyChanged(nameof(IsAmmoMock));
+        OnPropertyChanged(nameof(IsScoreboardMock));
+        OnPropertyChanged(nameof(IsMenuCardMock));
+        OnPropertyChanged(nameof(HealthMockValue));
+        OnPropertyChanged(nameof(AmmoMockPrimaryValue));
+        OnPropertyChanged(nameof(MenuCardMockTitle));
+        OnPropertyChanged(nameof(PreviewCanvasWidth));
+        OnPropertyChanged(nameof(PreviewCanvasHeight));
+        NotifyPreviewOverlayChanged();
+        NavigateBackCommand.NotifyCanExecuteChanged();
+    }
+
     private void BuildContainerChildPreviews()
     {
         ContainerChildItems.Clear();
@@ -1289,16 +1695,56 @@ public sealed partial class ElementDetailViewModel : ObservableObject
 
         var children = _screenItems
             .Where(item => !ReferenceEquals(item, _sourceItem) &&
-                           item.IsVisibleOnCanvas &&
                            string.Equals(item.Model.ParentContainerId, _sourceItem.Model.Id, StringComparison.OrdinalIgnoreCase))
             .OrderBy(item => item.ZPos);
 
         foreach (var child in children)
         {
+            var effectiveChild = child;
+            if (_navigationSession.TryGetDraft(child, out var childDraft) && childDraft is not null)
+            {
+                var cloneModel = new HudVisualElement
+                {
+                    Id = child.Model.Id,
+                    ControlName = child.Model.ControlName,
+                    FieldName = child.Model.FieldName,
+                    FriendlyName = child.FriendlyName,
+                    Kind = child.Model.Kind,
+                    ParentContainerId = child.Model.ParentContainerId,
+                    ParentOffsetX = child.Model.ParentOffsetX,
+                    ParentOffsetY = child.Model.ParentOffsetY,
+                    ParentContainerWidth = child.Model.ParentContainerWidth,
+                    ParentContainerHeight = child.Model.ParentContainerHeight,
+                    TextAlignmentRaw = child.Model.TextAlignmentRaw,
+                    SourceBlock = child.Model.SourceBlock,
+                    BaseMergedBlock = child.Model.BaseMergedBlock,
+                    PreviewTemplateBlock = child.Model.PreviewTemplateBlock
+                };
+                cloneModel.SubElements.AddRange(child.Model.SubElements);
+                effectiveChild = new HudCanvasItemViewModel(
+                    cloneModel,
+                    _project.RootDirectory,
+                    _layoutResolver,
+                    _schemeService,
+                    _schemeDocument,
+                    _fontRegistry,
+                    _textureCache,
+                    _localizationService);
+                effectiveChild.ApplySnapshot(childDraft.CurrentSnapshot);
+                if (!effectiveChild.Visible)
+                {
+                    continue;
+                }
+            }
+            else if (!child.IsVisibleOnCanvas)
+            {
+                continue;
+            }
+
             ContainerChildItems.Add(new ContainerChildPreviewItem(
-                child.CanvasX - _sourceItem.CanvasX,
-                child.CanvasY - _sourceItem.CanvasY,
-                child));
+                effectiveChild.CanvasX - PreviewItem.CanvasX,
+                effectiveChild.CanvasY - PreviewItem.CanvasY,
+                effectiveChild));
         }
     }
 

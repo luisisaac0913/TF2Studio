@@ -168,11 +168,14 @@ public sealed class Phase21MultiSelectAspectAndCrosshairTests : IDisposable
         Assert.NotNull(layoutWithBoth.FirstRootBlock!.FindBlock(TransparentViewmodelService.HudLayoutBlockName));
         var chBlock = layoutWithBoth.FirstRootBlock.FindBlock(HudCrosshairService.HudLayoutBlockName)!;
         Assert.Equal("CExLabel", chBlock.GetPropertyValue("ControlName"));
-        Assert.Equal("cs-0.5", chBlock.GetPropertyValue("xpos"));
-        Assert.Equal("cs-0.5", chBlock.GetPropertyValue("ypos"));
-        Assert.Equal("1", chBlock.GetPropertyValue("proportionaltoparent"));
+        Assert.Equal("c-30", chBlock.GetPropertyValue("xpos"));
+        Assert.Equal("c-30", chBlock.GetPropertyValue("ypos"));
+        Assert.Equal("10", chBlock.GetPropertyValue("zpos"));
+        Assert.Null(chBlock.FindProperty("proportionaltoparent"));
+        Assert.Equal("center", chBlock.GetPropertyValue("textAlignment"));
         Assert.Equal("+", chBlock.GetPropertyValue("labelText"));
-        Assert.Equal("36", chBlock.GetPropertyValue("wide"));
+        Assert.Equal("60", chBlock.GetPropertyValue("wide"));
+        Assert.Equal("60", chBlock.GetPropertyValue("tall"));
         Assert.Equal("255 200 0 255", chBlock.GetPropertyValue("fgcolor"));
         Assert.Equal("204", chBlock.GetPropertyValue("alpha"));
 
