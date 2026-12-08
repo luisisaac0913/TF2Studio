@@ -59,7 +59,19 @@ public sealed partial class Tf2LocalizationService
         ["bluecount"] = "6",
         ["redcount"] = "6",
         ["authors"] = "Equipo TF2",
-        ["recede"] = "12"
+        ["recede"] = "12",
+        ["servermessage"] = "Cambiando de misión..."
+    };
+
+    private static readonly Dictionary<string, string> FallbackLocalizationTokens = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["game_respawntime_in_secs"] = "Reaparición: 8 s",
+        ["TF_Spectator_ChangeTeam"] = "Cambiar equipo",
+        ["TF_Spectator_SwitchCamMode"] = "Cambiar modo de cámara",
+        ["TF_Spectator_CycleTargetFwd"] = "Siguiente jugador",
+        ["TF_Spectator_CycleTargetRev"] = "Jugador anterior",
+        ["TF_Spectator_ClassOrTeamKey"] = "[ESPACIO / CLIC]",
+        ["FreezePanel_Item"] = "Arma equipada"
     };
 
     [GeneratedRegex(@"%([A-Za-z0-9_]+)%")]
@@ -185,6 +197,10 @@ public sealed partial class Tf2LocalizationService
             if (rawTranslation is not null)
             {
                 result = FormatForDisplay(rawTranslation);
+            }
+            else if (FallbackLocalizationTokens.TryGetValue(key, out var fallbackTranslation))
+            {
+                result = fallbackTranslation;
             }
         }
 

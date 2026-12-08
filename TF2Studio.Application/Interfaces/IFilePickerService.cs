@@ -9,6 +9,8 @@ public interface IFilePickerService
     string? PickMenuMusicFile(string? initialDirectory = null);
     string? PickAudioFile(string? initialDirectory = null);
     string? PickModelFile(string? initialDirectory = null);
+    string? PickQcFile(string? initialDirectory = null);
+    string? PickStudioMdlExecutable(string? initialDirectory = null);
     string? PickSaveZipFile(string defaultFileName, string? initialDirectory = null);
 }
 

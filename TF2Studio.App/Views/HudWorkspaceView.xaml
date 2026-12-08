@@ -197,8 +197,6 @@
                         <MenuItem Header="Herramientas">
                             <MenuItem Header="Ajustes globales del HUD..." Command="{Binding OpenGlobalSettingsCommand}" />
                             <MenuItem Header="Colores y Fuentes del HUD..." Command="{Binding OpenClientSchemeEditorCommand}" />
-                            <Separator />
-                            <MenuItem Header="Chat IA (Próximamente)" Command="{Binding OpenAiChatCommand}" />
                         </MenuItem>
                         <MenuItem Header="Proyecto">
                             <MenuItem Header="Configuración de Proyecto (Sonidos, Viewmodels, Clases)..."

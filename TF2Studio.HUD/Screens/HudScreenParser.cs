@@ -74,7 +74,8 @@ public sealed class HudScreenParser
         "MMDashboard",
         "ClientScoreBoard",
         "HudPlayerStatus",
-        "FreezePanel"
+        "FreezePanel",
+        "Spectator"
     };
 
     private static readonly HashSet<string> PositionLockedTopBarChildNames = new(StringComparer.OrdinalIgnoreCase)
@@ -99,7 +100,8 @@ public sealed class HudScreenParser
         ["hudmenuengybuild.res"] = "HudMenuEngyBuild",
         ["hudmenuengydestroy.res"] = "HudMenuEngyDestroy",
         ["hudmenuspydisguise.res"] = "HudMenuSpyDisguise",
-        ["hudobjectivekothtimepanel.res"] = "HudKothTimeStatus"
+        ["hudobjectivekothtimepanel.res"] = "HudKothTimeStatus",
+        ["hudmannvsmachinestatus.res"] = "HudMannVsMachineStatus"
     };
 
     private static readonly Dictionary<string, (string XPos, string YPos, string Wide, string Tall)> DefaultContainerBounds =
@@ -118,7 +120,8 @@ public sealed class HudScreenParser
             ["HudMenuEngyDestroy"] = ("c-225", "c-59", "450", "200"),
             ["HudMenuSpyDisguise"] = ("c-235", "c-52", "470", "200"),
             ["HudKothTimeStatus"] = ("c-100", "0", "200", "160"),
-            ["ObjectiveStatusEscort"] = ("c-200", "r150", "400", "150")
+            ["ObjectiveStatusEscort"] = ("c-200", "r150", "400", "150"),
+            ["HudMannVsMachineStatus"] = ("0", "0", "f0", "480")
         };
 
     private const double CorruptedContainerMaxWidth = 2000.0;

@@ -739,3 +739,26 @@ Implementación completa de la Rama 2 de `docs/PLAN_SIGUIENTE_NIVEL.md`:
 - Nuevas pruebas unitarias en `TF2Studio.Tests/Phase27ThirdPartyHudImportTests.cs` con fixtures estilo **ToonHUD**, **budhud** y **jullxhud** (`#base` multinivel con `../` y subcarpetas personalizadas, detección de ciclos `#base`, precedencia `hijo > último #base > primer #base` + guardado *lossless* sin aplanar herencia, apertura directa desde `info.vdf`, importación tolerante con `info.vdf` comunitario, `customizations/`, `scripts/hudanimations_budhud.txt` y variantes, previsualización centrada de `HudMenuSpyDisguise` en `99999`/`0×0` preservando `hudlayout.res`, y síntesis `GameMenu.res` + `Button_KV` + badges `9999`/`0` en `mainmenuoverride.res`).
 - `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **0 advertencias, 0 errores**.
 - `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **221/221 pruebas superadas** (`0` con error, `0` omitidas).
+
+---
+
+## Fase 28 — Expansión y Cierre de Alcance (`feat/expansion-y-cierre-alcance`, Fase 4)
+
+### Cambios realizados
+
+- [x] **Nuevas pantallas HUD reales en `HudScreenCatalog` bajo *En partida* (`HudScreenCatalog.cs`, `HudControlDisplayNames.cs`, `Tf2LocalizationService.cs`, `HudScreenParser.cs`):**
+  - Verificadas las plantillas oficiales en `Templates/DefaultTF2/resource/ui/spectator.res`, `Templates/DefaultTF2/resource/ui/hudmannvsmachinestatus.res` y el contenedor `HudMannVsMachineStatus` en `Templates/DefaultTF2/scripts/hudlayout.res` (`0, 0, f0, 480`, `PaintBackgroundType "2"`).
+  - Registradas **Vista de espectador** (`spectator`, `resource/ui/spectator.res`) y **Mann vs. Machine (MvM)** (`mvm_status`, `resource/ui/hudmannvsmachinestatus.res`) en `HudScreenCatalog.InGameCategory`.
+  - Añadidos nombres amigables en español en `HudControlDisplayNames`, soporte de resolución de contenedor desde `scripts/hudlayout.res` y `Spectator` en `RootLockedContainerNames` en `HudScreenParser`, y respaldo de localización (`servermessage`, `game_respawntime_in_secs`, tokens `TF_Spectator_*` y `FreezePanel_Item`) en `Tf2LocalizationService` preservando comentarios, condicionales `[$WIN32]`/`[$X360]` y variantes `_minmode`.
+- [x] **Limpieza del menú `Herramientas` (`HudWorkspaceView.xaml`, `HudWorkspaceViewModel.cs`):**
+  - Eliminado `"Chat IA (Próximamente)"` junto con `OpenAiChatCommand` / `OpenAiChatAsync`.
+- [x] **Flujo guiado de compilación 3D con `studiomdl.exe` (`IStudioMdlCompilerService.cs`, `StudioMdlCompilerService.cs`, `IFilePickerService.cs`, `WpfFilePickerService.cs`, `App.xaml.cs`, `MainViewModel.cs`, `ModelWorkspaceViewModel.cs`, `ModelWorkspaceView.xaml`):**
+  - Implementado `IStudioMdlCompilerService` / `StudioMdlCompilerService` en C# puro para detectar automáticamente `bin/x64/studiomdl.exe` o `bin/studiomdl.exe`, resolver la carpeta `-game <ruta_tf>`, validar `.qc` y mallas `.smd`/`.dmx` referenciadas (`$modelname`), generar línea de comandos (`-nop4 -game <tf> <.qc>`) y ejecutar `CompileAsync` asíncronamente transmitiendo `stdout`/`stderr` en tiempo real y copiando los archivos compilados (`.mdl`, `.vvd`, `.dx90.vtx`, `.dx80.vtx`, `.sw.vtx`, `.phy`) al proyecto 3D.
+  - Añadidos selectores de archivo nativos (`PickStudioMdlExecutable`, `PickQcFile`) y tarjeta `"COMPILAR .QC (STUDIOMDL)"` en `ModelWorkspaceView.xaml` respetando MVVM estricto, paleta Blanco y Negro con `{DynamicResource}` y aviso claro cuando `studiomdl.exe` no está instalado.
+
+### Verificación
+
+- `HudWorkspaceView.xaml` y `ModelWorkspaceView.xaml` verificados con UTF-8 con BOM (`BOM=True`).
+- Nuevas pruebas unitarias en `TF2Studio.Tests/Phase28ExpansionAndScopeTests.cs` (catálogo `spectator` / `mvm_status`, carga *minmode*, localización de vista previa, guardado *lossless* con `[$WIN32]`/`[$X360]`/comentarios/`scripts/hudlayout.res`, ausencia de marcador `"Chat IA"` y detección/validación/argumentos en `StudioMdlCompilerService`).
+- `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **0 advertencias, 0 errores**.
+- `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **226/226 pruebas superadas** (`0` con error, `0` omitidas).

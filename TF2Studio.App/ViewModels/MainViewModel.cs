@@ -28,6 +28,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly IFolderPickerService _folderPickerService;
     private readonly ITf2InstallationService _tf2InstallationService;
     private readonly IModelWorkspaceService _modelWorkspaceService;
+    private readonly IStudioMdlCompilerService _studioMdlCompilerService;
     private readonly Tf2FontRegistryService _fontRegistry;
     private readonly Tf2TextureCacheService _textureCache;
     private readonly Tf2LocalizationService _localizationService;
@@ -67,6 +68,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         IFolderPickerService folderPickerService,
         ITf2InstallationService tf2InstallationService,
         IModelWorkspaceService modelWorkspaceService,
+        IStudioMdlCompilerService studioMdlCompilerService,
         Tf2FontRegistryService fontRegistry,
         Tf2TextureCacheService textureCache,
         Tf2LocalizationService localizationService,
@@ -94,6 +96,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _folderPickerService = folderPickerService;
         _tf2InstallationService = tf2InstallationService;
         _modelWorkspaceService = modelWorkspaceService;
+        _studioMdlCompilerService = studioMdlCompilerService;
         _fontRegistry = fontRegistry;
         _textureCache = textureCache;
         _localizationService = localizationService;
@@ -173,6 +176,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 CurrentViewModel = new ModelWorkspaceViewModel(
                     _navigationService.ActiveProject,
                     _modelWorkspaceService,
+                    _studioMdlCompilerService,
                     _tf2InstallationService,
                     _filePickerService,
                     _folderPickerService,

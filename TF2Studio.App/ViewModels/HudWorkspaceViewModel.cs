@@ -3167,12 +3167,6 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
     }
 
     [RelayCommand]
-    private Task OpenAiChatAsync() =>
-        _dialogService.ShowMessageAsync(
-            "Chat IA (Próximamente)",
-            "El asistente de Chat IA para editar el HUD estará disponible en una fase futura.");
-
-    [RelayCommand]
     private Task OpenProjectExtrasAsync() => OpenProjectExtrasCoreAsync(initialTabIndex: 0);
 
     [RelayCommand]

@@ -333,6 +333,96 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
+
+                            <!-- Flujo guiado de compilación 3D con studiomdl.exe -->
+                            <Border Background="{DynamicResource SurfaceSubCardBrush}"
+                                    BorderBrush="{DynamicResource BorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="12"
+                                    Padding="11"
+                                    Margin="0,10,0,0">
+                                <StackPanel>
+                                    <TextBlock Text="COMPILAR .QC (STUDIOMDL)"
+                                               Style="{StaticResource PanelHeaderEyebrowStyle}"
+                                               Margin="0,0,0,6" />
+
+                                    <TextBlock Text="{Binding StudioMdlStatusText}"
+                                               FontSize="11.5"
+                                               TextWrapping="Wrap"
+                                               Margin="0,0,0,8">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsStudioMdlAvailable}" Value="True">
+                                                        <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+
+                                    <Grid Margin="0,0,0,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="6" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <ui:TextBox Grid.Column="0"
+                                                    Style="{StaticResource PaperInputTextBoxStyle}"
+                                                    Text="{Binding StudioMdlPath, UpdateSourceTrigger=PropertyChanged}"
+                                                    PlaceholderText="Ruta de studiomdl.exe..."
+                                                    FontSize="11.5" />
+                                        <ui:Button Grid.Column="2"
+                                                   Style="{StaticResource SecondaryActionButtonStyle}"
+                                                   Content="Buscar..."
+                                                   Command="{Binding BrowseStudioMdlCommand}"
+                                                   FontSize="11.5"
+                                                   Padding="8,5" />
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="6" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <ui:TextBox Grid.Column="0"
+                                                    Style="{StaticResource PaperInputTextBoxStyle}"
+                                                    Text="{Binding SelectedQcFilePath, UpdateSourceTrigger=PropertyChanged}"
+                                                    PlaceholderText="Archivo .qc..."
+                                                    FontSize="11.5" />
+                                        <ui:Button Grid.Column="2"
+                                                   Style="{StaticResource SecondaryActionButtonStyle}"
+                                                   Content="Elegir .qc"
+                                                   Command="{Binding BrowseQcFileCommand}"
+                                                   FontSize="11.5"
+                                                   Padding="8,5" />
+                                    </Grid>
+
+                                    <ui:Button Style="{StaticResource PrimaryActionButtonStyle}"
+                                               Content="Compilar .QC a .MDL"
+                                               Command="{Binding CompileQcCommand}"
+                                               HorizontalAlignment="Stretch"
+                                               Padding="10,7" />
+
+                                    <TextBox Text="{Binding CompileConsoleLog, Mode=OneWay}"
+                                             IsReadOnly="True"
+                                             AcceptsReturn="True"
+                                             TextWrapping="Wrap"
+                                             VerticalScrollBarVisibility="Auto"
+                                             MaxHeight="150"
+                                             Margin="0,8,0,0"
+                                             Padding="8,6"
+                                             FontFamily="Consolas"
+                                             FontSize="11"
+                                             Background="{DynamicResource SurfaceInputBrush}"
+                                             Foreground="{DynamicResource TextPrimaryBrush}"
+                                             BorderBrush="{DynamicResource BorderBrush}"
+                                             BorderThickness="1"
+                                             Visibility="{Binding HasCompileConsoleLog, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                </StackPanel>
+                            </Border>
                         </StackPanel>
                     </ScrollViewer>
 
