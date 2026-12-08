@@ -198,7 +198,7 @@ public sealed class VdfParser
             while (!IsEof)
             {
                 var ch = _text[Position];
-                if (char.IsWhiteSpace(ch))
+                if (char.IsWhiteSpace(ch) || ch == '\uFEFF')
                 {
                     Position++;
                     continue;

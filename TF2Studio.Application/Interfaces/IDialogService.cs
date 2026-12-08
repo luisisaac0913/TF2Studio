@@ -16,5 +16,6 @@ public interface IDialogService
     Task<bool> ShowGlobalSettingsDialogAsync(object globalSettingsViewModel);
     Task<bool> ConfirmActionAsync(string title, string message);
     Task ShowMessageAsync(string title, string message, bool isError = false);
+    string? SelectFolder(string? title = null, string? initialDirectory = null);
 }
 

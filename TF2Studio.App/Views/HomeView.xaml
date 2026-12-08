@@ -242,9 +242,9 @@
                            CornerRadius="14"
                            HorizontalAlignment="Stretch"
                            HorizontalContentAlignment="Left"
-                           Height="68"
+                           Height="66"
                            Padding="20,12"
-                           Margin="0,0,0,14">
+                           Margin="0,0,0,12">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <ui:SymbolIcon Symbol="AddSquare24"
                                        FontSize="22"
@@ -268,7 +268,32 @@
                            CornerRadius="14"
                            HorizontalAlignment="Stretch"
                            HorizontalContentAlignment="Left"
-                           Height="68"
+                           Height="66"
+                           Padding="20,12"
+                           Margin="0,0,0,12">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <ui:SymbolIcon Symbol="Document24"
+                                       FontSize="22"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                       Margin="0,0,14,0" />
+                        <StackPanel>
+                            <TextBlock Text="Abrir proyecto"
+                                       FontSize="16"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimaryBrush}" />
+                            <TextBlock Text="Abrir archivo .tf2studio.json o info.vdf"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource TextSecondaryBrush}" />
+                        </StackPanel>
+                    </StackPanel>
+                </ui:Button>
+
+                <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
+                           Command="{Binding ImportHudFolderCommand}"
+                           CornerRadius="14"
+                           HorizontalAlignment="Stretch"
+                           HorizontalContentAlignment="Left"
+                           Height="66"
                            Padding="20,12">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <ui:SymbolIcon Symbol="FolderOpen24"
@@ -276,11 +301,11 @@
                                        Foreground="{DynamicResource TextPrimaryBrush}"
                                        Margin="0,0,14,0" />
                         <StackPanel>
-                            <TextBlock Text="Cargar proyecto"
+                            <TextBlock Text="Importar carpeta de HUD..."
                                        FontSize="16"
                                        FontWeight="SemiBold"
                                        Foreground="{DynamicResource TextPrimaryBrush}" />
-                            <TextBlock Text="Abrir .tf2studio.json o carpeta de HUD existente"
+                            <TextBlock Text="Elegir carpeta existente (toonhud, jullxhud, budhud)"
                                        FontSize="12"
                                        Foreground="{DynamicResource TextSecondaryBrush}" />
                         </StackPanel>

@@ -59,6 +59,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
     private readonly Dictionary<HudCanvasItemViewModel, HudElementSnapshot> _batchMoveStartSnapshots = [];
     private readonly Dictionary<HudCanvasItemViewModel, HudElementSnapshot> _inspectorPairedBaselines = [];
     private readonly Dictionary<HudVisualElement, HudCanvasItemViewModel> _nestedChildVmCache = [];
+    private readonly List<HudDiagnosticNotice> _projectDiagnostics = [];
     private HudScreenDocument? _activeScreenDocument;
     private VdfDocument? _clientSchemeDocument;
     private bool _isSyncingInspector;
@@ -504,6 +505,29 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
     private bool _isSelectionToolActive = true;
 
     public StudioProject Project { get; }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsDiagnosticsBannerVisible))]
+    private bool _hasDiagnosticNotices;
+
+    [ObservableProperty]
+    private ImageSource? _mainMenuBackdropImageSource;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsDiagnosticsBannerVisible))]
+    private bool _isDiagnosticsDismissed;
+
+    [ObservableProperty]
+    private bool _areDiagnosticsDetailsExpanded;
+
+    [ObservableProperty]
+    private string _diagnosticBannerSummary = string.Empty;
+
+    [ObservableProperty]
+    private string _diagnosticCountBadge = string.Empty;
+
+    public bool IsDiagnosticsBannerVisible => HasDiagnosticNotices && !IsDiagnosticsDismissed;
+
+    public ObservableCollection<HudDiagnosticNotice> DiagnosticNotices { get; } = [];
     public ObservableCollection<HudTreeNodeViewModel> ProjectTreeRoots { get; } = [];
     public ObservableCollection<HudCanvasItemViewModel> CanvasItems { get; } = [];
     public ObservableCollection<HudCanvasItemViewModel> LayerItems { get; } = [];
@@ -2841,7 +2865,24 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
             return;
         }
 
-        var loadResult = await _loadProjectUseCase.ExecuteAsync(filePath);
+        await LoadAndNavigateAsync(filePath);
+    }
+
+    [RelayCommand]
+    private async Task ImportHudFolderAsync()
+    {
+        var folderPath = _dialogService.SelectFolder("Seleccionar carpeta de HUD de TF2 (p. ej. toonhud, budhud, jullxhud)");
+        if (string.IsNullOrWhiteSpace(folderPath))
+        {
+            return;
+        }
+
+        await LoadAndNavigateAsync(folderPath);
+    }
+
+    private async Task LoadAndNavigateAsync(string fileOrFolderPath)
+    {
+        var loadResult = await _loadProjectUseCase.ExecuteAsync(fileOrFolderPath);
         if (loadResult.IsFailure)
         {
             await _dialogService.ShowMessageAsync("No se pudo abrir el HUD", loadResult.ErrorMessage!, isError: true);
@@ -3261,6 +3302,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         await _textureCache.EnsureInitializedAsync();
         await EnsureLocalizationLoadedAsync();
         await RefreshTf2ConfigurationStatusAsync();
+        RefreshProjectDiagnostics();
 
         var firstAvailable = ProjectTreeRoots
             .SelectMany(r => r.Children)
@@ -3303,8 +3345,8 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
                     continue;
                 }
 
-                var fullPath = Path.Combine(Project.RootDirectory, screen.RelativePath);
-                var screenNode = new HudTreeNodeViewModel(screen.DisplayName, screen, File.Exists(fullPath));
+                var resolvedPath = _hudScreenService.ResolveScreenFilePath(Project, screen);
+                var screenNode = new HudTreeNodeViewModel(screen.DisplayName, screen, resolvedPath is not null);
                 if (SelectedScreen is not null &&
                     string.Equals(SelectedScreen.Id, screen.Id, StringComparison.OrdinalIgnoreCase))
                 {
@@ -3366,6 +3408,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
 
         var loadedDocument = result.Value!;
         _activeScreenDocument = loadedDocument;
+        ActiveScreenRelativePath = loadedDocument.RelativePath;
         OnPropertyChanged(nameof(IsMainMenuScreenActive));
         OnPropertyChanged(nameof(IsActionButtonSelected));
         if (IsMinmodePreview)
@@ -3423,8 +3466,131 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         RefreshAspectOutOfBoundsIndicators();
         SelectedItem = CanvasItems.FirstOrDefault(i => i.IsVisibleOnCanvas) ?? CanvasItems.FirstOrDefault();
         HasUnsavedChanges = false;
-        StatusMessage = $"{definition.DisplayName}: {CanvasItems.Count} elementos cargados desde {definition.RelativePath}.";
+        RefreshMainMenuBackdropPreview();
+        RefreshActiveDiagnostics(loadedDocument);
+        StatusMessage = loadedDocument.Warnings.Count > 0
+            ? $"{definition.DisplayName}: {CanvasItems.Count} elementos cargados ({loadedDocument.Warnings.Count} aviso(s))."
+            : $"{definition.DisplayName}: {CanvasItems.Count} elementos cargados desde {loadedDocument.RelativePath}.";
         _logger.LogInformation("Pantalla {Screen} cargada ({Count} elementos).", definition.DisplayName, CanvasItems.Count);
+    }
+
+    private void RefreshMainMenuBackdropPreview()
+    {
+        if (!IsMainMenuScreenActive)
+        {
+            MainMenuBackdropImageSource = null;
+            return;
+        }
+
+        var hasVisibleBackgroundElement = CanvasItems.Any(i =>
+            i.IsVisibleOnCanvas &&
+            string.Equals(i.TechnicalId, "Background", StringComparison.OrdinalIgnoreCase) &&
+            i.HasResolvedImage);
+        if (hasVisibleBackgroundElement)
+        {
+            MainMenuBackdropImageSource = null;
+            return;
+        }
+
+        var consoleDir = Path.Combine(Project.RootDirectory, "materials", "console");
+        if (!Directory.Exists(consoleDir))
+        {
+            MainMenuBackdropImageSource = null;
+            return;
+        }
+
+        var candidateNames = new List<string>
+        {
+            "background01_widescreen.vtf",
+            "background01.vtf"
+        };
+
+        try
+        {
+            candidateNames.AddRange(
+                Directory.EnumerateFiles(consoleDir, "background*_widescreen.vtf", SearchOption.TopDirectoryOnly)
+                    .Select(Path.GetFileName)
+                    .Where(n => !string.IsNullOrWhiteSpace(n))!);
+            candidateNames.AddRange(
+                Directory.EnumerateFiles(consoleDir, "background*.vtf", SearchOption.TopDirectoryOnly)
+                    .Select(Path.GetFileName)
+                    .Where(n => !string.IsNullOrWhiteSpace(n))!);
+        }
+        catch
+        {
+            // Ignorar errores de lectura de carpeta console/.
+        }
+
+        foreach (var fileName in candidateNames.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var fullPath = Path.Combine(consoleDir, fileName);
+            if (!File.Exists(fullPath))
+            {
+                continue;
+            }
+
+            var vguiRef = $"../console/{Path.GetFileNameWithoutExtension(fileName)}";
+            var resolved = _textureCache.ResolveTexture(Project.RootDirectory, vguiRef);
+            if (resolved is not null)
+            {
+                MainMenuBackdropImageSource = resolved;
+                return;
+            }
+        }
+
+        MainMenuBackdropImageSource = null;
+    }
+
+    [RelayCommand]
+    private void ToggleDiagnosticsDetails() =>
+        AreDiagnosticsDetailsExpanded = !AreDiagnosticsDetailsExpanded;
+
+    [RelayCommand]
+    private void DismissDiagnosticsBanner() =>
+        IsDiagnosticsDismissed = true;
+
+    private void RefreshProjectDiagnostics()
+    {
+        _projectDiagnostics.Clear();
+        var report = _hudScreenService.InspectProjectDiagnostics(Project);
+        _projectDiagnostics.AddRange(report.Notices);
+        RefreshActiveDiagnostics(_activeScreenDocument);
+    }
+
+    private void RefreshActiveDiagnostics(HudScreenDocument? screenDocument)
+    {
+        DiagnosticNotices.Clear();
+        foreach (var notice in _projectDiagnostics)
+        {
+            DiagnosticNotices.Add(notice);
+        }
+
+        if (screenDocument is not null)
+        {
+            foreach (var warning in screenDocument.Warnings)
+            {
+                DiagnosticNotices.Add(new HudDiagnosticNotice(
+                    "Screen.Warning",
+                    "Aviso de pantalla",
+                    warning,
+                    screenDocument.RelativePath));
+            }
+        }
+
+        HasDiagnosticNotices = DiagnosticNotices.Count > 0;
+        if (HasDiagnosticNotices)
+        {
+            DiagnosticCountBadge = DiagnosticNotices.Count.ToString(CultureInfo.InvariantCulture);
+            DiagnosticBannerSummary = DiagnosticNotices.Count == 1
+                ? DiagnosticNotices[0].Message
+                : $"{DiagnosticNotices[0].Title}: {DiagnosticNotices[0].Message} (+{DiagnosticNotices.Count - 1} más)";
+        }
+        else
+        {
+            DiagnosticCountBadge = string.Empty;
+            DiagnosticBannerSummary = string.Empty;
+            AreDiagnosticsDetailsExpanded = false;
+        }
     }
 
     private void AddShapeElement(

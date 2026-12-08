@@ -159,7 +159,8 @@
                           FontSize="13">
                         <MenuItem Header="Archivo">
                             <MenuItem Header="Nuevo" Command="{Binding NewProjectCommand}" />
-                            <MenuItem Header="Abrir HUD" Command="{Binding OpenHudCommand}" />
+                            <MenuItem Header="Abrir proyecto (.tf2studio.json / info.vdf)..." Command="{Binding OpenHudCommand}" />
+                            <MenuItem Header="Importar carpeta de HUD..." Command="{Binding ImportHudFolderCommand}" />
                             <MenuItem Header="Guardar" InputGestureText="Ctrl+S" Command="{Binding SaveCommand}" />
                             <MenuItem Header="Exportar" Command="{Binding ExportHudCommand}" />
                             <Separator />
@@ -430,11 +431,16 @@
                                                                    FontSize="11"
                                                                    Foreground="{DynamicResource WarningBrush}"
                                                                    Visibility="{Binding Visible, Converter={StaticResource InverseBoolToVisibilityConverter}}" />
+                                                        <TextBlock Text="{Binding OffscreenOrZeroBadgeText, StringFormat=' · {0}'}"
+                                                                   FontSize="10.5"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="{DynamicResource WarningBrush}"
+                                                                   Visibility="{Binding HasOffscreenOrZeroBadge, Converter={StaticResource BoolToVisibilityConverter}}" />
                                                         <TextBlock Text="{Binding OutOfBoundsBadgeText, StringFormat=' · {0}'}"
                                                                    FontSize="10.5"
                                                                    FontWeight="SemiBold"
                                                                    Foreground="{DynamicResource WarningBrush}"
-                                                                   Visibility="{Binding IsOutOfBoundsInActiveAspect, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                                                   Visibility="{Binding ShowOutOfBoundsAspectBadge, Converter={StaticResource BoolToVisibilityConverter}}" />
                                                     </StackPanel>
                                                 </StackPanel>
 
@@ -486,6 +492,88 @@
                                    Margin="10,1,0,0"
                                    ToolTip="{Binding ActiveScreenRelativePath}" />
                     </Grid>
+
+                    <!-- Aviso informativo no bloqueante de diagnóstico HUD (#base, animaciones, info.vdf) -->
+                    <Border Visibility="{Binding IsDiagnosticsBannerVisible, Converter={StaticResource BoolToVisibilityConverter}}"
+                            Background="{DynamicResource SurfaceSubCardBrush}"
+                            BorderBrush="{DynamicResource BorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="10"
+                            Padding="10,6"
+                            Margin="0,8,0,0">
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
+                                    <Ellipse Width="7"
+                                             Height="7"
+                                             Fill="{DynamicResource WarningBrush}"
+                                             VerticalAlignment="Center"
+                                             Margin="0,0,6,0" />
+                                    <Border Background="{DynamicResource AccentBrush}"
+                                            CornerRadius="6"
+                                            Padding="6,1"
+                                            VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding DiagnosticCountBadge, StringFormat='{}Diagnóstico ({0})'}"
+                                                   FontSize="10.5"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextOnAccentBrush}" />
+                                    </Border>
+                                </StackPanel>
+
+                                <TextBlock Grid.Column="1"
+                                           Text="{Binding DiagnosticBannerSummary}"
+                                           FontSize="11.5"
+                                           Foreground="{DynamicResource TextPrimaryBrush}"
+                                           TextTrimming="CharacterEllipsis"
+                                           VerticalAlignment="Center"
+                                           ToolTip="{Binding DiagnosticBannerSummary}" />
+
+                                <ui:Button Grid.Column="2"
+                                           Style="{StaticResource PillToolButtonStyle}"
+                                           Content="Detalles"
+                                           Command="{Binding ToggleDiagnosticsDetailsCommand}"
+                                           FontSize="11"
+                                           Padding="8,3"
+                                           Margin="8,0,4,0" />
+                                <ui:Button Grid.Column="3"
+                                           Style="{StaticResource PillToolButtonStyle}"
+                                           Content="Ocultar"
+                                           Command="{Binding DismissDiagnosticsBannerCommand}"
+                                           FontSize="11"
+                                           Padding="8,3" />
+                            </Grid>
+
+                            <ItemsControl ItemsSource="{Binding DiagnosticNotices}"
+                                          Visibility="{Binding AreDiagnosticsDetailsExpanded, Converter={StaticResource BoolToVisibilityConverter}}"
+                                          Margin="0,6,0,0">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border BorderBrush="{DynamicResource BorderBrush}"
+                                                BorderThickness="0,1,0,0"
+                                                Padding="0,5,0,2">
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Title}"
+                                                           FontSize="11"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                <TextBlock Text="{Binding Message}"
+                                                           FontSize="11"
+                                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                                           TextWrapping="Wrap" />
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
 
                     <!-- Barra rápida de alineación para selección múltiple -->
                     <Border Visibility="{Binding HasMultipleSelectedItems, Converter={StaticResource BoolToVisibilityConverter}}"
@@ -547,6 +635,12 @@
                                           behaviors:CanvasMarqueeBehavior.IsEnabled="True"
                                           behaviors:CanvasMarqueeBehavior.UpdateMarqueeCommand="{Binding UpdateMarqueeCommand}"
                                           behaviors:CanvasMarqueeBehavior.CommitMarqueeCommand="{Binding CommitMarqueeCommand}">
+                                    <Image Source="{Binding MainMenuBackdropImageSource}"
+                                           Stretch="UniformToFill"
+                                           IsHitTestVisible="False"
+                                           Opacity="0.88"
+                                           Panel.ZIndex="-10"
+                                           RenderOptions.BitmapScalingMode="HighQuality" />
                                     <ItemsControl ItemsSource="{Binding CanvasItems}">
                                         <ItemsControl.ItemsPanel>
                                             <ItemsPanelTemplate>

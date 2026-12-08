@@ -11,6 +11,7 @@ public sealed class HudScreenDocument
     public required string DisplayName { get; init; }
     public required string RelativePath { get; init; }
     public required string FilePath { get; init; }
+    public string? HudRootDirectory { get; init; }
     public required VdfDocument VdfDocument { get; init; }
     public VdfBlockNode? RootBlock { get; init; }
     public string? TargetBlockName { get; init; }
@@ -20,5 +21,6 @@ public sealed class HudScreenDocument
     public HudVisualElement? HudLayoutContainer { get; set; }
     public bool IsMinmodeLayoutActive { get; set; }
     public List<HudVisualElement> Elements { get; } = [];
+    public List<string> Warnings { get; } = [];
 }
 
