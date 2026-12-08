@@ -7,7 +7,8 @@
                  mc:Ignorable="d"
                  Title="Exportar / Instalar HUD"
                  Width="640"
-                 Height="540"
+                 MinHeight="540"
+                 SizeToContent="Height"
                  ResizeMode="NoResize"
                  ShowInTaskbar="False"
                  WindowStartupLocation="CenterOwner"
@@ -168,12 +169,36 @@
                 </ui:Button>
             </Grid>
 
-            <TextBlock Grid.Row="5"
-                       Text="{Binding OperationStatusText}"
-                       Style="{StaticResource SecondaryTextStyle}"
-                       TextWrapping="Wrap"
-                       VerticalAlignment="Center"
-                       Visibility="{Binding OperationStatusText, Converter={StaticResource StringNotEmptyToVisibilityConverter}}" />
+            <StackPanel Grid.Row="5" VerticalAlignment="Center" Margin="0,6,0,6">
+                <Border Background="{DynamicResource SurfaceElevatedBrush}"
+                        BorderBrush="{DynamicResource BorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="12,10"
+                        Margin="0,0,0,8"
+                        Visibility="{Binding IsExporting, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,6">
+                            <TextBlock DockPanel.Dock="Right"
+                                       Text="{Binding ExportProgressPercentage, StringFormat={}{0}%}"
+                                       FontWeight="SemiBold"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource TextPrimaryBrush}" />
+                            <TextBlock Text="{Binding ExportProgressStage}"
+                                       Style="{StaticResource SecondaryTextStyle}"
+                                       TextTrimming="CharacterEllipsis"
+                                       Margin="0,0,10,0" />
+                        </DockPanel>
+                        <ProgressBar Style="{StaticResource MonoProgressBarStyle}"
+                                     Value="{Binding ExportProgressPercentage, Mode=OneWay}" />
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Text="{Binding OperationStatusText}"
+                           Style="{StaticResource SecondaryTextStyle}"
+                           TextWrapping="Wrap"
+                           Visibility="{Binding OperationStatusText, Converter={StaticResource StringNotEmptyToVisibilityConverter}}" />
+            </StackPanel>
 
             <DockPanel Grid.Row="6">
                 <ui:Button DockPanel.Dock="Left"

@@ -1105,6 +1105,33 @@
                 </Border>
 
                 <!-- Botones flotantes en los bordes para restaurar paneles laterales colapsados -->
+                <!-- Indicador flotante compacto de progreso al instalar directamente en TF2 -->
+                <Border Grid.Row="1"
+                        Style="{StaticResource FloatingDockBorderStyle}"
+                        Padding="14,10"
+                        Width="320"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Top"
+                        Margin="0,10,0,0"
+                        Panel.ZIndex="45"
+                        Visibility="{Binding IsInstallingToTf2, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,6">
+                            <TextBlock DockPanel.Dock="Right"
+                                       Text="{Binding InstallProgressPercentage, StringFormat={}{0}%}"
+                                       FontWeight="SemiBold"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource TextPrimaryBrush}" />
+                            <TextBlock Text="{Binding InstallProgressStage}"
+                                       Style="{StaticResource SecondaryTextStyle}"
+                                       TextTrimming="CharacterEllipsis"
+                                       Margin="0,0,10,0" />
+                        </DockPanel>
+                        <ProgressBar Style="{StaticResource MonoProgressBarStyle}"
+                                     Value="{Binding InstallProgressPercentage, Mode=OneWay}" />
+                    </StackPanel>
+                </Border>
+
                 <Border Grid.Row="1"
                         Style="{StaticResource FloatingDockBorderStyle}"
                         Padding="3"

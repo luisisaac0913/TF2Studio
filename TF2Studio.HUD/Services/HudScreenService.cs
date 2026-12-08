@@ -11,6 +11,11 @@ using TF2Studio.HUD.Vdf;
 
 namespace TF2Studio.HUD.Services;
 
+public sealed record HudExportProgress(
+    int Percentage,
+    string Stage,
+    string? Detail = null);
+
 public sealed record HudExportResult(
     string OutputDirectory,
     int FilesExported,
@@ -89,7 +94,8 @@ public interface IHudScreenService
     Task<Result<HudExportResult>> ExportHudAsync(
         StudioProject project,
         string targetParentDirectory,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        IProgress<HudExportProgress>? progress = null);
 
     Task<HudExportValidationResult> ValidateHudForExportAsync(
         StudioProject project,
@@ -110,7 +116,8 @@ public interface IHudScreenService
     Task<Result<HudInstallResult>> InstallToCustomAsync(
         StudioProject project,
         string customRootDirectory,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        IProgress<HudExportProgress>? progress = null);
 
     Task<Result> UninstallFromCustomAsync(
         string hudName,
@@ -1023,14 +1030,18 @@ public sealed class HudScreenService : IHudScreenService
     public async Task<Result<HudExportResult>> ExportHudAsync(
         StudioProject project,
         string targetParentDirectory,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IProgress<HudExportProgress>? progress = null)
     {
         if (string.IsNullOrWhiteSpace(targetParentDirectory))
         {
             return Result<HudExportResult>.Failure("Hud.ExportEmptyTarget", "Selecciona una carpeta destino para exportar.");
         }
 
-        var validation = await ValidateHudForExportAsync(project, cancellationToken);
+        var lastPercent = 0;
+        ReportProgress(progress, ref lastPercent, 2, "Validando proyecto HUD...", project.Name);
+
+        var validation = await Task.Run(() => ValidateHudForExportAsync(project, cancellationToken), cancellationToken);
         if (!validation.IsValid)
         {
             return Result<HudExportResult>.Failure("Hud.ExportValidationFailed", validation.ErrorMessage!);
@@ -1039,16 +1050,31 @@ public sealed class HudScreenService : IHudScreenService
         try
         {
             var exportRoot = Path.Combine(Path.GetFullPath(targetParentDirectory), project.Name);
-            var exportedCount = await CopyDirectoryFilesAsync(
-                project.RootDirectory,
-                exportRoot,
-                skipEditorMetadata: true,
+            ReportProgress(progress, ref lastPercent, 12, "Preparando archivos para exportar...", project.Name);
+
+            var exportedCount = await Task.Run(
+                () => CopyDirectoryFilesWithProgressAsync(
+                    project.RootDirectory,
+                    exportRoot,
+                    skipEditorMetadata: true,
+                    progress,
+                    startPercent: 15,
+                    endPercent: 90,
+                    baseStage: "Copiando archivos del HUD...",
+                    cancellationToken),
                 cancellationToken);
 
-            await MigrateLegacyCustomTexturesForSvPureAsync(exportRoot, cancellationToken);
+            lastPercent = Math.Max(lastPercent, 90);
+            ReportProgress(progress, ref lastPercent, 93, "Procesando materiales y texturas...", null);
+            await Task.Run(() => MigrateLegacyCustomTexturesForSvPureAsync(exportRoot, cancellationToken), cancellationToken);
 
+            ReportProgress(progress, ref lastPercent, 100, "Exportación completada.", $"{exportedCount} archivos copiados");
             return Result<HudExportResult>.Success(
                 new HudExportResult(exportRoot, exportedCount, validation.Warnings));
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex)
         {
@@ -1059,14 +1085,18 @@ public sealed class HudScreenService : IHudScreenService
     public async Task<Result<HudInstallResult>> InstallToCustomAsync(
         StudioProject project,
         string customRootDirectory,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IProgress<HudExportProgress>? progress = null)
     {
         if (string.IsNullOrWhiteSpace(customRootDirectory))
         {
             return Result<HudInstallResult>.Failure("Hud.InstallEmptyTarget", "Selecciona una carpeta tf/custom válida.");
         }
 
-        var validation = await ValidateHudForExportAsync(project, cancellationToken);
+        var lastPercent = 0;
+        ReportProgress(progress, ref lastPercent, 2, "Validando proyecto HUD...", project.Name);
+
+        var validation = await Task.Run(() => ValidateHudForExportAsync(project, cancellationToken), cancellationToken);
         if (!validation.IsValid)
         {
             return Result<HudInstallResult>.Failure("Hud.InstallValidationFailed", validation.ErrorMessage!);
@@ -1082,29 +1112,51 @@ public sealed class HudScreenService : IHudScreenService
 
             if (Directory.Exists(installTarget))
             {
+                ReportProgress(progress, ref lastPercent, 10, "Creando copia de seguridad en Backups/...", project.Name);
                 backupDir = Path.Combine(
                     project.RootDirectory,
                     "Backups",
                     $"{project.Name}_{DateTime.Now:yyyyMMdd_HHmmss_fff}");
 
-                await CopyDirectoryFilesAsync(
-                    installTarget,
-                    backupDir,
-                    skipEditorMetadata: false,
+                await Task.Run(
+                    () => CopyDirectoryFilesWithProgressAsync(
+                        installTarget,
+                        backupDir,
+                        skipEditorMetadata: false,
+                        progress,
+                        startPercent: 10,
+                        endPercent: 25,
+                        baseStage: "Respaldando instalación previa...",
+                        cancellationToken),
                     cancellationToken);
 
+                lastPercent = Math.Max(lastPercent, 25);
                 Directory.Delete(installTarget, recursive: true);
             }
+            else
+            {
+                ReportProgress(progress, ref lastPercent, 20, "Preparando instalación en tf/custom/...", project.Name);
+            }
 
-            var copiedCount = await CopyDirectoryFilesAsync(
-                project.RootDirectory,
-                installTarget,
-                skipEditorMetadata: true,
+            var copyStart = Math.Max(lastPercent, 25);
+            var copiedCount = await Task.Run(
+                () => CopyDirectoryFilesWithProgressAsync(
+                    project.RootDirectory,
+                    installTarget,
+                    skipEditorMetadata: true,
+                    progress,
+                    startPercent: copyStart,
+                    endPercent: 88,
+                    baseStage: "Instalando archivos en tf/custom/...",
+                    cancellationToken),
                 cancellationToken);
 
+            lastPercent = Math.Max(lastPercent, 88);
+            ReportProgress(progress, ref lastPercent, 91, "Procesando materiales, fuentes y sonidos...", null);
             CleanOrphanedMediaAndAudioFiles(project.RootDirectory, installTarget);
-            await MigrateLegacyCustomTexturesForSvPureAsync(installTarget, cancellationToken);
+            await Task.Run(() => MigrateLegacyCustomTexturesForSvPureAsync(installTarget, cancellationToken), cancellationToken);
 
+            ReportProgress(progress, ref lastPercent, 96, "Aplicando configuración e instalando en tf/custom...", project.Name);
             var warnings = validation.Warnings.ToList();
             if (File.Exists(Path.Combine(installTarget, "cfg", "tf2studio_autoexec.cfg")))
             {
@@ -1122,8 +1174,13 @@ public sealed class HudScreenService : IHudScreenService
                 }
             }
 
+            ReportProgress(progress, ref lastPercent, 100, "Instalación completada en tf/custom/.", $"{copiedCount} archivos copiados");
             return Result<HudInstallResult>.Success(
                 new HudInstallResult(installTarget, backupDir, copiedCount, warnings));
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex)
         {
@@ -1157,14 +1214,18 @@ public sealed class HudScreenService : IHudScreenService
         }
     }
 
-    private static async Task<int> CopyDirectoryFilesAsync(
+    private static async Task<int> CopyDirectoryFilesWithProgressAsync(
         string sourceRoot,
         string destinationRoot,
         bool skipEditorMetadata,
+        IProgress<HudExportProgress>? progress,
+        int startPercent,
+        int endPercent,
+        string baseStage,
         CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(destinationRoot);
-        var copied = 0;
+        var filesToCopy = new List<(string SourcePath, string RelativePath)>();
 
         foreach (var filePath in Directory.EnumerateFiles(sourceRoot, "*", SearchOption.AllDirectories))
         {
@@ -1183,7 +1244,24 @@ public sealed class HudScreenService : IHudScreenService
                 }
             }
 
-            var relative = Path.GetRelativePath(sourceRoot, filePath);
+            filesToCopy.Add((filePath, Path.GetRelativePath(sourceRoot, filePath)));
+        }
+
+        if (filesToCopy.Count == 0)
+        {
+            progress?.Report(new HudExportProgress(endPercent, baseStage));
+            return 0;
+        }
+
+        var copied = 0;
+        var total = filesToCopy.Count;
+        var lastReportedPercent = startPercent;
+        string? lastStage = null;
+
+        foreach (var (filePath, relative) in filesToCopy)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
             var destFile = Path.Combine(destinationRoot, relative);
             var destDir = Path.GetDirectoryName(destFile);
             if (!string.IsNullOrEmpty(destDir))
@@ -1195,9 +1273,62 @@ public sealed class HudScreenService : IHudScreenService
             await using var dst = new FileStream(destFile, FileMode.Create, FileAccess.Write, FileShare.None);
             await src.CopyToAsync(dst, cancellationToken);
             copied++;
+
+            if (progress is not null)
+            {
+                var fraction = copied / (double)total;
+                var computed = startPercent + (int)Math.Floor(fraction * (endPercent - startPercent));
+                computed = Math.Clamp(computed, lastReportedPercent, endPercent);
+                var stage = skipEditorMetadata ? ResolveCopyStage(relative) : baseStage;
+
+                if (computed > lastReportedPercent || !string.Equals(stage, lastStage, StringComparison.Ordinal) || copied == total)
+                {
+                    lastReportedPercent = computed;
+                    lastStage = stage;
+                    progress.Report(new HudExportProgress(computed, stage, relative.Replace('\\', '/')));
+                }
+            }
         }
 
         return copied;
+    }
+
+    private static string ResolveCopyStage(string relativePath)
+    {
+        var normalized = relativePath.Replace('\\', '/');
+        if (normalized.EndsWith(".res", StringComparison.OrdinalIgnoreCase) ||
+            normalized.Equals("info.vdf", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Copiando archivos .res...";
+        }
+
+        if (normalized.StartsWith("materials/", StringComparison.OrdinalIgnoreCase) ||
+            normalized.StartsWith("resource/fonts/", StringComparison.OrdinalIgnoreCase) ||
+            normalized.StartsWith("sound/", StringComparison.OrdinalIgnoreCase) ||
+            normalized.StartsWith("media/", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Procesando materiales, fuentes y sonidos...";
+        }
+
+        if (normalized.StartsWith("cfg/", StringComparison.OrdinalIgnoreCase) ||
+            normalized.StartsWith("scripts/", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Aplicando configuración y scripts...";
+        }
+
+        return "Copiando archivos del HUD...";
+    }
+
+    private static void ReportProgress(
+        IProgress<HudExportProgress>? progress,
+        ref int lastPercent,
+        int percent,
+        string stage,
+        string? detail)
+    {
+        var clamped = Math.Clamp(percent, lastPercent, 100);
+        lastPercent = clamped;
+        progress?.Report(new HudExportProgress(clamped, stage, detail));
     }
 
     private static bool IsInsideBackupsDirectory(string projectRoot, string filePath)

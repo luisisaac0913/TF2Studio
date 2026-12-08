@@ -48,7 +48,25 @@ public sealed partial class ExportHudViewModel : ObservableObject
     [NotifyCanExecuteChangedFor(nameof(ExportToFolderCommand))]
     [NotifyCanExecuteChangedFor(nameof(InstallToCustomCommand))]
     [NotifyCanExecuteChangedFor(nameof(UninstallFromCustomCommand))]
+    [NotifyCanExecuteChangedFor(nameof(BrowseTf2FolderCommand))]
+    [NotifyCanExecuteChangedFor(nameof(DetectTf2FolderCommand))]
+    [NotifyCanExecuteChangedFor(nameof(CloseCommand))]
     private bool _isBusy;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ExportToFolderCommand))]
+    [NotifyCanExecuteChangedFor(nameof(InstallToCustomCommand))]
+    [NotifyCanExecuteChangedFor(nameof(UninstallFromCustomCommand))]
+    [NotifyCanExecuteChangedFor(nameof(BrowseTf2FolderCommand))]
+    [NotifyCanExecuteChangedFor(nameof(DetectTf2FolderCommand))]
+    [NotifyCanExecuteChangedFor(nameof(CloseCommand))]
+    private bool _isExporting;
+
+    [ObservableProperty]
+    private int _exportProgressPercentage;
+
+    [ObservableProperty]
+    private string _exportProgressStage = string.Empty;
 
     public ExportHudViewModel(
         StudioProject project,
@@ -79,7 +97,9 @@ public sealed partial class ExportHudViewModel : ObservableObject
         RefreshCustomFolderInspection();
     }
 
-    [RelayCommand]
+    private bool CanModifyDirectory() => !IsBusy && !IsExporting;
+
+    [RelayCommand(CanExecute = nameof(CanModifyDirectory))]
     private async Task BrowseTf2FolderAsync()
     {
         var picked = _folderPickerService.PickFolder(
@@ -103,7 +123,7 @@ public sealed partial class ExportHudViewModel : ObservableObject
         OperationStatusText = "Ruta de Team Fortress 2 guardada en preferencias.";
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanModifyDirectory))]
     private async Task DetectTf2FolderAsync()
     {
         var info = await _tf2InstallationService.DetectAsync();
@@ -119,7 +139,7 @@ public sealed partial class ExportHudViewModel : ObservableObject
         }
     }
 
-    private bool CanExport() => !IsBusy && IsHudValidForExport;
+    private bool CanExport() => !IsBusy && !IsExporting && IsHudValidForExport;
 
     [RelayCommand(CanExecute = nameof(CanExport))]
     private async Task ExportToFolderAsync()
@@ -131,9 +151,16 @@ public sealed partial class ExportHudViewModel : ObservableObject
         }
 
         IsBusy = true;
+        IsExporting = true;
+        ExportProgressPercentage = 0;
+        ExportProgressStage = "Validando proyecto HUD...";
         try
         {
-            var result = await _hudScreenService.ExportHudAsync(_project, targetDir);
+            var result = await _hudScreenService.ExportHudAsync(
+                _project,
+                targetDir,
+                progress: CreateProgressReporter());
+            IsExporting = false;
             if (result.IsFailure)
             {
                 await _dialogService.ShowMessageAsync("Error al exportar", result.ErrorMessage!, isError: true);
@@ -146,16 +173,17 @@ public sealed partial class ExportHudViewModel : ObservableObject
                 message += "\n\nAdvertencias:\n" + string.Join("\n", result.Value.Warnings);
             }
 
-            OperationStatusText = $"Exportado a {result.Value.OutputDirectory}.";
+            OperationStatusText = $"Exportado a {result.Value.OutputDirectory} ({result.Value.FilesExported} archivos).";
             await _dialogService.ShowMessageAsync("Exportación completada", message);
         }
         finally
         {
+            IsExporting = false;
             IsBusy = false;
         }
     }
 
-    private bool CanInstall() => !IsBusy && IsHudValidForExport && !string.IsNullOrWhiteSpace(CustomDirectoryText);
+    private bool CanInstall() => !IsBusy && !IsExporting && IsHudValidForExport && !string.IsNullOrWhiteSpace(CustomDirectoryText);
 
     [RelayCommand(CanExecute = nameof(CanInstall))]
     private async Task InstallToCustomAsync()
@@ -191,9 +219,16 @@ public sealed partial class ExportHudViewModel : ObservableObject
         }
 
         IsBusy = true;
+        IsExporting = true;
+        ExportProgressPercentage = 0;
+        ExportProgressStage = "Validando proyecto HUD...";
         try
         {
-            var installResult = await _hudScreenService.InstallToCustomAsync(_project, CustomDirectoryText);
+            var installResult = await _hudScreenService.InstallToCustomAsync(
+                _project,
+                CustomDirectoryText,
+                progress: CreateProgressReporter());
+            IsExporting = false;
             if (installResult.IsFailure)
             {
                 await _dialogService.ShowMessageAsync("Error al instalar en TF2", installResult.ErrorMessage!, isError: true);
@@ -243,17 +278,18 @@ public sealed partial class ExportHudViewModel : ObservableObject
             }
 
             OperationStatusText = extraNotes.Count > 0
-                ? $"Instalado en {info.InstalledDirectory} (revisa notas de prioridad CFG)."
-                : $"Instalado en {info.InstalledDirectory}.";
+                ? $"Instalado en {info.InstalledDirectory} ({info.FilesCopied} archivos; revisa notas CFG)."
+                : $"Instalado en {info.InstalledDirectory} ({info.FilesCopied} archivos).";
             await _dialogService.ShowMessageAsync("Instalación completada", msg);
         }
         finally
         {
+            IsExporting = false;
             IsBusy = false;
         }
     }
 
-    private bool CanUninstall() => !IsBusy && IsInstalledInCustom && !string.IsNullOrWhiteSpace(CustomDirectoryText);
+    private bool CanUninstall() => !IsBusy && !IsExporting && IsInstalledInCustom && !string.IsNullOrWhiteSpace(CustomDirectoryText);
 
     [RelayCommand(CanExecute = nameof(CanUninstall))]
     private async Task UninstallFromCustomAsync()
@@ -287,8 +323,20 @@ public sealed partial class ExportHudViewModel : ObservableObject
         }
     }
 
-    [RelayCommand]
+    private bool CanClose() => !IsExporting;
+
+    [RelayCommand(CanExecute = nameof(CanClose))]
     private void Close() => CloseRequested?.Invoke(true);
+
+    private IProgress<HudExportProgress> CreateProgressReporter() =>
+        new Progress<HudExportProgress>(p =>
+        {
+            ExportProgressPercentage = p.Percentage;
+            ExportProgressStage = string.IsNullOrWhiteSpace(p.Detail)
+                ? p.Stage
+                : $"{p.Stage} ({p.Detail})";
+            OperationStatusText = $"{p.Stage} ({p.Percentage}%)";
+        });
 
     private async Task InitializeAsync()
     {

@@ -85,6 +85,16 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
     private string _statusMessage = string.Empty;
 
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(InstallToTf2DirectCommand))]
+    private bool _isInstallingToTf2;
+
+    [ObservableProperty]
+    private int _installProgressPercentage;
+
+    [ObservableProperty]
+    private string _installProgressStage = string.Empty;
+
+    [ObservableProperty]
     private bool _hasUnsavedChanges;
 
     [ObservableProperty]
@@ -2932,9 +2942,16 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         return true;
     }
 
-    [RelayCommand]
+    private bool CanInstallToTf2Direct() => !IsInstallingToTf2;
+
+    [RelayCommand(CanExecute = nameof(CanInstallToTf2Direct))]
     private async Task InstallToTf2DirectAsync()
     {
+        if (IsInstallingToTf2)
+        {
+            return;
+        }
+
         if (HasUnsavedChanges && _activeScreenDocument is not null)
         {
             var saved = await SaveCoreAsync();
@@ -2991,37 +3008,60 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
             }
         }
 
-        var installResult = await _hudScreenService.InstallToCustomAsync(Project, customDir);
-        if (installResult.IsFailure)
+        IsInstallingToTf2 = true;
+        InstallProgressPercentage = 0;
+        InstallProgressStage = "Validando proyecto HUD...";
+        try
         {
-            await _dialogService.ShowMessageAsync("Error al instalar en TF2", installResult.ErrorMessage!, isError: true);
-            return;
-        }
-
-        var info = installResult.Value!;
-        if (File.Exists(Path.Combine(info.InstalledDirectory, "cfg", "tf2studio_autoexec.cfg")))
-        {
-            var conflictReport = _hudScreenService.InspectAutoexecConflicts(customDir, Project.Name);
-            if (conflictReport.TfCfgAutoexecExists && !conflictReport.TfCfgAutoexecAlreadyExecsTf2Studio)
+            var progressReporter = new Progress<HudExportProgress>(p =>
             {
-                var addExec = await _dialogService.ConfirmActionAsync(
-                    "autoexec.cfg existente en tf/cfg/",
-                    $"Se encontró '{conflictReport.TfCfgAutoexecPath}'. ¿Deseas añadir 'exec tf2studio_autoexec' protegido con marcadores (con respaldo .bak)?");
-                if (addExec)
+                InstallProgressPercentage = p.Percentage;
+                InstallProgressStage = string.IsNullOrWhiteSpace(p.Detail)
+                    ? p.Stage
+                    : $"{p.Stage} ({p.Detail})";
+                StatusMessage = $"{p.Stage} ({p.Percentage}%)";
+            });
+
+            var installResult = await _hudScreenService.InstallToCustomAsync(
+                Project,
+                customDir,
+                progress: progressReporter);
+            IsInstallingToTf2 = false;
+            if (installResult.IsFailure)
+            {
+                await _dialogService.ShowMessageAsync("Error al instalar en TF2", installResult.ErrorMessage!, isError: true);
+                return;
+            }
+
+            var info = installResult.Value!;
+            if (File.Exists(Path.Combine(info.InstalledDirectory, "cfg", "tf2studio_autoexec.cfg")))
+            {
+                var conflictReport = _hudScreenService.InspectAutoexecConflicts(customDir, Project.Name);
+                if (conflictReport.TfCfgAutoexecExists && !conflictReport.TfCfgAutoexecAlreadyExecsTf2Studio)
                 {
-                    await _hudScreenService.EnsureTfAutoexecExecAsync(conflictReport.TfCfgAutoexecPath);
+                    var addExec = await _dialogService.ConfirmActionAsync(
+                        "autoexec.cfg existente en tf/cfg/",
+                        $"Se encontró '{conflictReport.TfCfgAutoexecPath}'. ¿Deseas añadir 'exec tf2studio_autoexec' protegido con marcadores (con respaldo .bak)?");
+                    if (addExec)
+                    {
+                        await _hudScreenService.EnsureTfAutoexecExecAsync(conflictReport.TfCfgAutoexecPath);
+                    }
                 }
             }
-        }
 
-        StatusMessage = $"HUD instalado en {info.InstalledDirectory} ({info.FilesCopied} archivos).";
-        var summary = $"HUD instalado correctamente en:\n{info.InstalledDirectory}\n\nArchivos copiados: {info.FilesCopied}";
-        if (info.Warnings.Count > 0)
+            StatusMessage = $"HUD instalado en {info.InstalledDirectory} ({info.FilesCopied} archivos).";
+            var summary = $"HUD instalado correctamente en:\n{info.InstalledDirectory}\n\nArchivos copiados: {info.FilesCopied}";
+            if (info.Warnings.Count > 0)
+            {
+                summary += "\n\nNotas y advertencias:\n" + string.Join("\n", info.Warnings);
+            }
+
+            await _dialogService.ShowMessageAsync("Instalación completada", summary);
+        }
+        finally
         {
-            summary += "\n\nNotas y advertencias:\n" + string.Join("\n", info.Warnings);
+            IsInstallingToTf2 = false;
         }
-
-        await _dialogService.ShowMessageAsync("Instalación completada", summary);
     }
 
     [RelayCommand]
