@@ -230,6 +230,31 @@ public sealed class VguiLayoutResolver
         return ((int)Math.Round(canvasCoordinate)).ToString(CultureInfo.InvariantCulture);
     }
 
+    public string ToVguiCoordinate(
+        double canvasCoordinate,
+        double containerSize,
+        double elementSize,
+        string? previousRaw,
+        bool autoAnchorByZone,
+        bool isHorizontal)
+    {
+        if (!autoAnchorByZone || !HudAnchorCalculator.IsUnanchoredFixedCoordinate(previousRaw))
+        {
+            return ToVguiCoordinate(canvasCoordinate, containerSize, elementSize, previousRaw);
+        }
+
+        if (isHorizontal)
+        {
+            var anchor = HudAnchorCalculator.SuggestAutoAnchorHorizontal(canvasCoordinate, elementSize, containerSize);
+            return HudAnchorCalculator.ConvertCoordinateToAnchor(canvasCoordinate, containerSize, anchor);
+        }
+        else
+        {
+            var anchor = HudAnchorCalculator.SuggestAutoAnchorVertical(canvasCoordinate, elementSize, containerSize);
+            return HudAnchorCalculator.ConvertCoordinateToAnchor(canvasCoordinate, containerSize, anchor);
+        }
+    }
+
     public string ToVguiSize(
         double canvasSize,
         double containerSize,

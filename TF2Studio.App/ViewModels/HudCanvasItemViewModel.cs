@@ -72,7 +72,11 @@ public sealed record HudElementSnapshot(
     bool ButtonStatesModifiedByUser = false,
     bool VisibleModifiedByUser = false,
     bool SpecialTextOrFontModifiedByUser = false,
-    bool OpacityModifiedByUser = false);
+    bool OpacityModifiedByUser = false,
+    string? PinToSibling = null,
+    string? PinToSiblingCorner = null,
+    string? PinCornerToSibling = null,
+    bool PinToSiblingModifiedByUser = false);
 
 public sealed partial class HudSubElementRenderItem : ObservableObject
 {
@@ -228,6 +232,12 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
 
     [ObservableProperty]
     private bool _hasExpandableChildren;
+
+    [ObservableProperty]
+    private bool _isOutOfBoundsInActiveAspect;
+
+    [ObservableProperty]
+    private string _outOfBoundsBadgeText = string.Empty;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(LayerIndentMargin))]
@@ -550,9 +560,11 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
         }
     }
 
-    public void CommitBoundsToModel() => CommitBoundsToModel(isMinmode: false);
+    public void CommitBoundsToModel() => CommitBoundsToModel(isMinmode: false, autoAnchorByZone: false);
 
-    public void CommitBoundsToModel(bool isMinmode)
+    public void CommitBoundsToModel(bool isMinmode) => CommitBoundsToModel(isMinmode, autoAnchorByZone: false);
+
+    public void CommitBoundsToModel(bool isMinmode, bool autoAnchorByZone)
     {
         if (Model.IsRootScreenLocked)
         {
@@ -591,12 +603,16 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
                     localX,
                     containerW,
                     CanvasWidth,
-                    Model.XPosMinmodeRaw ?? Model.XPosRaw);
+                    Model.XPosMinmodeRaw ?? Model.XPosRaw,
+                    autoAnchorByZone,
+                    isHorizontal: true);
                 Model.YPosMinmodeRaw = _layoutResolver.ToVguiCoordinate(
                     localY,
                     containerH,
                     CanvasHeight,
-                    Model.YPosMinmodeRaw ?? Model.YPosRaw);
+                    Model.YPosMinmodeRaw ?? Model.YPosRaw,
+                    autoAnchorByZone,
+                    isHorizontal: false);
                 Model.WideMinmodeRaw = _layoutResolver.ToVguiSize(
                     CanvasWidth,
                     containerW,
@@ -613,12 +629,16 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
                     localX,
                     containerW,
                     CanvasWidth,
-                    Model.XPosRaw);
+                    Model.XPosRaw,
+                    autoAnchorByZone,
+                    isHorizontal: true);
                 Model.YPosRaw = _layoutResolver.ToVguiCoordinate(
                     localY,
                     containerH,
                     CanvasHeight,
-                    Model.YPosRaw);
+                    Model.YPosRaw,
+                    autoAnchorByZone,
+                    isHorizontal: false);
                 Model.WideRaw = _layoutResolver.ToVguiSize(
                     CanvasWidth,
                     containerW,
@@ -636,6 +656,28 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
         {
             _isCommittingBounds = false;
         }
+    }
+
+    public HudOutOfBoundsResult UpdateAspectOutOfBoundsState(
+        double canvasWidth,
+        double canvasHeight,
+        string aspectShortLabel,
+        Func<HudVisualElement, HudOverlayRect?>? liveRectLookup = null)
+    {
+        var abs = HudOverlayGeometry.ResolveAbsoluteBounds(Model, liveRectLookup);
+        var isFullBackdrop = Model.IsRootScreenLocked ||
+                             (abs.X <= 0.5 && abs.Y <= 0.5 && abs.Width >= canvasWidth - 0.5 && abs.Height >= canvasHeight - 0.5);
+        var result = HudAnchorCalculator.EvaluateOutOfBounds(
+            abs,
+            canvasWidth,
+            canvasHeight,
+            Model.Visible && !Model.IsHiddenByUser,
+            isFullBackdrop,
+            aspectShortLabel);
+
+        IsOutOfBoundsInActiveAspect = result.Kind != HudOutOfBoundsKind.Inside;
+        OutOfBoundsBadgeText = result.BadgeText ?? string.Empty;
+        return result;
     }
 
     public HudElementSnapshot CaptureSnapshot() => new(
@@ -689,7 +731,11 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
         Model.ButtonStatesModifiedByUser,
         Model.VisibleModifiedByUser,
         Model.SpecialTextOrFontModifiedByUser,
-        Model.OpacityModifiedByUser);
+        Model.OpacityModifiedByUser,
+        Model.PinToSibling,
+        Model.PinToSiblingCorner,
+        Model.PinCornerToSibling,
+        Model.PinToSiblingModifiedByUser);
 
     public void ApplySnapshot(HudElementSnapshot snapshot)
     {
@@ -744,6 +790,10 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
         Model.VisibleModifiedByUser = snapshot.VisibleModifiedByUser;
         Model.SpecialTextOrFontModifiedByUser = snapshot.SpecialTextOrFontModifiedByUser;
         Model.OpacityModifiedByUser = snapshot.OpacityModifiedByUser;
+        Model.PinToSibling = snapshot.PinToSibling;
+        Model.PinToSiblingCorner = snapshot.PinToSiblingCorner;
+        Model.PinCornerToSibling = snapshot.PinCornerToSibling;
+        Model.PinToSiblingModifiedByUser = snapshot.PinToSiblingModifiedByUser;
 
         SyncFromModel();
     }

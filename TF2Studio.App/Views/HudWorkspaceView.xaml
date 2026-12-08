@@ -8,7 +8,12 @@
              xmlns:controls="clr-namespace:TF2Studio.App.Controls"
              mc:Ignorable="d"
              Focusable="True"
-             behaviors:DeleteKeyCommandBehavior.Command="{Binding DeleteSelectedElementCommand}">
+             behaviors:DeleteKeyCommandBehavior.Command="{Binding DeleteSelectedElementCommand}"
+             behaviors:CanvasKeyboardShortcutsBehavior.IsEnabled="True"
+             behaviors:CanvasKeyboardShortcutsBehavior.CopyCommand="{Binding CopySelectedElementCommand}"
+             behaviors:CanvasKeyboardShortcutsBehavior.PasteCommand="{Binding PasteElementCommand}"
+             behaviors:CanvasKeyboardShortcutsBehavior.DuplicateCommand="{Binding DuplicateSelectedElementCommand}"
+             behaviors:CanvasKeyboardShortcutsBehavior.NudgeCommand="{Binding NudgeSelectedElementCommand}">
     <UserControl.InputBindings>
         <KeyBinding Key="S" Modifiers="Control" Command="{Binding SaveCommand}" />
         <KeyBinding Key="Z" Modifiers="Control" Command="{Binding UndoCommand}" />
@@ -184,8 +189,12 @@
                             <MenuItem Header="Ajustar a guías"
                                       IsCheckable="True"
                                       IsChecked="{Binding SnapToGuidesEnabled, Mode=TwoWay}" />
+                            <MenuItem Header="Anclaje automático por zona"
+                                      IsCheckable="True"
+                                      IsChecked="{Binding AutoAnchorByZoneEnabled, Mode=TwoWay}" />
                         </MenuItem>
                         <MenuItem Header="Herramientas">
+                            <MenuItem Header="Ajustes globales del HUD..." Command="{Binding OpenGlobalSettingsCommand}" />
                             <MenuItem Header="Colores y Fuentes del HUD..." Command="{Binding OpenClientSchemeEditorCommand}" />
                             <Separator />
                             <MenuItem Header="Chat IA (Próximamente)" Command="{Binding OpenAiChatCommand}" />
@@ -221,14 +230,26 @@
                 <TabControl Style="{StaticResource UnderlineTabControlStyle}"
                             Margin="4,6,4,6">
                     <TabItem Header="Elementos">
-                        <TreeView ItemsSource="{Binding ProjectTreeRoots}"
-                                  Margin="6,6,6,6"
-                                  Background="Transparent"
-                                  BorderThickness="0"
-                                  HorizontalContentAlignment="Stretch"
-                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                  ScrollViewer.VerticalScrollBarVisibility="Auto"
-                                  behaviors:TreeViewSelectionBehavior.SelectedItemCommand="{Binding SelectTreeNodeCommand}">
+                        <Grid Margin="6,8,6,6">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="6" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <ui:TextBox Grid.Row="0"
+                                        Style="{StaticResource PaperInputTextBoxStyle}"
+                                        PlaceholderText="Filtrar pantallas..."
+                                        Text="{Binding TreeSearchText, UpdateSourceTrigger=PropertyChanged}"
+                                        ClearButtonEnabled="True" />
+
+                            <TreeView Grid.Row="2"
+                                      ItemsSource="{Binding ProjectTreeRoots}"
+                                      Background="Transparent"
+                                      BorderThickness="0"
+                                      HorizontalContentAlignment="Stretch"
+                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                      ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                      behaviors:TreeViewSelectionBehavior.SelectedItemCommand="{Binding SelectTreeNodeCommand}">
                             <TreeView.ItemContainerStyle>
                                 <Style TargetType="TreeViewItem">
                                     <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
@@ -331,6 +352,7 @@
                                 </HierarchicalDataTemplate>
                             </TreeView.ItemTemplate>
                         </TreeView>
+                        </Grid>
                     </TabItem>
 
                     <TabItem Header="Capas">
@@ -408,6 +430,11 @@
                                                                    FontSize="11"
                                                                    Foreground="{DynamicResource WarningBrush}"
                                                                    Visibility="{Binding Visible, Converter={StaticResource InverseBoolToVisibilityConverter}}" />
+                                                        <TextBlock Text="{Binding OutOfBoundsBadgeText, StringFormat=' · {0}'}"
+                                                                   FontSize="10.5"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="{DynamicResource WarningBrush}"
+                                                                   Visibility="{Binding IsOutOfBoundsInActiveAspect, Converter={StaticResource BoolToVisibilityConverter}}" />
                                                     </StackPanel>
                                                 </StackPanel>
 
@@ -1569,6 +1596,196 @@
                                        TextWrapping="Wrap"
                                        Margin="0,-4,0,10"
                                        Visibility="{Binding HasSelectedItemPositionSyncNotice, Converter={StaticResource BoolToVisibilityConverter}}" />
+                            <Border Visibility="{Binding HasSelectedItemOutOfBoundsNotice, Converter={StaticResource BoolToVisibilityConverter}}"
+                                    Background="{DynamicResource SurfaceSubCardBrush}"
+                                    BorderBrush="{DynamicResource WarningBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Padding="8,6"
+                                    Margin="0,0,0,10">
+                                <TextBlock Text="{Binding SelectedItemOutOfBoundsNotice}"
+                                           FontSize="11"
+                                           Foreground="{DynamicResource WarningBrush}"
+                                           TextWrapping="Wrap" />
+                            </Border>
+
+                            <!-- Anclaje multi-resolución (c-, r, f0, pin_to_sibling) -->
+                            <Border Background="{DynamicResource SurfaceSubCardBrush}"
+                                    BorderBrush="{DynamicResource BorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="12"
+                                    Padding="11"
+                                    Margin="0,0,0,12"
+                                    IsEnabled="{Binding SelectedItem.CanMoveOrResize, FallbackValue=False}">
+                                <StackPanel>
+                                    <DockPanel Margin="0,0,0,8">
+                                        <Border DockPanel.Dock="Right"
+                                                Background="{DynamicResource SurfaceInputBrush}"
+                                                BorderBrush="{DynamicResource BorderBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="5"
+                                                Padding="6,2"
+                                                VerticalAlignment="Center">
+                                            <TextBlock FontSize="10"
+                                                       FontFamily="Consolas"
+                                                       Foreground="{DynamicResource TextSecondaryBrush}">
+                                                <Run Text="{Binding InspectorXPosExpression, Mode=OneWay}" />
+                                                <Run Text=" / " />
+                                                <Run Text="{Binding InspectorYPosExpression, Mode=OneWay}" />
+                                            </TextBlock>
+                                        </Border>
+                                        <TextBlock Text="Anclaje multi-resolución"
+                                                   FontSize="12"
+                                                   FontWeight="SemiBold"
+                                                   TextWrapping="Wrap"
+                                                   VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource TextPrimaryBrush}"
+                                                   Margin="0,0,6,0" />
+                                    </DockPanel>
+
+                                    <Grid Margin="0,0,0,7">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="6" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Horizontal" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,3" />
+                                            <ComboBox Style="{StaticResource PaperComboBoxStyle}"
+                                                      ItemsSource="{Binding HorizontalAnchorOptions}"
+                                                      DisplayMemberPath="Label"
+                                                      SelectedValuePath="Anchor"
+                                                      SelectedValue="{Binding InspectorHorizontalAnchor, Mode=TwoWay}" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <Grid Margin="0,0,0,3">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" Text="Offset X" Style="{StaticResource MutedTextStyle}" VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="1"
+                                                           Text="{Binding InspectorXPosExpression}"
+                                                           FontFamily="Consolas"
+                                                           FontSize="10"
+                                                           Margin="4,0,0,0"
+                                                           VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource TextSecondaryBrush}" />
+                                            </Grid>
+                                            <ui:TextBox Style="{StaticResource PaperInputTextBoxStyle}"
+                                                        Text="{Binding InspectorAnchorOffsetX, UpdateSourceTrigger=LostFocus}" />
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="6" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Vertical" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,3" />
+                                            <ComboBox Style="{StaticResource PaperComboBoxStyle}"
+                                                      ItemsSource="{Binding VerticalAnchorOptions}"
+                                                      DisplayMemberPath="Label"
+                                                      SelectedValuePath="Anchor"
+                                                      SelectedValue="{Binding InspectorVerticalAnchor, Mode=TwoWay}" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <Grid Margin="0,0,0,3">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" Text="Offset Y" Style="{StaticResource MutedTextStyle}" VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="1"
+                                                           Text="{Binding InspectorYPosExpression}"
+                                                           FontFamily="Consolas"
+                                                           FontSize="10"
+                                                           Margin="4,0,0,0"
+                                                           VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource TextSecondaryBrush}" />
+                                            </Grid>
+                                            <ui:TextBox Style="{StaticResource PaperInputTextBoxStyle}"
+                                                        Text="{Binding InspectorAnchorOffsetY, UpdateSourceTrigger=LostFocus}" />
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="8" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <CheckBox Grid.Column="0"
+                                                  Content="Ancho f0"
+                                                  IsChecked="{Binding InspectorIsFullWidth, Mode=TwoWay}"
+                                                  ToolTip="{Binding InspectorWideExpression, StringFormat='wide: {0}'}"
+                                                  Foreground="{DynamicResource TextPrimaryBrush}" />
+                                        <CheckBox Grid.Column="2"
+                                                  Content="Alto f0"
+                                                  IsChecked="{Binding InspectorIsFullHeight, Mode=TwoWay}"
+                                                  ToolTip="{Binding InspectorTallExpression, StringFormat='tall: {0}'}"
+                                                  Foreground="{DynamicResource TextPrimaryBrush}" />
+                                    </Grid>
+
+                                    <TextBlock Text="Anclar a hermano (pin_to_sibling)" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,3" />
+                                    <Grid Margin="0,0,0,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="6" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <ComboBox Grid.Column="0"
+                                                  Style="{StaticResource PaperComboBoxStyle}"
+                                                  ItemsSource="{Binding AvailableSiblingTargets}"
+                                                  SelectedValue="{Binding InspectorPinToSibling, Mode=TwoWay}"
+                                                  Text="{Binding InspectorPinToSibling, UpdateSourceTrigger=LostFocus}"
+                                                  IsEditable="True" />
+                                        <ui:Button Grid.Column="2"
+                                                   Style="{StaticResource SecondaryActionButtonStyle}"
+                                                   Content="Quitar"
+                                                   Command="{Binding ClearPinToSiblingCommand}"
+                                                   IsEnabled="{Binding HasPinToSibling}"
+                                                   Padding="10,6"
+                                                   FontSize="11.5"
+                                                   ToolTip="Quitar pin_to_sibling del elemento" />
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,6"
+                                          Visibility="{Binding HasPinToSibling, Converter={StaticResource BoolToVisibilityConverter}}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="6" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Esq. hermano" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,3" />
+                                            <ComboBox Style="{StaticResource PaperComboBoxStyle}"
+                                                      ItemsSource="{Binding PinCornerOptions}"
+                                                      DisplayMemberPath="Label"
+                                                      SelectedValuePath="CornerCode"
+                                                      SelectedValue="{Binding InspectorPinToSiblingCorner, Mode=TwoWay}" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="Esq. propia" Style="{StaticResource MutedTextStyle}" Margin="0,0,0,3" />
+                                            <ComboBox Style="{StaticResource PaperComboBoxStyle}"
+                                                      ItemsSource="{Binding PinCornerOptions}"
+                                                      DisplayMemberPath="Label"
+                                                      SelectedValuePath="CornerCode"
+                                                      SelectedValue="{Binding InspectorPinCornerToSibling, Mode=TwoWay}" />
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <CheckBox IsChecked="{Binding AutoAnchorByZoneEnabled, Mode=TwoWay}"
+                                              VerticalContentAlignment="Top">
+                                        <TextBlock Text="Anclaje automático por zona al soltar"
+                                                   TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                                   FontSize="11.5" />
+                                    </CheckBox>
+                                </StackPanel>
+                            </Border>
 
                             <StackPanel Visibility="{Binding InspectorSupportsText, Converter={StaticResource BoolToVisibilityConverter}}">
                                 <TextBlock Text="Texto" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,5" />
