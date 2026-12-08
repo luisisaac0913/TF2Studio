@@ -234,10 +234,36 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
     private bool _hasExpandableChildren;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasOffscreenOrZeroBadge))]
+    [NotifyPropertyChangedFor(nameof(ShowOutOfBoundsAspectBadge))]
     private bool _isOutOfBoundsInActiveAspect;
 
     [ObservableProperty]
     private string _outOfBoundsBadgeText = string.Empty;
+
+    public bool IsExplicitlyOffscreenOrPreviewed =>
+        Model.IsPreviewingOffscreenContainer || Model.IsExplicitlyOffscreenCoordinate;
+
+    public bool IsExplicitlyZeroSized => Model.IsExplicitlyZeroSized;
+
+    public string OffscreenOrZeroBadgeText
+    {
+        get
+        {
+            var isOffscreen = IsExplicitlyOffscreenOrPreviewed;
+            var isZero = IsExplicitlyZeroSized;
+            return (isOffscreen, isZero) switch
+            {
+                (true, true) => "fuera de pantalla · tamaño 0",
+                (true, false) => "fuera de pantalla",
+                (false, true) => "tamaño 0",
+                _ => string.Empty
+            };
+        }
+    }
+
+    public bool HasOffscreenOrZeroBadge => !string.IsNullOrEmpty(OffscreenOrZeroBadgeText);
+    public bool ShowOutOfBoundsAspectBadge => IsOutOfBoundsInActiveAspect && !IsExplicitlyOffscreenOrPreviewed;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(LayerIndentMargin))]
@@ -491,6 +517,11 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
             OnPropertyChanged(nameof(HiddenOutlineBrush));
             OnPropertyChanged(nameof(HiddenPreviewBadgeText));
             OnPropertyChanged(nameof(LayerVisibilityIcon));
+            OnPropertyChanged(nameof(IsExplicitlyOffscreenOrPreviewed));
+            OnPropertyChanged(nameof(IsExplicitlyZeroSized));
+            OnPropertyChanged(nameof(OffscreenOrZeroBadgeText));
+            OnPropertyChanged(nameof(HasOffscreenOrZeroBadge));
+            OnPropertyChanged(nameof(ShowOutOfBoundsAspectBadge));
         }
         finally
         {
@@ -677,6 +708,11 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
 
         IsOutOfBoundsInActiveAspect = result.Kind != HudOutOfBoundsKind.Inside;
         OutOfBoundsBadgeText = result.BadgeText ?? string.Empty;
+        OnPropertyChanged(nameof(IsExplicitlyOffscreenOrPreviewed));
+        OnPropertyChanged(nameof(IsExplicitlyZeroSized));
+        OnPropertyChanged(nameof(OffscreenOrZeroBadgeText));
+        OnPropertyChanged(nameof(HasOffscreenOrZeroBadge));
+        OnPropertyChanged(nameof(ShowOutOfBoundsAspectBadge));
         return result;
     }
 

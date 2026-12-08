@@ -1,5 +1,7 @@
+using System.IO;
 using System.Windows;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Win32;
 using TF2Studio.Application.Interfaces;
 using TF2Studio.Core.DTOs;
 using TF2Studio.Core.Entities;
@@ -178,6 +180,24 @@ public sealed class WpfDialogService : IDialogService
         }
 
         return Task.CompletedTask;
+    }
+
+    public string? SelectFolder(string? title = null, string? initialDirectory = null)
+    {
+        var dialog = new OpenFolderDialog
+        {
+            Title = title ?? "Seleccionar carpeta de HUD",
+            Multiselect = false
+        };
+
+        if (!string.IsNullOrWhiteSpace(initialDirectory) && Directory.Exists(initialDirectory))
+        {
+            dialog.InitialDirectory = initialDirectory;
+        }
+
+        var owner = System.Windows.Application.Current?.MainWindow;
+        var accepted = owner is not null ? dialog.ShowDialog(owner) : dialog.ShowDialog();
+        return accepted == true ? dialog.FolderName : null;
     }
 }
 

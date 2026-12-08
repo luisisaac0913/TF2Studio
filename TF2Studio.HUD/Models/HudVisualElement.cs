@@ -254,6 +254,30 @@ public sealed class HudVisualElement
     public bool IsAddedByEditor { get; set; }
     public bool IsMaterializedByEditor { get; set; }
     public bool IsHiddenByUser { get; set; }
+    public bool IsPreviewingOffscreenContainer { get; set; }
+    public bool IsGameMenuPreviewButton { get; set; }
+
+    public bool IsExplicitlyZeroSized =>
+        IsZeroDimensionToken(WideRaw) || IsZeroDimensionToken(TallRaw);
+
+    public bool IsExplicitlyOffscreenCoordinate =>
+        IsFarOffscreenToken(XPosRaw) ||
+        IsFarOffscreenToken(YPosRaw) ||
+        IsFarOffscreenNumber(CanvasX) ||
+        IsFarOffscreenNumber(CanvasY);
+
+    private static bool IsZeroDimensionToken(string? raw) =>
+        !string.IsNullOrWhiteSpace(raw) &&
+        double.TryParse(raw.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var value) &&
+        value <= 0.01;
+
+    private static bool IsFarOffscreenToken(string? raw) =>
+        !string.IsNullOrWhiteSpace(raw) &&
+        double.TryParse(raw.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var value) &&
+        IsFarOffscreenNumber(value);
+
+    private static bool IsFarOffscreenNumber(double value) =>
+        value >= 2000.0 || value <= -2000.0;
     public bool BoundsModifiedByUser { get; set; }
     public bool BgColorModifiedByUser { get; set; }
     public bool ButtonStatesModifiedByUser { get; set; }
@@ -322,6 +346,12 @@ public sealed class HudVisualElement
         HudControlCapabilityResolver.Resolve(this, hasScreenChildren);
 
     public VdfBlockNode? SourceBlock { get; set; }
+
+    /// <summary>
+    /// Bloque combinado procedente de la cadena #base cuando el archivo hijo sobreescribe parcialmente un elemento.
+    /// Permite comparar qué propiedades siguen heredadas para no aplanar la herencia al guardar.
+    /// </summary>
+    public VdfBlockNode? BaseMergedBlock { get; set; }
 
     /// <summary>
     /// Bloque combinado opcional de plantilla externa (#base + tarjeta) para previsualizar subelementos

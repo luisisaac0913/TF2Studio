@@ -29,6 +29,10 @@ public sealed record AutoexecConflictReport(
 
 public interface IHudScreenService
 {
+    string? ResolveScreenFilePath(StudioProject project, HudScreenDefinition definition);
+
+    HudProjectDiagnosticsReport InspectProjectDiagnostics(StudioProject project);
+
     Task<Result<HudScreenDocument>> LoadScreenAsync(
         StudioProject project,
         HudScreenDefinition definition,
@@ -130,6 +134,26 @@ public sealed class HudScreenService : IHudScreenService
         _screenParser = screenParser;
     }
 
+    public string? ResolveScreenFilePath(StudioProject project, HudScreenDefinition definition)
+    {
+        if (project is null || string.IsNullOrWhiteSpace(project.RootDirectory) || !Directory.Exists(project.RootDirectory))
+        {
+            return null;
+        }
+
+        return ResolveScreenCandidate(project.RootDirectory, definition)?.FullPath;
+    }
+
+    public HudProjectDiagnosticsReport InspectProjectDiagnostics(StudioProject project)
+    {
+        if (project is null || string.IsNullOrWhiteSpace(project.RootDirectory))
+        {
+            return new HudProjectDiagnosticsReport(false, null, [], [], [], []);
+        }
+
+        return HudImportDiagnostics.InspectProject(project.RootDirectory, _vdfParser);
+    }
+
     public Task<Result<HudScreenDocument>> LoadScreenAsync(
         StudioProject project,
         HudScreenDefinition definition,
@@ -137,13 +161,19 @@ public sealed class HudScreenService : IHudScreenService
     {
         try
         {
-            var fullPath = Path.GetFullPath(Path.Combine(project.RootDirectory, definition.RelativePath));
+            var resolved = ResolveScreenCandidate(project.RootDirectory, definition);
+            var fullPath = resolved?.FullPath
+                ?? Path.GetFullPath(Path.Combine(project.RootDirectory, definition.RelativePath));
+            var effectiveRelPath = resolved?.RelativePath ?? definition.RelativePath;
+            var usedEquivalent = resolved?.UsedEquivalent == true;
+
             if (!File.Exists(fullPath))
             {
                 TryCopyFromBundledTemplate(definition.RelativePath, fullPath);
             }
 
-            if (HudScreenParser.RequiresHudLayoutFile(definition.RelativePath))
+            if (HudScreenParser.RequiresHudLayoutFile(effectiveRelPath) ||
+                HudScreenParser.RequiresHudLayoutFile(definition.RelativePath))
             {
                 var hudLayoutPath = Path.GetFullPath(Path.Combine(project.RootDirectory, "scripts", "hudlayout.res"));
                 if (!File.Exists(hudLayoutPath))
@@ -159,7 +189,21 @@ public sealed class HudScreenService : IHudScreenService
                     $"No se encontró el archivo '{definition.RelativePath}' en el proyecto."));
             }
 
-            var doc = _screenParser.ParseFile(definition, fullPath);
+            var effectiveDefinition = string.Equals(effectiveRelPath, definition.RelativePath, StringComparison.OrdinalIgnoreCase)
+                ? definition
+                : definition with { RelativePath = effectiveRelPath };
+
+            var doc = _screenParser.ParseFile(effectiveDefinition, fullPath, project.RootDirectory);
+            if (usedEquivalent)
+            {
+                var eqNotice = $"Pantalla resuelta mediante archivo equivalente '{effectiveRelPath}' (en lugar de '{definition.RelativePath}').";
+                if (!doc.Warnings.Contains(eqNotice, StringComparer.Ordinal))
+                {
+                    doc.Warnings.Insert(0, eqNotice);
+                }
+            }
+
+            HudImportDiagnostics.AppendScreenAnimationNotices(doc, project.RootDirectory);
             return Task.FromResult(Result<HudScreenDocument>.Success(doc));
         }
         catch (Exception ex)
@@ -247,7 +291,10 @@ public sealed class HudScreenService : IHudScreenService
 
             foreach (var element in screenDocument.Elements)
             {
-                _screenParser.SyncElementToVdf(screenDocument, element);
+                if (!element.IsInheritedFromBase || element.HasAnyUserEdits)
+                {
+                    _screenParser.SyncElementToVdf(screenDocument, element);
+                }
             }
 
             var serialized = _vdfSerializer.Serialize(screenDocument.VdfDocument);
@@ -568,9 +615,8 @@ public sealed class HudScreenService : IHudScreenService
         {
             var infoContent = await File.ReadAllTextAsync(infoVdfPath, cancellationToken);
             var infoDoc = _vdfParser.Parse(infoContent);
-            var root = infoDoc.FirstRootBlock;
-            var uiVersion = root?.GetPropertyValue("ui_version");
-            if (!string.Equals(uiVersion?.Trim(), "3", StringComparison.Ordinal))
+            var uiVersion = HudImportDiagnostics.ExtractUiVersionFromInfoVdf(infoDoc);
+            if (!string.Equals(uiVersion, "3", StringComparison.Ordinal))
             {
                 return new HudExportValidationResult(
                     false,
@@ -1225,6 +1271,130 @@ public sealed class HudScreenService : IHudScreenService
         }
 
         return null;
+    }
+
+    private sealed record ResolvedScreenCandidate(string FullPath, string RelativePath, bool UsedEquivalent);
+
+    private static ResolvedScreenCandidate? ResolveScreenCandidate(string projectRoot, HudScreenDefinition definition)
+    {
+        if (string.IsNullOrWhiteSpace(projectRoot) || !Directory.Exists(projectRoot))
+        {
+            return null;
+        }
+
+        var fullRoot = Path.GetFullPath(projectRoot);
+        var exactPath = Path.GetFullPath(Path.Combine(fullRoot, definition.RelativePath));
+        if (File.Exists(exactPath))
+        {
+            return new ResolvedScreenCandidate(exactPath, definition.RelativePath, UsedEquivalent: false);
+        }
+
+        foreach (var altRel in GetKnownEquivalentRelativePaths(definition.Id))
+        {
+            var altFull = Path.GetFullPath(Path.Combine(fullRoot, altRel.Replace('/', Path.DirectorySeparatorChar)));
+            if (File.Exists(altFull))
+            {
+                return new ResolvedScreenCandidate(altFull, altRel, UsedEquivalent: true);
+            }
+        }
+
+        var targetFileName = Path.GetFileName(definition.RelativePath);
+        if (string.IsNullOrWhiteSpace(targetFileName))
+        {
+            return null;
+        }
+
+        var matchingFiles = Directory
+            .EnumerateFiles(fullRoot, targetFileName, SearchOption.AllDirectories)
+            .Where(path => !IsInsideBackupsDirectory(fullRoot, path))
+            .Select(path => (Full: path, Rel: Path.GetRelativePath(fullRoot, path).Replace('\\', '/')))
+            .OrderBy(entry => GetEquivalentPathPriority(entry.Rel))
+            .ThenBy(entry => entry.Rel.Count(c => c == '/'))
+            .ThenBy(entry => entry.Rel, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (matchingFiles.Count > 0)
+        {
+            var best = matchingFiles[0];
+            return new ResolvedScreenCandidate(best.Full, best.Rel, UsedEquivalent: true);
+        }
+
+        // Respaldo adicional: si algún .res comunitario incluye #base hacia esta pantalla
+        var resourceDir = Path.Combine(fullRoot, "resource");
+        if (Directory.Exists(resourceDir))
+        {
+            foreach (var resFile in Directory.EnumerateFiles(resourceDir, "*.res", SearchOption.AllDirectories)
+                         .OrderBy(p => p.Length)
+                         .ThenBy(p => p, StringComparer.OrdinalIgnoreCase))
+            {
+                if (IsInsideBackupsDirectory(fullRoot, resFile))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    var headLines = File.ReadLines(resFile).Take(20);
+                    foreach (var line in headLines)
+                    {
+                        if (line.TrimStart().StartsWith("#base", StringComparison.OrdinalIgnoreCase) &&
+                            line.Contains(targetFileName, StringComparison.OrdinalIgnoreCase))
+                        {
+                            var rel = Path.GetRelativePath(fullRoot, resFile).Replace('\\', '/');
+                            return new ResolvedScreenCandidate(resFile, rel, UsedEquivalent: true);
+                        }
+                    }
+                }
+                catch
+                {
+                    // Ignorar error de lectura individual.
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static IReadOnlyList<string> GetKnownEquivalentRelativePaths(string screenId) =>
+        screenId.ToLowerInvariant() switch
+        {
+            "loading_dialog" => ["resource/ui/loadingdialog.res", "resource/loadingdialognobanner.res", "resource/ui/loadingdialognobanner.res"],
+            "store" => ["resource/ui/econ/store/v1/storepanel.res", "resource/ui/econ/storepanel.res", "resource/ui/storepanel.res"],
+            "inventory" => ["resource/ui/backpackpanel.res"],
+            "in_game_chat" => ["resource/ui/hudchat.res"],
+            "item_effect_meter" =>
+            [
+                "resource/ui/huditemeffectmeter_pyro.res",
+                "resource/ui/huditemeffectmeter_demoman.res",
+                "resource/ui/huditemeffectmeter_scout.res",
+                "resource/ui/huditemeffectmeter_sniper.res"
+            ],
+            _ => []
+        };
+
+    private static int GetEquivalentPathPriority(string relPath)
+    {
+        if (relPath.StartsWith("resource/ui/", StringComparison.OrdinalIgnoreCase))
+        {
+            return 0;
+        }
+
+        if (relPath.StartsWith("resource/", StringComparison.OrdinalIgnoreCase))
+        {
+            return 1;
+        }
+
+        if (relPath.StartsWith("scripts/", StringComparison.OrdinalIgnoreCase))
+        {
+            return 2;
+        }
+
+        if (relPath.StartsWith("customizations/", StringComparison.OrdinalIgnoreCase))
+        {
+            return 3;
+        }
+
+        return 4;
     }
 }
 

@@ -32,7 +32,7 @@ public sealed class LoadProjectUseCase
             return Result<LoadedProject>.Failure("Project.EmptyPath", "Selecciona un archivo o carpeta de proyecto.");
         }
 
-        var trimmed = fileOrDirectoryPath.Trim();
+        var trimmed = fileOrDirectoryPath.Trim().Trim('"');
 
         if (Directory.Exists(trimmed))
         {
@@ -89,13 +89,27 @@ public sealed class LoadProjectUseCase
             return await LoadProjectFileAsync(existingProjectFile, cancellationToken);
         }
 
-        var hasInfoVdf = File.Exists(Path.Combine(fullDirectory, "info.vdf"));
-        var hasResourceUi = Directory.Exists(Path.Combine(fullDirectory, "resource", "ui"));
-        if (!hasInfoVdf && !hasResourceUi)
+        if (!IsRecognizedHudDirectory(fullDirectory))
         {
-            return Result<LoadedProject>.Failure(
-                "Project.InvalidHudFolder",
-                "La carpeta seleccionada no contiene un archivo .tf2studio.json ni una estructura válida de HUD de TF2 (info.vdf o resource/ui).");
+            // Tolerar carpetas contenedoras únicas al descomprimir HUDs comunitarios (p. ej. budhud-master/budhud/info.vdf)
+            var nestedHudCandidate = TryFindSingleNestedHudRoot(fullDirectory);
+            if (nestedHudCandidate is not null)
+            {
+                fullDirectory = nestedHudCandidate;
+                existingProjectFile = Directory
+                    .EnumerateFiles(fullDirectory, "*.tf2studio.json", SearchOption.TopDirectoryOnly)
+                    .FirstOrDefault();
+                if (existingProjectFile is not null)
+                {
+                    return await LoadProjectFileAsync(existingProjectFile, cancellationToken);
+                }
+            }
+            else
+            {
+                return Result<LoadedProject>.Failure(
+                    "Project.InvalidHudFolder",
+                    "La carpeta seleccionada no contiene un archivo .tf2studio.json ni una estructura válida de HUD de TF2 (info.vdf, resource/ui, scripts/ o customizations/).");
+            }
         }
 
         var folderName = new DirectoryInfo(fullDirectory).Name;
@@ -124,6 +138,31 @@ public sealed class LoadProjectUseCase
 
         await _recentProjectsStore.UpsertAsync(RecentEntryMapper.ToRecentEntry(project, now), cancellationToken);
         return Result<LoadedProject>.Success(new LoadedProject(project, WasImportedFromHudFolder: true));
+    }
+
+    private static bool IsRecognizedHudDirectory(string directoryPath) =>
+        File.Exists(Path.Combine(directoryPath, "info.vdf")) ||
+        Directory.Exists(Path.Combine(directoryPath, "resource", "ui")) ||
+        File.Exists(Path.Combine(directoryPath, "resource", "clientscheme.res")) ||
+        File.Exists(Path.Combine(directoryPath, "scripts", "hudlayout.res")) ||
+        Directory.Exists(Path.Combine(directoryPath, "customizations"));
+
+    private static string? TryFindSingleNestedHudRoot(string parentDirectory)
+    {
+        try
+        {
+            var hudChildren = Directory
+                .EnumerateDirectories(parentDirectory, "*", SearchOption.TopDirectoryOnly)
+                .Where(IsRecognizedHudDirectory)
+                .Take(2)
+                .ToList();
+
+            return hudChildren.Count == 1 ? Path.GetFullPath(hudChildren[0]) : null;
+        }
+        catch
+        {
+            return null;
+        }
     }
 }
 

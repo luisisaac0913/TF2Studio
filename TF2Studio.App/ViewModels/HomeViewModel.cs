@@ -122,6 +122,18 @@ public sealed partial class HomeViewModel : ObservableObject
     }
 
     [RelayCommand]
+    private async Task ImportHudFolderAsync()
+    {
+        var selectedFolder = _dialogService.SelectFolder("Seleccionar carpeta de HUD de TF2 (p. ej. toonhud, budhud, jullxhud)");
+        if (string.IsNullOrWhiteSpace(selectedFolder))
+        {
+            return;
+        }
+
+        await OpenPathAsync(selectedFolder);
+    }
+
+    [RelayCommand]
     private async Task OpenProjectItemAsync(RecentProjectItemViewModel? item)
     {
         if (item is null)

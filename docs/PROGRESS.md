@@ -711,3 +711,31 @@ Implementación completa de la Rama 2 de `docs/PLAN_SIGUIENTE_NIVEL.md`:
 - Nuevas pruebas unitarias en `TF2Studio.Tests/Phase26MultiResAnchorsAndUxTests.cs` (cálculo/conversión/conservación de anclajes `c-`/`r`/`f0`, anclaje automático por zona, detección de desborde entre `16:9` y `4:3`, `pin_to_sibling` explícito, limpieza persistente de `pin_to_sibling` / `pin_corner`, preservación de tamaño compacto `210×25` en `ClassLabel` de `backpackpanel.res` al desvincular sin expandir a `480`, y duplicación `+10 px` con serialización de nueva clave).
 - `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **0 advertencias, 0 errores**.
 - `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **214/214 pruebas superadas** (`0` con error, `0` omitidas).
+
+---
+
+## Fase 27 — Importación Robusta de HUDs de Terceros (`feat/qa-tf2-e-importacion-huds`, Fase 3)
+
+### Cambios realizados
+
+- [x] **Resolución recursiva, precedencia real y preservación de herencia `#base` (`VdfParser.cs`, `HudVisualElement.cs`, `HudScreenDocument.cs`, `HudScreenParser.cs`):**
+  - Añadido soporte de BOM UTF-8 (`\uFEFF`) en trivia de `VdfParser` y propiedades `BaseMergedBlock`, `HudRootDirectory` y `Warnings` en los modelos de documento.
+  - Ampliado `HudScreenParser.CollectBaseBlocks` con resolución recursiva hasta `MaxBaseDepth = 32`, rutas relativas con `../` y subcarpetas personalizadas (`custom_overrides/`, `../../resource/ui/custom/...`), respaldo automático desde `HudRootDirectory` y `Templates/DefaultTF2/`, exclusión segura de directivas/bloques de plataformas ajenas (`[$OSX]`, `[$LINUX]`, `[$X360]`) en lectura manteniendo la directiva intacta al guardar.
+  - Añadida detección explícita de ciclos `#base` (`A → B → A`) mediante pila activa por ruta canónica (evitando bucles infinitos sin falsos positivos en grafos en diamante) con avisos no bloqueantes y soporte de precedencia real (`archivo hijo > último #base > primer #base`) mediante fusión recursiva de propiedades y subbloques (`MergeVdfBlockForPreview`).
+  - Protegido el guardado *lossless* en `SyncElementToVdf` y `HudScreenService.SaveScreenAsync` (`ShouldWriteOverrideProperty` y omisión de elementos heredados sin cambios del usuario) para no aplanar herencia ni copiar propiedades de `#base` dentro de archivos hijos que solo definen overrides parciales.
+- [x] **Tolerancia a HUDs comunitarios, `info.vdf` y animaciones (`LoadProjectUseCase.cs`, `HudImportDiagnostics.cs`, `HudScreenService.cs`, `HudWorkspaceViewModel.cs`, `HudWorkspaceView.xaml`):**
+  - `LoadProjectUseCase` tolera carpetas con `info.vdf` comunitario (comentarios, claves extra, `ui_version "2"` / `"3"` o faltante), apertura directa de `info.vdf` usando su carpeta contenedora como raíz, `customizations/`, `scripts/hudlayout.res`, `resource/clientscheme.res` y envoltorios simples de archivos comprimidos (`budhud-main/budhud/`).
+  - Añadido selector nativo de carpetas (`IDialogService.SelectFolder` con `Microsoft.Win32.OpenFolderDialog` en `WpfDialogService`) junto a acciones separadas **Abrir proyecto** (`.tf2studio.json` / `info.vdf`) e **Importar carpeta de HUD...** (`ImportHudFolderCommand`) en `HomeView.xaml`, `HomeViewModel.cs`, `HudWorkspaceView.xaml` (menú `Archivo`) y `HudWorkspaceViewModel.cs`.
+  - Resolución equivalente en `HudScreenService` (`ResolveScreenCandidate` / `ResolveScreenFilePath`) para pantallas ubicadas en variantes (`store/v1/storepanel.res`, `resource/ui/custom/...`, `customizations/...`, `loadingdialognobanner.res`, o archivos con `#base` equivalente) sin lanzar excepciones.
+  - Nuevo inspector `HudImportDiagnostics` para reportar de forma no bloqueante animaciones personalizadas (`scripts/hudanimations_*.txt`, `hudanimations_manifest.txt`), subcarpetas comunitarias, `#base` en `clientscheme.res`, directivas no estándar y avisos de pantalla dentro de un banner colapsable en Blanco y Negro en `HudWorkspaceView.xaml` y en `StatusMessage`.
+- [x] **Previsualización real de contenedores ocultos/desplazados y menú principal estilo `jullxhud` (`HudVisualElement.cs`, `HudScreenParser.cs`, `HudCanvasItemViewModel.cs`, `HudWorkspaceViewModel.cs`, `HudWorkspaceView.xaml`):**
+  - Contenedores en `scripts/hudlayout.res` o hermanos desplazados fuera de pantalla (`9999` / `99999`) o con `wide "0"` / `tall "0"` / `visible "0"` (`HudMenuSpyDisguise`, `HudMenuEngyBuild`, `HudMenuEngyDestroy`): se previsualizan centrados en `DefaultContainerBounds` (también al alternar `minmode` y proporciones) para renderizar todos sus hijos en el lienzo manteniendo `99999`/`0` intactos en disco al guardar si el usuario no mueve el contenedor.
+  - Previsualización en solo lectura de botones de `resource/gamemenu.res` estilizados con `MainMenuOverride.Button_KV` (`button_x_offset`, `button_y`, `button_y_delta`) y respaldo visual de consola (`materials/console/background*.vtf` via `MainMenuBackdropImageSource`) cuando `mainmenuoverride.res` omite `Background`, sin materializar bloques artificiales al guardar.
+  - Badges discretos en **Capas** (`· fuera de pantalla`, `· tamaño 0`, `· fuera de pantalla · tamaño 0`) para controles movidos a `9999` o tamaño `0`.
+
+### Verificación
+
+- `HomeView.xaml` y `HudWorkspaceView.xaml` verificados con UTF-8 con BOM (`BOM=True`).
+- Nuevas pruebas unitarias en `TF2Studio.Tests/Phase27ThirdPartyHudImportTests.cs` con fixtures estilo **ToonHUD**, **budhud** y **jullxhud** (`#base` multinivel con `../` y subcarpetas personalizadas, detección de ciclos `#base`, precedencia `hijo > último #base > primer #base` + guardado *lossless* sin aplanar herencia, apertura directa desde `info.vdf`, importación tolerante con `info.vdf` comunitario, `customizations/`, `scripts/hudanimations_budhud.txt` y variantes, previsualización centrada de `HudMenuSpyDisguise` en `99999`/`0×0` preservando `hudlayout.res`, y síntesis `GameMenu.res` + `Button_KV` + badges `9999`/`0` en `mainmenuoverride.res`).
+- `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **0 advertencias, 0 errores**.
+- `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **221/221 pruebas superadas** (`0` con error, `0` omitidas).
