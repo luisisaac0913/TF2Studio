@@ -924,3 +924,24 @@ Implementación completa de la Rama 2 de `docs/PLAN_SIGUIENTE_NIVEL.md`:
 - Actualizadas aserciones en `TF2Studio.Tests/Phase17LockHideAndTopBarTests.cs` y ampliado `TF2Studio.Tests/Phase30FindAGameLoadingScreenTests.cs` (`5` casos cubriendo jerarquía `-2 < -1 < 0`, preservación tras editar `mainmenuoverride.res` y exclusión `build_menu_360/` + `disguise_menu_360/`).
 - `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **0 advertencias, 0 errores**.
 - `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **250/250 pruebas superadas** (`0` con error, `0` omitidas).
+
+---
+
+## Fase 36 — Barra de Progreso Visual en Instalación y Exportación (`feat/progreso-instalacion-y-exportacion`)
+
+### Cambios realizados
+
+- [x] **Modelo y reporte real de progreso (`HudScreenService.cs`):**
+  - Añadido `HudExportProgress` (`Percentage` `0–100`, `Stage`, `Detail`) y extendidos `IHudScreenService.ExportHudAsync` e `IHudScreenService.InstallToCustomAsync` con parámetro opcional `IProgress<HudExportProgress>? progress = null`.
+  - Ejecutadas la validación, respaldo en `Backups/`, copia por archivos (`.res`, `materials/`, `resource/fonts/`, `sound/`, `cfg/`, `scripts/`) y limpieza/migración `sv_pure` en segundo plano (`Task.Run`) emitiendo porcentajes monótonos reales de `0` a `100` sin bloquear la UI.
+- [x] **Barra de progreso Blanco y Negro en `ExportHudWindow` y `HudWorkspaceView` (`Controls.xaml`, `ExportHudViewModel.cs`, `ExportHudWindow.xaml`, `HudWorkspaceViewModel.cs`, `HudWorkspaceView.xaml`):**
+  - Añadido `MonoProgressBarStyle` en [Controls.xaml](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.App/Themes/Controls.xaml) usando exclusivamente `{DynamicResource}` (`SurfaceInputBrush`, `BorderBrush`, `AccentBrush`).
+  - Añadidas `IsExporting`, `ExportProgressPercentage` y `ExportProgressStage` en [ExportHudViewModel.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.App/ViewModels/ExportHudViewModel.cs) con tarjeta de progreso en [ExportHudWindow.xaml](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.App/Views/ExportHudWindow.xaml), deshabilitando todos los botones de acción durante la operación y mostrando el resumen/ruta instalada al terminar.
+  - Añadidas `IsInstallingToTf2`, `InstallProgressPercentage` y `InstallProgressStage` en [HudWorkspaceViewModel.cs](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.App/ViewModels/HudWorkspaceViewModel.cs) bloqueando doble clic en `InstallToTf2DirectCommand`, junto con el indicador flotante discreto en [HudWorkspaceView.xaml](file:///C:/Users/luisi/source/repos/TF2Studio/TF2Studio.App/Views/HudWorkspaceView.xaml).
+
+### Verificación
+
+- Verificado **UTF-8 con BOM (`BOM=True`)** en `Controls.xaml`, `ExportHudWindow.xaml` y `HudWorkspaceView.xaml`.
+- Añadidas pruebas unitarias en `TF2Studio.Tests/Phase33ExportInstallProgressTests.cs` (`3` casos cubriendo avance monótono `0–100` en exportación, instalación nueva y sobrescritura con `Backups/`, y verificación de vistas XAML con BOM).
+- `dotnet build TF2Studio.slnx --no-restore --disable-build-servers -m:1`: **0 advertencias, 0 errores**.
+- `dotnet test TF2Studio.slnx --no-build --disable-build-servers -m:1`: **253/253 pruebas superadas** (`0` con error, `0` omitidas).
