@@ -49,5 +49,6 @@ public sealed record HudInstallResult(
     string InstalledDirectory,
     string? BackupDirectory,
     int FilesCopied,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings,
+    int SkippedUnchangedCount = 0);
 

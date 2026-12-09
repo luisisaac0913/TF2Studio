@@ -16,6 +16,7 @@ public sealed partial class ExportHudViewModel : ObservableObject
     private readonly IHudScreenService _hudScreenService;
     private readonly ITf2InstallationService _tf2InstallationService;
     private readonly IFolderPickerService _folderPickerService;
+    private readonly IFilePickerService _filePickerService;
     private readonly IDialogService _dialogService;
 
     [ObservableProperty]
@@ -46,21 +47,41 @@ public sealed partial class ExportHudViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ExportToFolderCommand))]
+    [NotifyCanExecuteChangedFor(nameof(ExportToZipCommand))]
     [NotifyCanExecuteChangedFor(nameof(InstallToCustomCommand))]
     [NotifyCanExecuteChangedFor(nameof(UninstallFromCustomCommand))]
     [NotifyCanExecuteChangedFor(nameof(BrowseTf2FolderCommand))]
     [NotifyCanExecuteChangedFor(nameof(DetectTf2FolderCommand))]
     [NotifyCanExecuteChangedFor(nameof(CloseCommand))]
+    [NotifyPropertyChangedFor(nameof(CanChangeExportOptions))]
     private bool _isBusy;
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ExportToFolderCommand))]
+    [NotifyCanExecuteChangedFor(nameof(ExportToZipCommand))]
     [NotifyCanExecuteChangedFor(nameof(InstallToCustomCommand))]
     [NotifyCanExecuteChangedFor(nameof(UninstallFromCustomCommand))]
     [NotifyCanExecuteChangedFor(nameof(BrowseTf2FolderCommand))]
     [NotifyCanExecuteChangedFor(nameof(DetectTf2FolderCommand))]
     [NotifyCanExecuteChangedFor(nameof(CloseCommand))]
+    [NotifyPropertyChangedFor(nameof(CanChangeExportOptions))]
     private bool _isExporting;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DifferentialSummaryText))]
+    private bool _useDifferentialExport = true;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DifferentialSummaryText))]
+    private int _differentialTotalFiles;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DifferentialSummaryText))]
+    private int _differentialIncludedFiles;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DifferentialSummaryText))]
+    private int _differentialSkippedFiles;
 
     [ObservableProperty]
     private int _exportProgressPercentage;
@@ -73,12 +94,14 @@ public sealed partial class ExportHudViewModel : ObservableObject
         IHudScreenService hudScreenService,
         ITf2InstallationService tf2InstallationService,
         IFolderPickerService folderPickerService,
+        IFilePickerService filePickerService,
         IDialogService dialogService)
     {
         _project = project;
         _hudScreenService = hudScreenService;
         _tf2InstallationService = tf2InstallationService;
         _folderPickerService = folderPickerService;
+        _filePickerService = filePickerService;
         _dialogService = dialogService;
 
         _ = InitializeAsync();
@@ -87,6 +110,21 @@ public sealed partial class ExportHudViewModel : ObservableObject
     public event Action<bool>? CloseRequested;
 
     public string ProjectName => _project.Name;
+    public bool CanChangeExportOptions => !IsBusy && !IsExporting;
+    public string DifferentialSummaryText
+    {
+        get
+        {
+            if (DifferentialTotalFiles <= 0)
+            {
+                return "Analizando archivos del proyecto respecto a DefaultTF2...";
+            }
+
+            return UseDifferentialExport
+                ? $"{DifferentialIncludedFiles} archivos modificados/propios · {DifferentialSkippedFiles} sin cambios omitidos"
+                : $"{DifferentialTotalFiles} archivos completos · {DifferentialSkippedFiles} sin cambios disponibles para omitir";
+        }
+    }
     public string InstallTargetPreview => string.IsNullOrWhiteSpace(CustomDirectoryText)
         ? $"tf/custom/{_project.Name}/"
         : Path.Combine(CustomDirectoryText, _project.Name);
@@ -159,7 +197,8 @@ public sealed partial class ExportHudViewModel : ObservableObject
             var result = await _hudScreenService.ExportHudAsync(
                 _project,
                 targetDir,
-                progress: CreateProgressReporter());
+                progress: CreateProgressReporter(),
+                differentialOnly: UseDifferentialExport);
             IsExporting = false;
             if (result.IsFailure)
             {
@@ -168,13 +207,74 @@ public sealed partial class ExportHudViewModel : ObservableObject
             }
 
             var message = $"HUD exportado en:\n{result.Value!.OutputDirectory}\n\nArchivos copiados: {result.Value.FilesExported}";
+            if (UseDifferentialExport)
+            {
+                message += $"\nSin cambios omitidos: {result.Value.SkippedUnchangedCount}";
+            }
+
             if (result.Value.Warnings.Count > 0)
             {
                 message += "\n\nAdvertencias:\n" + string.Join("\n", result.Value.Warnings);
             }
 
-            OperationStatusText = $"Exportado a {result.Value.OutputDirectory} ({result.Value.FilesExported} archivos).";
+            OperationStatusText = UseDifferentialExport
+                ? $"Exportado a {result.Value.OutputDirectory} ({result.Value.FilesExported} archivos · {result.Value.SkippedUnchangedCount} omitidos)."
+                : $"Exportado a {result.Value.OutputDirectory} ({result.Value.FilesExported} archivos).";
             await _dialogService.ShowMessageAsync("Exportación completada", message);
+        }
+        finally
+        {
+            IsExporting = false;
+            IsBusy = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanExport))]
+    private async Task ExportToZipAsync()
+    {
+        var targetZip = _filePickerService.PickSaveZipFile(
+            $"{_project.Name}.zip",
+            title: "Exportar HUD como archivo .zip compartible");
+        if (string.IsNullOrWhiteSpace(targetZip))
+        {
+            return;
+        }
+
+        IsBusy = true;
+        IsExporting = true;
+        ExportProgressPercentage = 0;
+        ExportProgressStage = "Validando proyecto HUD...";
+        try
+        {
+            var result = await _hudScreenService.ExportHudToZipAsync(
+                _project,
+                targetZip,
+                progress: CreateProgressReporter(),
+                differentialOnly: UseDifferentialExport);
+            IsExporting = false;
+            if (result.IsFailure)
+            {
+                await _dialogService.ShowMessageAsync("Error al exportar .zip", result.ErrorMessage!, isError: true);
+                return;
+            }
+
+            var message = $"Archivo .zip generado en:\n{result.Value!.OutputDirectory}\n\n" +
+                          $"Carpeta raíz dentro del paquete: {_project.Name}/\n" +
+                          $"Archivos empaquetados: {result.Value.FilesExported}";
+            if (UseDifferentialExport)
+            {
+                message += $"\nSin cambios omitidos: {result.Value.SkippedUnchangedCount}";
+            }
+
+            if (result.Value.Warnings.Count > 0)
+            {
+                message += "\n\nAdvertencias:\n" + string.Join("\n", result.Value.Warnings);
+            }
+
+            OperationStatusText = UseDifferentialExport
+                ? $"Paquete .zip creado en {result.Value.OutputDirectory} ({result.Value.FilesExported} archivos · {result.Value.SkippedUnchangedCount} omitidos)."
+                : $"Paquete .zip creado en {result.Value.OutputDirectory} ({result.Value.FilesExported} archivos).";
+            await _dialogService.ShowMessageAsync("Paquete .zip completado", message);
         }
         finally
         {
@@ -227,7 +327,8 @@ public sealed partial class ExportHudViewModel : ObservableObject
             var installResult = await _hudScreenService.InstallToCustomAsync(
                 _project,
                 CustomDirectoryText,
-                progress: CreateProgressReporter());
+                progress: CreateProgressReporter(),
+                differentialOnly: UseDifferentialExport);
             IsExporting = false;
             if (installResult.IsFailure)
             {
@@ -266,6 +367,11 @@ public sealed partial class ExportHudViewModel : ObservableObject
             }
 
             var msg = $"HUD instalado correctamente en:\n{info.InstalledDirectory}\n\nArchivos copiados: {info.FilesCopied}";
+            if (UseDifferentialExport)
+            {
+                msg += $"\nSin cambios omitidos: {info.SkippedUnchangedCount}";
+            }
+
             if (!string.IsNullOrEmpty(info.BackupDirectory))
             {
                 msg += $"\nCopia de seguridad previa guardada en:\n{info.BackupDirectory}";
@@ -350,7 +456,13 @@ public sealed partial class ExportHudViewModel : ObservableObject
             ? string.Join("\n", validation.Warnings)
             : string.Empty;
 
+        var diffSummary = await Task.Run(() => _hudScreenService.InspectDifferentialExport(_project));
+        DifferentialTotalFiles = diffSummary.TotalExportableFiles;
+        DifferentialIncludedFiles = diffSummary.IncludedFiles;
+        DifferentialSkippedFiles = diffSummary.SkippedUnchangedFiles;
+
         ExportToFolderCommand.NotifyCanExecuteChanged();
+        ExportToZipCommand.NotifyCanExecuteChanged();
         InstallToCustomCommand.NotifyCanExecuteChanged();
 
         await DetectTf2FolderAsync();

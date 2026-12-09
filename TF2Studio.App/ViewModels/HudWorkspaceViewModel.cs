@@ -3244,7 +3244,8 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
             var installResult = await _hudScreenService.InstallToCustomAsync(
                 Project,
                 customDir,
-                progress: progressReporter);
+                progress: progressReporter,
+                differentialOnly: true);
             IsInstallingToTf2 = false;
             if (installResult.IsFailure)
             {
@@ -3268,8 +3269,8 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
                 }
             }
 
-            StatusMessage = $"HUD instalado en {info.InstalledDirectory} ({info.FilesCopied} archivos).";
-            var summary = $"HUD instalado correctamente en:\n{info.InstalledDirectory}\n\nArchivos copiados: {info.FilesCopied}";
+            StatusMessage = $"HUD instalado en {info.InstalledDirectory} ({info.FilesCopied} archivos · {info.SkippedUnchangedCount} sin cambios omitidos).";
+            var summary = $"HUD instalado correctamente en:\n{info.InstalledDirectory}\n\nArchivos copiados: {info.FilesCopied}\nSin cambios omitidos: {info.SkippedUnchangedCount}";
             if (info.Warnings.Count > 0)
             {
                 summary += "\n\nNotas y advertencias:\n" + string.Join("\n", info.Warnings);
@@ -3387,6 +3388,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
             _hudScreenService,
             _tf2InstallationService,
             _folderPickerService,
+            _filePickerService,
             _dialogService);
 
         await _dialogService.ShowExportHudDialogAsync(exportVm);
