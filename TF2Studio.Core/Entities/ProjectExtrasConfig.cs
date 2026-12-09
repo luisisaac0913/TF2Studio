@@ -14,6 +14,7 @@ public sealed class ProjectExtrasConfig
     public GameplayExtrasSettings Gameplay { get; set; } = new();
     public CrosshairSettings Crosshair { get; set; } = new();
     public MenuMediaSettings MenuMedia { get; set; } = new();
+    public HudAnimationsSettings Animations { get; set; } = new();
 
     public ProjectExtrasConfig Clone() => new()
     {
@@ -22,7 +23,8 @@ public sealed class ProjectExtrasConfig
         Controls = Controls.Clone(),
         Gameplay = Gameplay.Clone(),
         Crosshair = Crosshair.Clone(),
-        MenuMedia = MenuMedia.Clone()
+        MenuMedia = MenuMedia.Clone(),
+        Animations = Animations.Clone()
     };
 }
 
@@ -237,6 +239,224 @@ public sealed class MenuMediaSettings
         SkipStartupVideo = SkipStartupVideo,
         CustomStartupVideoPath = CustomStartupVideoPath,
         CustomMenuMusicPath = CustomMenuMusicPath
+    };
+}
+
+public enum HudAnimationInterpolation
+{
+    Linear,
+    Accel,
+    Deaccel
+}
+
+public enum HudAnimationStateKind
+{
+    LowHealth,
+    Overheal,
+    LowAmmo,
+    MedicCharged
+}
+
+public sealed class HudAnimationStateSettings
+{
+    public bool Enabled { get; set; }
+    public string TargetFgColorRgba { get; set; } = "255 255 255 255";
+    public string BaseFgColorRgba { get; set; } = "235 226 202 255";
+    public bool AnimateBgColor { get; set; }
+    public string TargetBgColorRgba { get; set; } = "0 0 0 0";
+    public string BaseBgColorRgba { get; set; } = "0 0 0 0";
+    public bool AnimateAlpha { get; set; } = true;
+    public int MinAlpha { get; set; } = 140;
+    public int MaxAlpha { get; set; } = 255;
+    public double PulseDurationSeconds { get; set; } = 0.4;
+    public HudAnimationInterpolation Interpolation { get; set; } = HudAnimationInterpolation.Linear;
+
+    public HudAnimationStateSettings Clone() => new()
+    {
+        Enabled = Enabled,
+        TargetFgColorRgba = TargetFgColorRgba,
+        BaseFgColorRgba = BaseFgColorRgba,
+        AnimateBgColor = AnimateBgColor,
+        TargetBgColorRgba = TargetBgColorRgba,
+        BaseBgColorRgba = BaseBgColorRgba,
+        AnimateAlpha = AnimateAlpha,
+        MinAlpha = MinAlpha,
+        MaxAlpha = MaxAlpha,
+        PulseDurationSeconds = PulseDurationSeconds,
+        Interpolation = Interpolation
+    };
+
+    public static HudAnimationStateSettings CreateDefault(HudAnimationStateKind kind) => kind switch
+    {
+        HudAnimationStateKind.LowHealth => new HudAnimationStateSettings
+        {
+            Enabled = false,
+            TargetFgColorRgba = "117 107 94 255",
+            BaseFgColorRgba = "117 107 94 255",
+            AnimateBgColor = false,
+            TargetBgColorRgba = "0 0 0 0",
+            BaseBgColorRgba = "0 0 0 0",
+            AnimateAlpha = true,
+            MinAlpha = 0,
+            MaxAlpha = 255,
+            PulseDurationSeconds = 0.25,
+            Interpolation = HudAnimationInterpolation.Linear
+        },
+        HudAnimationStateKind.Overheal => new HudAnimationStateSettings
+        {
+            Enabled = false,
+            TargetFgColorRgba = "117 107 94 255",
+            BaseFgColorRgba = "117 107 94 255",
+            AnimateBgColor = false,
+            TargetBgColorRgba = "0 0 0 0",
+            BaseBgColorRgba = "0 0 0 0",
+            AnimateAlpha = true,
+            MinAlpha = 0,
+            MaxAlpha = 255,
+            PulseDurationSeconds = 0.4,
+            Interpolation = HudAnimationInterpolation.Linear
+        },
+        HudAnimationStateKind.LowAmmo => new HudAnimationStateSettings
+        {
+            Enabled = false,
+            TargetFgColorRgba = "235 226 202 255",
+            BaseFgColorRgba = "235 226 202 255",
+            AnimateBgColor = false,
+            TargetBgColorRgba = "0 0 0 0",
+            BaseBgColorRgba = "0 0 0 0",
+            AnimateAlpha = true,
+            MinAlpha = 0,
+            MaxAlpha = 255,
+            PulseDurationSeconds = 0.25,
+            Interpolation = HudAnimationInterpolation.Linear
+        },
+        HudAnimationStateKind.MedicCharged => new HudAnimationStateSettings
+        {
+            Enabled = false,
+            TargetFgColorRgba = "46 43 42 255",
+            BaseFgColorRgba = "235 226 202 255",
+            AnimateBgColor = false,
+            TargetBgColorRgba = "0 0 0 0",
+            BaseBgColorRgba = "0 0 0 0",
+            AnimateAlpha = false,
+            MinAlpha = 255,
+            MaxAlpha = 255,
+            PulseDurationSeconds = 0.6,
+            Interpolation = HudAnimationInterpolation.Linear
+        },
+        _ => new HudAnimationStateSettings()
+    };
+
+    public static HudAnimationStateSettings CreateSuggestedVisible(HudAnimationStateKind kind) => kind switch
+    {
+        HudAnimationStateKind.LowHealth => new HudAnimationStateSettings
+        {
+            Enabled = true,
+            TargetFgColorRgba = "255 48 48 255",
+            BaseFgColorRgba = "235 226 202 255",
+            AnimateBgColor = false,
+            TargetBgColorRgba = "0 0 0 0",
+            BaseBgColorRgba = "0 0 0 0",
+            AnimateAlpha = true,
+            MinAlpha = 0,
+            MaxAlpha = 255,
+            PulseDurationSeconds = 0.35,
+            Interpolation = HudAnimationInterpolation.Linear
+        },
+        HudAnimationStateKind.Overheal => new HudAnimationStateSettings
+        {
+            Enabled = true,
+            TargetFgColorRgba = "96 224 255 255",
+            BaseFgColorRgba = "235 226 202 255",
+            AnimateBgColor = false,
+            TargetBgColorRgba = "0 0 0 0",
+            BaseBgColorRgba = "0 0 0 0",
+            AnimateAlpha = true,
+            MinAlpha = 0,
+            MaxAlpha = 255,
+            PulseDurationSeconds = 0.45,
+            Interpolation = HudAnimationInterpolation.Linear
+        },
+        HudAnimationStateKind.LowAmmo => new HudAnimationStateSettings
+        {
+            Enabled = true,
+            TargetFgColorRgba = "255 120 30 255",
+            BaseFgColorRgba = "235 226 202 255",
+            AnimateBgColor = false,
+            TargetBgColorRgba = "0 0 0 0",
+            BaseBgColorRgba = "0 0 0 0",
+            AnimateAlpha = true,
+            MinAlpha = 0,
+            MaxAlpha = 255,
+            PulseDurationSeconds = 0.35,
+            Interpolation = HudAnimationInterpolation.Linear
+        },
+        HudAnimationStateKind.MedicCharged => new HudAnimationStateSettings
+        {
+            Enabled = true,
+            TargetFgColorRgba = "100 255 150 255",
+            BaseFgColorRgba = "235 226 202 255",
+            AnimateBgColor = false,
+            TargetBgColorRgba = "0 0 0 0",
+            BaseBgColorRgba = "0 0 0 0",
+            AnimateAlpha = false,
+            MinAlpha = 255,
+            MaxAlpha = 255,
+            PulseDurationSeconds = 0.50,
+            Interpolation = HudAnimationInterpolation.Linear
+        },
+        _ => new HudAnimationStateSettings { Enabled = true }
+    };
+}
+
+public sealed class HudAnimationsSettings
+{
+    public HudAnimationStateSettings LowHealth { get; set; } = HudAnimationStateSettings.CreateDefault(HudAnimationStateKind.LowHealth);
+    public HudAnimationStateSettings Overheal { get; set; } = HudAnimationStateSettings.CreateDefault(HudAnimationStateKind.Overheal);
+    public HudAnimationStateSettings LowAmmo { get; set; } = HudAnimationStateSettings.CreateDefault(HudAnimationStateKind.LowAmmo);
+    public HudAnimationStateSettings MedicCharged { get; set; } = HudAnimationStateSettings.CreateDefault(HudAnimationStateKind.MedicCharged);
+
+    public HudAnimationStateSettings GetState(HudAnimationStateKind kind) => kind switch
+    {
+        HudAnimationStateKind.LowHealth => LowHealth,
+        HudAnimationStateKind.Overheal => Overheal,
+        HudAnimationStateKind.LowAmmo => LowAmmo,
+        HudAnimationStateKind.MedicCharged => MedicCharged,
+        _ => LowHealth
+    };
+
+    public void SetState(HudAnimationStateKind kind, HudAnimationStateSettings value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        switch (kind)
+        {
+            case HudAnimationStateKind.LowHealth:
+                LowHealth = value;
+                break;
+            case HudAnimationStateKind.Overheal:
+                Overheal = value;
+                break;
+            case HudAnimationStateKind.LowAmmo:
+                LowAmmo = value;
+                break;
+            case HudAnimationStateKind.MedicCharged:
+                MedicCharged = value;
+                break;
+        }
+    }
+
+    public bool HasAnyEnabled =>
+        LowHealth.Enabled ||
+        Overheal.Enabled ||
+        LowAmmo.Enabled ||
+        MedicCharged.Enabled;
+
+    public HudAnimationsSettings Clone() => new()
+    {
+        LowHealth = LowHealth.Clone(),
+        Overheal = Overheal.Clone(),
+        LowAmmo = LowAmmo.Clone(),
+        MedicCharged = MedicCharged.Clone()
     };
 }
 

@@ -1,13 +1,16 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.IO;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using TF2Studio.Application.Interfaces;
 using TF2Studio.Core.Entities;
 using TF2Studio.HUD.Materials;
 using TF2Studio.HUD.Models;
+using TF2Studio.HUD.Scheme;
 using TF2Studio.HUD.Services;
 using TF2Studio.HUD.Vdf;
 using TF2Studio.Models.Parsing;
@@ -16,10 +19,14 @@ namespace TF2Studio.App.ViewModels;
 
 public sealed record GameCrosshairOption(string Label, string FileValue);
 
+public sealed record AnimationInterpolationOption(string Label, HudAnimationInterpolation Value);
+
+public sealed record SchemeColorPresetOption(string Key, string DisplayLabel, string RgbaValue);
+
 /// <summary>
-/// ViewModel de la ventana Proyecto (Sonidos, Viewmodels/Visual, Sensibilidad por clase, Miras y Resumen CFG).
+/// ViewModel de la ventana Proyecto (Sonidos, Viewmodels/Visual, Sensibilidad por clase, Miras, Fondos, Animaciones y Resumen CFG).
 /// </summary>
-public sealed partial class ProjectExtrasViewModel : ObservableObject
+public sealed partial class ProjectExtrasViewModel : ObservableObject, IDisposable
 {
     private static readonly IReadOnlyDictionary<string, string> ClassDisplayNames =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -40,6 +47,8 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
     private readonly Tf2AudioAssetService _audioAssetService;
     private readonly TransparentViewmodelService _transparentViewmodelService;
     private readonly HudCrosshairService _hudCrosshairService;
+    private readonly HudAnimationsService _hudAnimationsService;
+    private readonly ClientSchemeService _schemeService;
     private readonly MenuBackgroundService _menuBackgroundService;
     private readonly StartupAndMusicService _startupAndMusicService;
     private readonly IImageDecodeService _imageDecodeService;
@@ -50,6 +59,9 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
     private readonly ITf2InstallationService? _tf2InstallationService;
     private readonly VdfDocument? _openHudLayoutDocument;
     private readonly HudScreenDocument? _openMainMenuScreen;
+    private readonly VdfDocument? _clientSchemeDocument;
+    private readonly DispatcherTimer? _animationPreviewTimer;
+    private readonly Stopwatch _animationPreviewClock = new();
 
     private readonly ProjectExtrasConfig _workingConfig;
     private readonly Dictionary<Tf2AudioSlot, byte[]> _defaultVpkAudioCache = [];
@@ -263,7 +275,54 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
     [ObservableProperty]
     private string _menuMusicStatusText = "Música original de TF2";
 
-    // --- Pestaña 6: Resumen CFG ---
+    // --- Pestaña 6: Animaciones de estado ---
+    [ObservableProperty]
+    private HudAnimationStateCardViewModel? _selectedAnimationState;
+
+    [ObservableProperty]
+    private SchemeColorPresetOption? _selectedTargetFgPreset;
+
+    [ObservableProperty]
+    private SchemeColorPresetOption? _selectedBaseFgPreset;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AnimationPreviewToggleLabel))]
+    private bool _isAnimationPreviewPlaying = true;
+
+    [ObservableProperty]
+    private bool _isSimulatingStopState;
+
+    [ObservableProperty]
+    private Brush _animationPreviewFgBrush = new SolidColorBrush(Color.FromRgb(117, 107, 94));
+
+    [ObservableProperty]
+    private Brush _animationPreviewBgBrush = Brushes.Transparent;
+
+    [ObservableProperty]
+    private Brush _animationPreviewOverlayBrush = new SolidColorBrush(Color.FromRgb(255, 0, 0));
+
+    [ObservableProperty]
+    private Brush _animationPreviewReserveBrush = new SolidColorBrush(Color.FromRgb(235, 226, 202));
+
+    [ObservableProperty]
+    private double _animationPreviewOpacity = 1.0;
+
+    [ObservableProperty]
+    private double _animationPreviewOverlayOpacity = 0.85;
+
+    [ObservableProperty]
+    private double _animationPreviewScale = 1.0;
+
+    [ObservableProperty]
+    private double _animationPreviewOverlayScale = 1.05;
+
+    [ObservableProperty]
+    private string _animationPreviewPhaseLabel = "Pulso en vivo (Original TF2)";
+
+    [ObservableProperty]
+    private string _animationScriptPreview = string.Empty;
+
+    // --- Pestaña 7: Resumen CFG ---
     [ObservableProperty]
     private string _selectedCfgFileName = "cfg/tf2studio_base.cfg";
 
@@ -286,13 +345,18 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
         VdfDocument? openHudLayoutDocument = null,
         HudScreenDocument? openMainMenuScreen = null,
         int initialTabIndex = 0,
-        ITf2InstallationService? tf2InstallationService = null)
+        ITf2InstallationService? tf2InstallationService = null,
+        HudAnimationsService? hudAnimationsService = null,
+        ClientSchemeService? schemeService = null,
+        VdfDocument? clientSchemeDocument = null)
     {
         _project = project;
         _projectRepository = projectRepository;
         _audioAssetService = audioAssetService;
         _transparentViewmodelService = transparentViewmodelService;
         _hudCrosshairService = hudCrosshairService;
+        _hudAnimationsService = hudAnimationsService ?? new HudAnimationsService();
+        _schemeService = schemeService ?? new ClientSchemeService();
         _menuBackgroundService = menuBackgroundService;
         _startupAndMusicService = startupAndMusicService;
         _imageDecodeService = imageDecodeService;
@@ -303,17 +367,37 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
         _tf2InstallationService = tf2InstallationService;
         _openHudLayoutDocument = openHudLayoutDocument;
         _openMainMenuScreen = openMainMenuScreen;
+        _clientSchemeDocument = clientSchemeDocument;
 
         _workingConfig = (project.Extras ?? new ProjectExtrasConfig()).Clone();
         _workingConfig.Controls.EnsureAllClassesPresent();
-        _selectedTabIndex = Math.Clamp(initialTabIndex, 0, 5);
+        _workingConfig.Animations ??= new HudAnimationsSettings();
+        if (!string.IsNullOrWhiteSpace(_project.RootDirectory) && Directory.Exists(_project.RootDirectory))
+        {
+            _hudAnimationsService.LoadFromProject(_project.RootDirectory, _workingConfig.Animations, _clientSchemeDocument);
+        }
 
+        _selectedTabIndex = NormalizeAllowedTabIndex(initialTabIndex);
+
+        PopulateSchemeColorPresets();
         LoadFieldsFromWorkingConfig();
         RefreshAudioStatus();
         RefreshMenuMediaStatus();
         RefreshCrosshairSwatches();
         RefreshCfgPreview();
+        RefreshAnimationPreviewFrame();
+        RefreshAnimationScriptPreview();
         _ = LoadDefaultTf2AudioAvailabilityAsync();
+
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher is not null)
+        {
+            _animationPreviewTimer = new DispatcherTimer(DispatcherPriority.Normal, dispatcher)
+            {
+                Interval = TimeSpan.FromMilliseconds(20)
+            };
+            _animationPreviewTimer.Tick += (_, _) => RefreshAnimationPreviewFrame();
+        }
     }
 
     public event Action<bool>? CloseRequested;
@@ -363,7 +447,18 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
         ? "Música original de TF2"
         : Path.GetFileName(CustomMenuMusicPath);
     public ObservableCollection<ClassOverrideItemViewModel> ClassItems { get; } = [];
+    public ObservableCollection<HudAnimationStateCardViewModel> AnimationStateItems { get; } = [];
+    public ObservableCollection<SchemeColorPresetOption> SchemeColorPresets { get; } = [];
     public ObservableCollection<string> CfgFileNames { get; } = [];
+
+    public IReadOnlyList<AnimationInterpolationOption> AnimationInterpolationOptions { get; } =
+    [
+        new("Linear (uniforme)", HudAnimationInterpolation.Linear),
+        new("Accel (acelera)", HudAnimationInterpolation.Accel),
+        new("Deaccel (desacelera)", HudAnimationInterpolation.Deaccel)
+    ];
+
+    public string AnimationPreviewToggleLabel => IsAnimationPreviewPlaying ? "❚❚ Pausar" : "▶ Reproducir";
 
     public IReadOnlyList<string> CrosshairGlyphPresets { get; } = ["+", "·", "o", "x", "⊕", "¤"];
 
@@ -407,6 +502,23 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
     }
 
     partial void OnSelectedCfgFileNameChanged(string value) => UpdateSelectedCfgContent();
+
+    private const int AnimationsTabIndex = 5;
+
+    private static int NormalizeAllowedTabIndex(int tabIndex)
+    {
+        var clamped = Math.Clamp(tabIndex, 0, 6);
+        return clamped == AnimationsTabIndex ? 0 : clamped;
+    }
+
+    partial void OnSelectedTabIndexChanged(int value)
+    {
+        // Pestaña Animaciones deshabilitada temporalmente: evitar que quede seleccionada al abrir o navegar.
+        if (value == AnimationsTabIndex)
+        {
+            SelectedTabIndex = 0;
+        }
+    }
 
     partial void OnHitsoundEnabledChanged(bool value) => RefreshCfgPreview();
     partial void OnHitsoundVolumeChanged(double value) => RefreshCfgPreview();
@@ -492,6 +604,157 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
         {
             GameCrosshairColor = picked;
         }
+    }
+
+    partial void OnSelectedAnimationStateChanged(HudAnimationStateCardViewModel? value)
+    {
+        SelectedTargetFgPreset = null;
+        SelectedBaseFgPreset = null;
+        RefreshAnimationPreviewFrame();
+        RefreshAnimationScriptPreview();
+    }
+
+    partial void OnSelectedTargetFgPresetChanged(SchemeColorPresetOption? value)
+    {
+        if (value is not null && SelectedAnimationState is not null)
+        {
+            SelectedAnimationState.TargetFgColorRgba = value.RgbaValue;
+        }
+    }
+
+    partial void OnSelectedBaseFgPresetChanged(SchemeColorPresetOption? value)
+    {
+        if (value is not null && SelectedAnimationState is not null)
+        {
+            SelectedAnimationState.BaseFgColorRgba = value.RgbaValue;
+        }
+    }
+
+    partial void OnIsSimulatingStopStateChanged(bool value) => RefreshAnimationPreviewFrame();
+
+    [RelayCommand]
+    private async Task PickAnimationTargetFgColorAsync()
+    {
+        if (SelectedAnimationState is null)
+        {
+            return;
+        }
+
+        var picked = await _dialogService.ShowColorPickerDialogAsync(SelectedAnimationState.TargetFgColorRgba);
+        if (!string.IsNullOrWhiteSpace(picked))
+        {
+            SelectedAnimationState.TargetFgColorRgba = picked;
+        }
+    }
+
+    [RelayCommand]
+    private async Task PickAnimationBaseFgColorAsync()
+    {
+        if (SelectedAnimationState is null)
+        {
+            return;
+        }
+
+        var picked = await _dialogService.ShowColorPickerDialogAsync(SelectedAnimationState.BaseFgColorRgba);
+        if (!string.IsNullOrWhiteSpace(picked))
+        {
+            SelectedAnimationState.BaseFgColorRgba = picked;
+        }
+    }
+
+    [RelayCommand]
+    private async Task PickAnimationTargetBgColorAsync()
+    {
+        if (SelectedAnimationState is null)
+        {
+            return;
+        }
+
+        var picked = await _dialogService.ShowColorPickerDialogAsync(SelectedAnimationState.TargetBgColorRgba);
+        if (!string.IsNullOrWhiteSpace(picked))
+        {
+            SelectedAnimationState.TargetBgColorRgba = picked;
+        }
+    }
+
+    [RelayCommand]
+    private async Task PickAnimationBaseBgColorAsync()
+    {
+        if (SelectedAnimationState is null)
+        {
+            return;
+        }
+
+        var picked = await _dialogService.ShowColorPickerDialogAsync(SelectedAnimationState.BaseBgColorRgba);
+        if (!string.IsNullOrWhiteSpace(picked))
+        {
+            SelectedAnimationState.BaseBgColorRgba = picked;
+        }
+    }
+
+    [RelayCommand]
+    private void ResetSelectedAnimationState()
+    {
+        if (SelectedAnimationState is null)
+        {
+            return;
+        }
+
+        var tfDefault = _hudAnimationsService.CreateDefaultState(SelectedAnimationState.Kind);
+        tfDefault.AnimateBgColor = false;
+        tfDefault.TargetBgColorRgba = "0 0 0 0";
+        tfDefault.BaseBgColorRgba = "0 0 0 0";
+        SelectedAnimationState.ApplyFromModel(tfDefault);
+        OnAnimationStateMutated();
+        StatusMessage = $"Animación '{SelectedAnimationState.Title}' restaurada al comportamiento original de TF2.";
+    }
+
+    [RelayCommand]
+    private void ApplySuggestedPulseColors()
+    {
+        if (SelectedAnimationState is null)
+        {
+            return;
+        }
+
+        SelectedAnimationState.ApplySuggestedVisiblePreset();
+        OnAnimationStateMutated();
+        StatusMessage = $"Aplicados colores de alto contraste visibles en juego para '{SelectedAnimationState.Title}'.";
+    }
+
+    [RelayCommand]
+    private void ResetAllAnimationStates()
+    {
+        var defaults = _hudAnimationsService.LoadDefaultsFromTemplate();
+        foreach (var item in AnimationStateItems)
+        {
+            var tfState = defaults.GetState(item.Kind);
+            tfState.AnimateBgColor = false;
+            tfState.TargetBgColorRgba = "0 0 0 0";
+            tfState.BaseBgColorRgba = "0 0 0 0";
+            item.ApplyFromModel(tfState);
+        }
+
+        OnAnimationStateMutated();
+        StatusMessage = "Todas las animaciones restauradas al original de TF2.";
+    }
+
+    [RelayCommand]
+    private void ToggleAnimationPreview()
+    {
+        IsAnimationPreviewPlaying = !IsAnimationPreviewPlaying;
+        if (IsAnimationPreviewPlaying)
+        {
+            _animationPreviewClock.Start();
+            _animationPreviewTimer?.Start();
+        }
+        else
+        {
+            _animationPreviewTimer?.Stop();
+            _animationPreviewClock.Stop();
+        }
+
+        RefreshAnimationPreviewFrame();
     }
 
     [RelayCommand]
@@ -811,6 +1074,16 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
                 return;
             }
 
+            var animationsResult = await _hudAnimationsService.ApplyAsync(
+                _project,
+                _project.Extras.Animations,
+                _clientSchemeDocument);
+            if (animationsResult.IsFailure)
+            {
+                await _dialogService.ShowMessageAsync("Error en Animaciones del HUD", animationsResult.ErrorMessage!, isError: true);
+                return;
+            }
+
             RgbaImage? bgRgba = _pendingBackgroundImage is not null
                 ? new RgbaImage(_pendingBackgroundImage.Width, _pendingBackgroundImage.Height, _pendingBackgroundImage.RgbaPixels)
                 : null;
@@ -885,8 +1158,21 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
     [RelayCommand]
     private void Cancel()
     {
+        StopAnimationPreviewTimer();
         _audioPreviewService.Stop();
         CloseRequested?.Invoke(false);
+    }
+
+    public void Dispose()
+    {
+        StopAnimationPreviewTimer();
+        _audioPreviewService.Stop();
+    }
+
+    private void StopAnimationPreviewTimer()
+    {
+        _animationPreviewTimer?.Stop();
+        _animationPreviewClock.Stop();
     }
 
     private async Task ImportSoundAsync(Tf2AudioSlot slot)
@@ -1186,6 +1472,24 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
                 RefreshCfgPreview);
             ClassItems.Add(itemVm);
         }
+
+        AnimationStateItems.Clear();
+        var animSettings = _workingConfig.Animations ?? new HudAnimationsSettings();
+        foreach (var kind in new[]
+        {
+            HudAnimationStateKind.LowHealth,
+            HudAnimationStateKind.Overheal,
+            HudAnimationStateKind.LowAmmo,
+            HudAnimationStateKind.MedicCharged
+        })
+        {
+            AnimationStateItems.Add(new HudAnimationStateCardViewModel(
+                kind,
+                animSettings.GetState(kind),
+                OnAnimationStateMutated));
+        }
+
+        SelectedAnimationState = AnimationStateItems.FirstOrDefault();
     }
 
     private void SyncFieldsToWorkingConfig()
@@ -1256,6 +1560,14 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
                 ? null
                 : CustomMenuMusicPath.Trim()
         };
+
+        var animTarget = new HudAnimationsSettings();
+        foreach (var stateCard in AnimationStateItems)
+        {
+            animTarget.SetState(stateCard.Kind, stateCard.ToModel());
+        }
+
+        _workingConfig.Animations = animTarget;
     }
 
     private string ResolveConfiguredOrExistingProjectAudioPath(string? configuredPath, string defaultRelativePath)
@@ -1388,6 +1700,221 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject
         var b2 = new SolidColorBrush(Color.FromArgb(gameColor.A, gameColor.R, gameColor.G, gameColor.B));
         b2.Freeze();
         GameCrosshairSwatchBrush = b2;
+    }
+
+    private void PopulateSchemeColorPresets()
+    {
+        SchemeColorPresets.Clear();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        if (_clientSchemeDocument is not null)
+        {
+            foreach (var entry in _schemeService.ListNamedColors(_clientSchemeDocument).Take(28))
+            {
+                if (seen.Add(entry.Key))
+                {
+                    var rgba = entry.Color.ToRgbaString();
+                    var label = string.IsNullOrWhiteSpace(entry.DisplayName) || string.Equals(entry.DisplayName, entry.Key, StringComparison.OrdinalIgnoreCase)
+                        ? $"{entry.Key} ({rgba})"
+                        : $"{entry.DisplayName} [{entry.Key}]";
+                    SchemeColorPresets.Add(new SchemeColorPresetOption(entry.Key, label, rgba));
+                }
+            }
+        }
+
+        var fallbacks = new (string Key, string Label, string Rgba)[]
+        {
+            ("TanLight", "TanLight (235 226 202 255)", "235 226 202 255"),
+            ("TanDark", "TanDark (117 107 94 255)", "117 107 94 255"),
+            ("TanDarker", "TanDarker (46 43 42 255)", "46 43 42 255"),
+            ("RedSolid", "RedSolid (192 28 0 255)", "192 28 0 255"),
+            ("GreenSolid", "GreenSolid (76 107 34 255)", "76 107 34 255"),
+            ("Yellow", "Yellow (251 235 202 255)", "251 235 202 255"),
+            ("White", "White (235 235 235 255)", "235 235 235 255")
+        };
+
+        foreach (var (key, label, rgba) in fallbacks)
+        {
+            if (seen.Add(key))
+            {
+                SchemeColorPresets.Add(new SchemeColorPresetOption(key, label, rgba));
+            }
+        }
+    }
+
+    private void OnAnimationStateMutated()
+    {
+        RefreshAnimationPreviewFrame();
+        RefreshAnimationScriptPreview();
+    }
+
+    private void RefreshAnimationScriptPreview()
+    {
+        var settings = new HudAnimationsSettings();
+        foreach (var item in AnimationStateItems)
+        {
+            settings.SetState(item.Kind, item.ToModel());
+        }
+
+        AnimationScriptPreview = settings.HasAnyEnabled
+            ? _hudAnimationsService.BuildCustomScriptContent(null, settings, _clientSchemeDocument)
+            : "// Sin eventos activos en scripts/hudanimations_custom.txt.\n// TF2 usará los eventos originales de scripts/hudanimations_tf.txt.";
+    }
+
+    private void RefreshAnimationPreviewFrame()
+    {
+        var state = SelectedAnimationState;
+        if (state is null)
+        {
+            return;
+        }
+
+        var defaults = HudAnimationStateSettings.CreateDefault(state.Kind);
+        var baseFg = ParseColorOrSchemeFallback(state.BaseFgColorRgba, defaults.BaseFgColorRgba);
+        var targetFg = ParseColorOrSchemeFallback(state.TargetFgColorRgba, defaults.TargetFgColorRgba);
+        var baseBg = state.AnimateBgColor
+            ? ParseColorOrSchemeFallback(state.BaseBgColorRgba, defaults.BaseBgColorRgba)
+            : Color.FromArgb(0, 0, 0, 0);
+        var targetBg = state.AnimateBgColor
+            ? ParseColorOrSchemeFallback(state.TargetBgColorRgba, defaults.TargetBgColorRgba)
+            : Color.FromArgb(0, 0, 0, 0);
+
+        var defaultOverlayColor = state.Kind switch
+        {
+            HudAnimationStateKind.LowHealth => Color.FromRgb(235, 36, 28),   // HUDDeathWarning
+            HudAnimationStateKind.Overheal => Color.FromRgb(120, 215, 245),  // Brillo cruz overheal TF2
+            HudAnimationStateKind.LowAmmo => Color.FromRgb(215, 42, 28),     // Alerta HudWeaponLowAmmoImage
+            _ => targetFg
+        };
+        var hasCustomFgTint = !string.Equals(
+            state.TargetFgColorRgba.Trim(),
+            state.BaseFgColorRgba.Trim(),
+            StringComparison.OrdinalIgnoreCase);
+        var overlayColor = state.Enabled && hasCustomFgTint ? targetFg : defaultOverlayColor;
+
+        AnimationPreviewReserveBrush = FreezeBrush(Color.FromRgb(235, 226, 202));
+
+        if (IsSimulatingStopState)
+        {
+            AnimationPreviewFgBrush = FreezeBrush(baseFg);
+            AnimationPreviewBgBrush = FreezeBrush(baseBg);
+            AnimationPreviewOverlayBrush = FreezeBrush(overlayColor);
+            AnimationPreviewOpacity = 1.0;
+            AnimationPreviewOverlayOpacity = 0.0;
+            AnimationPreviewScale = 1.0;
+            AnimationPreviewOverlayScale = 1.0;
+            AnimationPreviewPhaseLabel = $"Reposo (*Stop) — {state.EventPairText}";
+            return;
+        }
+
+        var duration = Math.Clamp(state.PulseDurationSeconds, 0.10, 3.00);
+        var cycle = IsAnimationPreviewPlaying
+            ? (_animationPreviewClock.Elapsed.TotalSeconds % duration) / duration
+            : 0.25;
+
+        double mix;
+        if (cycle < 0.5)
+        {
+            var t = cycle * 2.0;
+            mix = ApplyInterpolationCurve(t, state.Interpolation);
+        }
+        else
+        {
+            var t = (cycle - 0.5) * 2.0;
+            mix = 1.0 - ApplyInterpolationCurve(t, state.Interpolation);
+        }
+
+        var fg = LerpColor(baseFg, targetFg, mix);
+        var bg = LerpColor(baseBg, targetBg, mix);
+
+        var minA = Math.Clamp(state.MinAlpha, 0, 255) / 255.0;
+        var maxA = Math.Clamp(state.MaxAlpha, state.MinAlpha, 255) / 255.0;
+
+        AnimationPreviewFgBrush = FreezeBrush(fg);
+        AnimationPreviewBgBrush = FreezeBrush(bg);
+        AnimationPreviewOverlayBrush = FreezeBrush(overlayColor);
+
+        var alphaPulses = state.AnimateAlpha && state.MinAlpha != state.MaxAlpha;
+        var fgPulses = baseFg != targetFg;
+        var bgPulses = state.AnimateBgColor && baseBg != targetBg;
+
+        if (state.Kind == HudAnimationStateKind.MedicCharged)
+        {
+            AnimationPreviewOpacity = state.AnimateAlpha
+                ? Math.Clamp(alphaPulses ? maxA + (minA - maxA) * mix : maxA, 0.0, 1.0)
+                : 1.0;
+            AnimationPreviewOverlayOpacity = 0.0;
+            AnimationPreviewScale = 1.0;
+            AnimationPreviewOverlayScale = 1.0;
+        }
+        else
+        {
+            // En TF2, PlayerStatusHealthValue y AmmoInClip permanecen legibles mientras el indicador/cruz respeta MinAlpha..MaxAlpha
+            AnimationPreviewOpacity = 1.0;
+            AnimationPreviewOverlayOpacity = state.AnimateAlpha
+                ? Math.Clamp(alphaPulses ? minA + (maxA - minA) * mix : maxA, 0.0, 1.0)
+                : 0.90;
+            AnimationPreviewScale = 1.0;
+            AnimationPreviewOverlayScale = alphaPulses ? 1.0 + (0.08 * mix) : 1.0;
+        }
+
+        var modeTag = state.Enabled ? "Personalizada · hudanimations_custom.txt" : "Original TF2 · hudanimations_tf.txt";
+        AnimationPreviewPhaseLabel = !IsAnimationPreviewPlaying
+            ? $"Pausada ({modeTag})"
+            : !alphaPulses && !fgPulses && !bgPulses
+                ? $"Estable sin parpadeo ({modeTag}, Alpha {Math.Round(maxA * 255)})"
+                : cycle < 0.5
+                    ? $"Pulso activo ({modeTag}, {duration:0.00}s, {state.Interpolation})"
+                    : $"Retorno a base ({modeTag}, {duration:0.00}s, {state.Interpolation})";
+    }
+
+    private Color ParseColorOrSchemeFallback(string raw, string fallbackRgba)
+    {
+        if (HudColor.TryParseRgba(raw, out var direct))
+        {
+            return Color.FromArgb(direct.A, direct.R, direct.G, direct.B);
+        }
+
+        var resolved = _schemeService.ResolveColor(_clientSchemeDocument, raw);
+        if (resolved is not null)
+        {
+            return Color.FromArgb(resolved.Value.A, resolved.Value.R, resolved.Value.G, resolved.Value.B);
+        }
+
+        if (HudColor.TryParseRgba(fallbackRgba, out var fb))
+        {
+            return Color.FromArgb(fb.A, fb.R, fb.G, fb.B);
+        }
+
+        return Colors.White;
+    }
+
+    private static double ApplyInterpolationCurve(double t, HudAnimationInterpolation interp)
+    {
+        var clamped = Math.Clamp(t, 0.0, 1.0);
+        return interp switch
+        {
+            HudAnimationInterpolation.Accel => clamped * clamped,
+            HudAnimationInterpolation.Deaccel => 1.0 - ((1.0 - clamped) * (1.0 - clamped)),
+            _ => clamped
+        };
+    }
+
+    private static Color LerpColor(Color from, Color to, double t)
+    {
+        var u = Math.Clamp(t, 0.0, 1.0);
+        var a = (byte)Math.Round(from.A + (to.A - from.A) * u);
+        var r = (byte)Math.Round(from.R + (to.R - from.R) * u);
+        var g = (byte)Math.Round(from.G + (to.G - from.G) * u);
+        var b = (byte)Math.Round(from.B + (to.B - from.B) * u);
+        return Color.FromArgb(a, r, g, b);
+    }
+
+    private static Brush FreezeBrush(Color c)
+    {
+        var brush = new SolidColorBrush(c);
+        brush.Freeze();
+        return brush;
     }
 
     private void RefreshCfgPreview()
@@ -1572,6 +2099,320 @@ public sealed partial class ClassOverrideItemViewModel : ObservableObject
         _model.DrawViewmodel = DrawViewmodel;
         _model.AutoHeal = IsMedic && OverrideAutoHeal ? AutoHeal : null;
         _model.AutoReload = OverrideAutoReload ? AutoReload : null;
+    }
+}
+
+public sealed partial class HudAnimationStateCardViewModel : ObservableObject
+{
+    private readonly Action _onChanged;
+    private bool _suppressAutoEnable;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusBadgeText))]
+    private bool _enabled;
+
+    [ObservableProperty]
+    private string _targetFgColorRgba = "255 255 255 255";
+
+    [ObservableProperty]
+    private Brush _targetFgSwatchBrush = Brushes.White;
+
+    [ObservableProperty]
+    private string _baseFgColorRgba = "235 226 202 255";
+
+    [ObservableProperty]
+    private Brush _baseFgSwatchBrush = Brushes.Wheat;
+
+    [ObservableProperty]
+    private bool _animateBgColor;
+
+    [ObservableProperty]
+    private string _targetBgColorRgba = "0 0 0 0";
+
+    [ObservableProperty]
+    private Brush _targetBgSwatchBrush = Brushes.Transparent;
+
+    [ObservableProperty]
+    private string _baseBgColorRgba = "0 0 0 0";
+
+    [ObservableProperty]
+    private Brush _baseBgSwatchBrush = Brushes.Transparent;
+
+    [ObservableProperty]
+    private bool _animateAlpha = true;
+
+    [ObservableProperty]
+    private int _minAlpha = 140;
+
+    [ObservableProperty]
+    private int _maxAlpha = 255;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FrequencyHzText))]
+    private double _pulseDurationSeconds = 0.4;
+
+    [ObservableProperty]
+    private HudAnimationInterpolation _interpolation = HudAnimationInterpolation.Linear;
+
+    public HudAnimationStateCardViewModel(
+        HudAnimationStateKind kind,
+        HudAnimationStateSettings source,
+        Action onChanged)
+    {
+        Kind = kind;
+        _onChanged = onChanged;
+        ApplyFromModel(source);
+    }
+
+    public HudAnimationStateKind Kind { get; }
+
+    public string Title => Kind switch
+    {
+        HudAnimationStateKind.LowHealth => "Vida baja",
+        HudAnimationStateKind.Overheal => "Sobrecuración",
+        HudAnimationStateKind.LowAmmo => "Munición baja",
+        HudAnimationStateKind.MedicCharged => "ÜberCharge lista",
+        _ => Kind.ToString()
+    };
+
+    public string EventPairText => Kind switch
+    {
+        HudAnimationStateKind.LowHealth => "HudHealthDyingPulse / *Stop",
+        HudAnimationStateKind.Overheal => "HudHealthBonusPulse / *Stop",
+        HudAnimationStateKind.LowAmmo => "HudLowAmmoPulse / *Stop",
+        HudAnimationStateKind.MedicCharged => "HudMedicCharged / *Stop",
+        _ => string.Empty
+    };
+
+    public string TargetControlsSummary => Kind switch
+    {
+        HudAnimationStateKind.LowHealth => "Controles: PlayerStatusHealthValue (FgColor) y PlayerStatusHealthBonusImage (Alpha)",
+        HudAnimationStateKind.Overheal => "Controles: PlayerStatusHealthValue (FgColor) y PlayerStatusHealthBonusImage (Alpha)",
+        HudAnimationStateKind.LowAmmo => "Controles: AmmoInClip, AmmoInReserve, AmmoNoClip (FgColor) y HudWeaponLowAmmoImage (Alpha)",
+        HudAnimationStateKind.MedicCharged => "Controles: ChargeLabel, IndividualChargesLabel y ChargeMeter (FgColor)",
+        _ => string.Empty
+    };
+
+    public string PreviewSampleValue => Kind switch
+    {
+        HudAnimationStateKind.LowHealth => "25",
+        HudAnimationStateKind.Overheal => "260",
+        HudAnimationStateKind.LowAmmo => "2",
+        HudAnimationStateKind.MedicCharged => "100%",
+        _ => "100"
+    };
+
+    public string PreviewReserveValue => Kind == HudAnimationStateKind.LowAmmo ? "12" : string.Empty;
+
+    public string PreviewContextLabel => Kind switch
+    {
+        HudAnimationStateKind.LowHealth => "SALUD CRÍTICA",
+        HudAnimationStateKind.Overheal => "SOBRECURACIÓN",
+        HudAnimationStateKind.LowAmmo => "MUNICIÓN BAJA",
+        HudAnimationStateKind.MedicCharged => "ÜBERCHARGE",
+        _ => string.Empty
+    };
+
+    public bool IsHealthState => Kind is HudAnimationStateKind.LowHealth or HudAnimationStateKind.Overheal;
+    public bool IsLowAmmoState => Kind == HudAnimationStateKind.LowAmmo;
+    public bool IsMedicCharged => Kind == HudAnimationStateKind.MedicCharged;
+
+    public string StatusBadgeText => Enabled ? "Personalizada" : "Original TF2";
+
+    public string FrequencyHzText
+    {
+        get
+        {
+            var clamped = Math.Clamp(PulseDurationSeconds, 0.10, 3.00);
+            var hz = 1.0 / clamped;
+            return $"{hz:0.0} pulsos/s";
+        }
+    }
+
+    public bool HasZeroAlphaFgWarning =>
+        IsZeroAlphaColor(TargetFgColorRgba) || IsZeroAlphaColor(BaseFgColorRgba);
+
+    public string ZeroAlphaFgWarningText =>
+        HasZeroAlphaFgWarning
+            ? "⚠ El canal Alpha es 0 en FgColor: en TF2 ese texto o barra se volverá invisible durante esa fase."
+            : string.Empty;
+
+    public bool HasSameFgColorWarning =>
+        Enabled &&
+        !HasZeroAlphaFgWarning &&
+        string.Equals(
+            HudAnimationsService.NormalizeRgbaOrFallback(TargetFgColorRgba, TargetFgColorRgba),
+            HudAnimationsService.NormalizeRgbaOrFallback(BaseFgColorRgba, BaseFgColorRgba),
+            StringComparison.OrdinalIgnoreCase);
+
+    public string SameFgColorWarningText =>
+        HasSameFgColorWarning
+            ? "Aviso: Color objetivo y Color base son iguales; el texto o barra no cambiará de color al pulsar en partida."
+            : string.Empty;
+
+    private static bool IsZeroAlphaColor(string raw) =>
+        HudColor.TryParseRgba(raw, out var c) && c.A == 0;
+
+    public void ApplySuggestedVisiblePreset() =>
+        ApplyFromModel(HudAnimationStateSettings.CreateSuggestedVisible(Kind));
+
+    public void ApplyFromModel(HudAnimationStateSettings source)
+    {
+        _suppressAutoEnable = true;
+        try
+        {
+            Enabled = source.Enabled;
+            TargetFgColorRgba = source.TargetFgColorRgba;
+            BaseFgColorRgba = source.BaseFgColorRgba;
+            AnimateBgColor = source.AnimateBgColor;
+            TargetBgColorRgba = source.TargetBgColorRgba;
+            BaseBgColorRgba = source.BaseBgColorRgba;
+            AnimateAlpha = source.AnimateAlpha;
+            MinAlpha = Math.Clamp(source.MinAlpha, 0, 255);
+            MaxAlpha = Math.Clamp(source.MaxAlpha, MinAlpha, 255);
+            PulseDurationSeconds = Math.Clamp(source.PulseDurationSeconds, 0.10, 3.00);
+            Interpolation = source.Interpolation;
+            RefreshSwatches();
+            NotifyColorWarningProperties();
+        }
+        finally
+        {
+            _suppressAutoEnable = false;
+        }
+    }
+
+    private void NotifyColorWarningProperties()
+    {
+        OnPropertyChanged(nameof(HasZeroAlphaFgWarning));
+        OnPropertyChanged(nameof(ZeroAlphaFgWarningText));
+        OnPropertyChanged(nameof(HasSameFgColorWarning));
+        OnPropertyChanged(nameof(SameFgColorWarningText));
+    }
+
+    public void ResetToTf2Default()
+    {
+        ApplyFromModel(HudAnimationStateSettings.CreateDefault(Kind));
+        _onChanged();
+    }
+
+    public HudAnimationStateSettings ToModel()
+    {
+        var defaults = HudAnimationStateSettings.CreateDefault(Kind);
+        var minA = Math.Clamp(MinAlpha, 0, 255);
+        var maxA = Math.Clamp(MaxAlpha, minA, 255);
+        return new HudAnimationStateSettings
+        {
+            Enabled = Enabled,
+            TargetFgColorRgba = string.IsNullOrWhiteSpace(TargetFgColorRgba) ? defaults.TargetFgColorRgba : TargetFgColorRgba.Trim(),
+            BaseFgColorRgba = string.IsNullOrWhiteSpace(BaseFgColorRgba) ? defaults.BaseFgColorRgba : BaseFgColorRgba.Trim(),
+            AnimateBgColor = AnimateBgColor,
+            TargetBgColorRgba = string.IsNullOrWhiteSpace(TargetBgColorRgba) ? defaults.TargetBgColorRgba : TargetBgColorRgba.Trim(),
+            BaseBgColorRgba = string.IsNullOrWhiteSpace(BaseBgColorRgba) ? defaults.BaseBgColorRgba : BaseBgColorRgba.Trim(),
+            AnimateAlpha = AnimateAlpha,
+            MinAlpha = minA,
+            MaxAlpha = maxA,
+            PulseDurationSeconds = Math.Clamp(PulseDurationSeconds, 0.10, 3.00),
+            Interpolation = Interpolation
+        };
+    }
+
+    private void MarkCustomizedAndNotify()
+    {
+        if (!_suppressAutoEnable && !Enabled)
+        {
+            _suppressAutoEnable = true;
+            try
+            {
+                Enabled = true;
+            }
+            finally
+            {
+                _suppressAutoEnable = false;
+            }
+        }
+
+        if (!_suppressAutoEnable)
+        {
+            _onChanged();
+        }
+    }
+
+    partial void OnEnabledChanged(bool value)
+    {
+        if (!_suppressAutoEnable)
+        {
+            NotifyColorWarningProperties();
+            _onChanged();
+        }
+    }
+
+    partial void OnTargetFgColorRgbaChanged(string value)
+    {
+        RefreshSwatches();
+        MarkCustomizedAndNotify();
+        NotifyColorWarningProperties();
+    }
+
+    partial void OnBaseFgColorRgbaChanged(string value)
+    {
+        RefreshSwatches();
+        MarkCustomizedAndNotify();
+        NotifyColorWarningProperties();
+    }
+
+    partial void OnAnimateBgColorChanged(bool value) => MarkCustomizedAndNotify();
+    partial void OnTargetBgColorRgbaChanged(string value)
+    {
+        RefreshSwatches();
+        MarkCustomizedAndNotify();
+    }
+
+    partial void OnBaseBgColorRgbaChanged(string value)
+    {
+        RefreshSwatches();
+        MarkCustomizedAndNotify();
+    }
+
+    partial void OnAnimateAlphaChanged(bool value) => MarkCustomizedAndNotify();
+    partial void OnMinAlphaChanged(int value)
+    {
+        if (value > MaxAlpha)
+        {
+            MaxAlpha = Math.Clamp(value, 0, 255);
+        }
+
+        MarkCustomizedAndNotify();
+    }
+
+    partial void OnMaxAlphaChanged(int value)
+    {
+        if (value < MinAlpha)
+        {
+            MinAlpha = Math.Clamp(value, 0, 255);
+        }
+
+        MarkCustomizedAndNotify();
+    }
+
+    partial void OnPulseDurationSecondsChanged(double value) => MarkCustomizedAndNotify();
+    partial void OnInterpolationChanged(HudAnimationInterpolation value) => MarkCustomizedAndNotify();
+
+    private void RefreshSwatches()
+    {
+        TargetFgSwatchBrush = BuildSwatchBrush(TargetFgColorRgba, Color.FromRgb(255, 255, 255));
+        BaseFgSwatchBrush = BuildSwatchBrush(BaseFgColorRgba, Color.FromRgb(235, 226, 202));
+        TargetBgSwatchBrush = BuildSwatchBrush(TargetBgColorRgba, Color.FromArgb(0, 0, 0, 0));
+        BaseBgSwatchBrush = BuildSwatchBrush(BaseBgColorRgba, Color.FromArgb(0, 0, 0, 0));
+    }
+
+    private static Brush BuildSwatchBrush(string raw, Color fallback)
+    {
+        var color = HudColor.TryParseRgba(raw, out var parsed)
+            ? Color.FromArgb(parsed.A, parsed.R, parsed.G, parsed.B)
+            : fallback;
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
     }
 }
 

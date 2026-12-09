@@ -130,6 +130,7 @@ public sealed class WpfDialogService : IDialogService
         {
             window.Closing -= onClosing;
             audioPreview?.Stop();
+            (projectExtrasViewModel as IDisposable)?.Dispose();
         }
     }
 

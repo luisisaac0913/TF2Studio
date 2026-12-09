@@ -35,6 +35,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly Tf2AudioAssetService _audioAssetService;
     private readonly TransparentViewmodelService _transparentViewmodelService;
     private readonly HudCrosshairService _hudCrosshairService;
+    private readonly HudAnimationsService _hudAnimationsService;
     private readonly MenuBackgroundService _menuBackgroundService;
     private readonly StartupAndMusicService _startupAndMusicService;
     private readonly IImageDecodeService _imageDecodeService;
@@ -75,6 +76,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Tf2AudioAssetService audioAssetService,
         TransparentViewmodelService transparentViewmodelService,
         HudCrosshairService hudCrosshairService,
+        HudAnimationsService hudAnimationsService,
         MenuBackgroundService menuBackgroundService,
         StartupAndMusicService startupAndMusicService,
         IImageDecodeService imageDecodeService,
@@ -103,6 +105,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _audioAssetService = audioAssetService;
         _transparentViewmodelService = transparentViewmodelService;
         _hudCrosshairService = hudCrosshairService;
+        _hudAnimationsService = hudAnimationsService;
         _menuBackgroundService = menuBackgroundService;
         _startupAndMusicService = startupAndMusicService;
         _imageDecodeService = imageDecodeService;
@@ -154,6 +157,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     _audioAssetService,
                     _transparentViewmodelService,
                     _hudCrosshairService,
+                    _hudAnimationsService,
                     _menuBackgroundService,
                     _startupAndMusicService,
                     _imageDecodeService,
