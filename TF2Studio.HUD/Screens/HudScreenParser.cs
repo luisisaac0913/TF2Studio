@@ -36,6 +36,7 @@ public sealed class HudScreenParser
     private static readonly HashSet<string> SiblingParentContainerNames = new(StringComparer.OrdinalIgnoreCase)
     {
         "HudPlayerHealth",
+        "HudPlayerClass",
         "scores",
         "LoadingDialog",
         "HudChat",
@@ -109,6 +110,7 @@ public sealed class HudScreenParser
         new(StringComparer.OrdinalIgnoreCase)
         {
             ["HudPlayerHealth"] = ("0", "r120", "250", "120"),
+            ["HudPlayerClass"] = ("0", "0", "f0", "480"),
             ["HudWeaponAmmo"] = ("r95", "r55", "94", "45"),
             ["HudMedicCharge"] = ("r138", "r69", "200", "100"),
             ["HudItemEffectMeter"] = ("r162", "r52", "100", "50"),
@@ -1564,43 +1566,58 @@ public sealed class HudScreenParser
             var hasExistingBg = targetBlock.FindProperty("bgcolor_override") is not null ||
                                 targetBlock.FindProperty("bgcolor") is not null ||
                                 targetBlock.FindProperty("defaultBgColor_override") is not null;
+            var hasExistingFill = targetBlock.FindProperty("fillcolor") is not null;
+            var isImagePanelFillOnly = string.Equals(element.ControlName, "ImagePanel", StringComparison.OrdinalIgnoreCase) &&
+                                       hasExistingFill &&
+                                       !hasExistingBg;
 
             if (!element.ButtonStatesModifiedByUser &&
                 normalizedBg is not null &&
                 (element.BgColorModifiedByUser || hasExistingBg || element.IsAddedByEditor))
             {
-                targetBlock.SetProperty("bgcolor_override", normalizedBg);
-
-                if (targetBlock.FindProperty("defaultBgColor_override") is not null ||
-                    (isButtonControl && element.BgColorModifiedByUser))
+                if (isImagePanelFillOnly)
                 {
-                    targetBlock.SetProperty("defaultBgColor_override", normalizedDefaultBg ?? normalizedBg);
-                    if (isButtonControl && normalizedDefaultBg is null)
+                    var effectiveFill = normalizedFill ?? normalizedBg;
+                    targetBlock.SetProperty("fillcolor", effectiveFill);
+                    element.FillColorRaw = effectiveFill;
+                }
+                else
+                {
+                    targetBlock.SetProperty("bgcolor_override", normalizedBg);
+
+                    if (targetBlock.FindProperty("defaultBgColor_override") is not null ||
+                        (isButtonControl && element.BgColorModifiedByUser))
                     {
-                        element.DefaultBgColorRaw = normalizedBg;
-                        normalizedDefaultBg = normalizedBg;
+                        targetBlock.SetProperty("defaultBgColor_override", normalizedDefaultBg ?? normalizedBg);
+                        if (isButtonControl && normalizedDefaultBg is null)
+                        {
+                            element.DefaultBgColorRaw = normalizedBg;
+                            normalizedDefaultBg = normalizedBg;
+                        }
                     }
-                }
 
-                if (targetBlock.FindProperty("infocus_bgcolor_override") is not null)
-                {
-                    targetBlock.SetProperty("infocus_bgcolor_override", normalizedBg);
-                }
+                    if (targetBlock.FindProperty("infocus_bgcolor_override") is not null)
+                    {
+                        targetBlock.SetProperty("infocus_bgcolor_override", normalizedBg);
+                    }
 
-                if (targetBlock.FindProperty("outoffocus_bgcolor_override") is not null)
-                {
-                    targetBlock.SetProperty("outoffocus_bgcolor_override", normalizedBg);
-                }
+                    if (targetBlock.FindProperty("outoffocus_bgcolor_override") is not null)
+                    {
+                        targetBlock.SetProperty("outoffocus_bgcolor_override", normalizedBg);
+                    }
 
-                if (targetBlock.FindProperty("fillcolor") is not null && normalizedFill is null)
-                {
-                    targetBlock.SetProperty("fillcolor", normalizedBg);
-                }
+                    if (hasExistingFill && (normalizedFill is null || element.BgColorModifiedByUser))
+                    {
+                        var effectiveFill = normalizedFill ?? normalizedBg;
+                        targetBlock.SetProperty("fillcolor", effectiveFill);
+                        element.FillColorRaw = effectiveFill;
+                    }
 
-                if (element.BgColorModifiedByUser && HasNonTransparentColorValue(normalizedBg))
-                {
-                    element.PaintBackground = true;
-                    targetBlock.SetProperty("paintbackground", "1");
+                    if (element.BgColorModifiedByUser && HasNonTransparentColorValue(normalizedBg))
+                    {
+                        element.PaintBackground = true;
+                        targetBlock.SetProperty("paintbackground", "1");
+                    }
                 }
             }
 
@@ -3921,7 +3938,7 @@ public sealed class HudScreenParser
         ArgumentNullException.ThrowIfNull(block);
 
         parent.SubElements.Clear();
-        if (parent.IsDamageAccountPanel || parent.IsKillfeedPanel)
+        if (IsSpecialPreviewControl(parent))
         {
             PopulateSpecialPreviewSubElements(parent);
             return;
@@ -4494,7 +4511,234 @@ public sealed class HudScreenParser
                             : element.TeamRedColorRaw ?? "HUDRedTeamSolid")
                 });
             }
+
+            return;
         }
+
+        if (IsSectionedListPanel(element))
+        {
+            PopulateScoreboardListPreviewSubElements(element);
+            return;
+        }
+
+        if (IsPlayerModelPanel(element))
+        {
+            PopulatePlayerModelPreviewSubElements(element);
+        }
+    }
+
+    public static bool IsSpecialPreviewControl(HudVisualElement element)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+        return element.IsDamageAccountPanel ||
+               element.IsKillfeedPanel ||
+               IsSectionedListPanel(element) ||
+               IsPlayerModelPanel(element);
+    }
+
+    private static bool IsSectionedListPanel(HudVisualElement element) =>
+        string.Equals(element.ControlName, "SectionedListPanel", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsPlayerModelPanel(HudVisualElement element) =>
+        string.Equals(element.ControlName, "CTFPlayerModelPanel", StringComparison.OrdinalIgnoreCase);
+
+    private static void PopulateScoreboardListPreviewSubElements(HudVisualElement element)
+    {
+        var width = Math.Max(48, element.CanvasWidth);
+        var height = Math.Max(24, element.CanvasHeight);
+
+        var lineSpacing = 18.0;
+        if (element.SourceBlock?.GetPropertyValue("linespacing") is { } lsRaw &&
+            double.TryParse(lsRaw, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedLs))
+        {
+            lineSpacing = Math.Clamp(parsedLs, 12.0, 32.0);
+        }
+
+        var lineGap = 5.0;
+        if (element.SourceBlock?.GetPropertyValue("linegap") is { } lgRaw &&
+            double.TryParse(lgRaw, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedLg))
+        {
+            lineGap = Math.Clamp(parsedLg, 0.0, 12.0);
+        }
+
+        var isRedTeam = element.Id.Contains("red", StringComparison.OrdinalIgnoreCase) ||
+                        element.FieldName.Contains("red", StringComparison.OrdinalIgnoreCase);
+        var isBlueTeam = !isRedTeam &&
+                         (element.Id.Contains("blue", StringComparison.OrdinalIgnoreCase) ||
+                          element.FieldName.Contains("blue", StringComparison.OrdinalIgnoreCase));
+
+        var teamHeaderBg = isRedTeam
+            ? "145 48 44 195"
+            : isBlueTeam
+                ? "42 84 128 195"
+                : "62 66 74 195";
+        var teamHeaderFg = isRedTeam
+            ? "255 224 218 255"
+            : isBlueTeam
+                ? "218 238 255 255"
+                : "235 226 202 255";
+
+        var rowFont = string.IsNullOrWhiteSpace(element.Font) ? "ScoreboardSmall" : element.Font;
+        var hasCustomTextColor = !string.IsNullOrWhiteSpace(element.FgColorRaw) &&
+                                 !string.Equals(element.FgColorRaw.Trim(), "blue", StringComparison.OrdinalIgnoreCase) &&
+                                 !string.Equals(element.FgColorRaw.Trim(), "red", StringComparison.OrdinalIgnoreCase);
+        var rowTextColor = hasCustomTextColor
+            ? element.FgColorRaw!.Trim()
+            : "235 226 202 255";
+
+        var headerHeight = Math.Min(height, Math.Max(14.0, lineSpacing - 1.0));
+        var innerW = Math.Max(20.0, width - 8.0);
+        var rightColW = Math.Clamp(innerW * 0.34, 48.0, 96.0);
+        var leftColW = Math.Max(16.0, innerW - rightColW - 4.0);
+
+        element.SubElements.Add(new HudSubElementPreview
+        {
+            Id = $"{element.Id}_HeaderBg",
+            ControlName = "CExLabel",
+            X = 2,
+            Y = 2,
+            Width = width - 4,
+            Height = headerHeight,
+            ZPos = 1,
+            Visible = true,
+            Font = "ScoreboardVerySmall",
+            LabelText = isRedTeam ? "EQUIPO RED" : isBlueTeam ? "EQUIPO BLU" : "JUGADORES",
+            TextAlignmentRaw = "west",
+            BgColorRaw = teamHeaderBg,
+            FgColorRaw = teamHeaderFg
+        });
+
+        element.SubElements.Add(new HudSubElementPreview
+        {
+            Id = $"{element.Id}_HeaderCols",
+            ControlName = "CExLabel",
+            X = width - rightColW - 6,
+            Y = 2,
+            Width = rightColW,
+            Height = headerHeight,
+            ZPos = 2,
+            Visible = true,
+            Font = "ScoreboardVerySmall",
+            LabelText = "PTS · PING",
+            TextAlignmentRaw = "east",
+            FgColorRaw = teamHeaderFg
+        });
+
+        (string Name, string ScoreAndPing, bool IsLocal)[] samplePlayers = isRedTeam
+            ?
+            [
+                ("Heavy · MannCo", "54   22ms", false),
+                ("Pyro · Fuego_M2", "41   29ms", false),
+                ("Soldier · Rocket", "33   35ms", false),
+                ("Medic · Kritik", "28   40ms", false),
+                ("Engineer · Tex", "21   38ms", false),
+                ("Spy · Sombras", "16   46ms", false),
+                ("Scout · Bonk_01", "11   52ms", false)
+            ]
+            :
+            [
+                ("Jugador (Tú) · Scout", "58   19ms", true),
+                ("Medic · UberLista", "47   24ms", false),
+                ("Soldier · CoheteMX", "38   31ms", false),
+                ("Demoman · Sticky", "29   34ms", false),
+                ("Sniper · MiraFija", "22   43ms", false),
+                ("Heavy · Sandvich", "15   47ms", false),
+                ("Pyro · Airblast", "9    55ms", false)
+            ];
+
+        var rowStep = lineSpacing + Math.Max(1.0, lineGap * 0.6);
+        var currentY = headerHeight + 4.0;
+        for (var i = 0; i < 12; i++)
+        {
+            if (currentY + lineSpacing > height - 2.0)
+            {
+                break;
+            }
+
+            var (playerName, stats, isLocal) = samplePlayers[i % samplePlayers.Length];
+            var rowBg = isLocal
+                ? "235 226 202 36"
+                : (i % 2 == 0 ? "255 255 255 16" : "0 0 0 38");
+            var nameFg = isLocal && !hasCustomTextColor
+                ? "255 236 168 255"
+                : rowTextColor;
+
+            element.SubElements.Add(new HudSubElementPreview
+            {
+                Id = $"{element.Id}_Row_{i + 1}",
+                ControlName = "CExLabel",
+                X = 4,
+                Y = currentY,
+                Width = leftColW,
+                Height = lineSpacing,
+                ZPos = 2,
+                Visible = true,
+                Font = rowFont,
+                LabelText = playerName,
+                TextAlignmentRaw = "west",
+                BgColorRaw = rowBg,
+                FgColorRaw = nameFg
+            });
+
+            element.SubElements.Add(new HudSubElementPreview
+            {
+                Id = $"{element.Id}_Stats_{i + 1}",
+                ControlName = "CExLabel",
+                X = 4 + leftColW + 4,
+                Y = currentY,
+                Width = rightColW,
+                Height = lineSpacing,
+                ZPos = 3,
+                Visible = true,
+                Font = rowFont,
+                LabelText = stats,
+                TextAlignmentRaw = "east",
+                FgColorRaw = isLocal ? "255 236 168 255" : "185 194 208 255"
+            });
+
+            currentY += rowStep;
+        }
+    }
+
+    private static void PopulatePlayerModelPreviewSubElements(HudVisualElement element)
+    {
+        var width = Math.Max(24, element.CanvasWidth);
+        var height = Math.Max(24, element.CanvasHeight);
+
+        var imageSide = Math.Clamp(Math.Min(width * 0.78, height * 0.56), 24, 96);
+        var imgX = Math.Max(0, (width - imageSide) * 0.5);
+        var imgY = Math.Max(4, height * 0.14);
+
+        element.SubElements.Add(new HudSubElementPreview
+        {
+            Id = $"{element.Id}_ModelPortrait",
+            ControlName = "ImagePanel",
+            X = imgX,
+            Y = imgY,
+            Width = imageSide,
+            Height = imageSide,
+            ZPos = 1,
+            Visible = true,
+            Image = "../hud/class_scoutred",
+            ScaleImage = false
+        });
+
+        element.SubElements.Add(new HudSubElementPreview
+        {
+            Id = $"{element.Id}_Badge3D",
+            ControlName = "CExLabel",
+            X = 4,
+            Y = 4,
+            Width = Math.Min(36, Math.Max(24, width - 8)),
+            Height = 14,
+            ZPos = 2,
+            Visible = true,
+            Font = "HudFontSmallest",
+            LabelText = "3D",
+            TextAlignmentRaw = "center",
+            BgColorRaw = "15 23 42 190",
+            FgColorRaw = "235 226 202 255"
+        });
     }
 
     public static bool MergeBlockIntoDocument(VdfDocument freshDocument, VdfBlockNode updatedBlock)

@@ -205,7 +205,14 @@ public static class HudPreviewVisibilityPolicy
             return -1000;
         }
 
-        return IsBackgroundUtilityOverlay(element) ? -900 : currentZPos;
+        if (IsBackgroundUtilityOverlay(element))
+        {
+            return -900;
+        }
+
+        return element.IsParentContainer
+            ? Math.Min(currentZPos, -50)
+            : currentZPos;
     }
 }
 

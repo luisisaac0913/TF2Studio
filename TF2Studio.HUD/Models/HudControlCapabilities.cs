@@ -267,7 +267,7 @@ public static class HudControlCapabilityResolver
                 SupportsButtonStates: false,
                 SupportsButtonImageColors: false,
                 SupportsSubImage: false,
-                SupportsBackgroundColor: false,
+                SupportsBackgroundColor: string.IsNullOrWhiteSpace(element.Image) || !string.IsNullOrWhiteSpace(element.FillColorRaw),
                 SupportsForegroundColor: false,
                 SupportsBorder: true,
                 SupportsPaintBackgroundType: false,
@@ -319,24 +319,27 @@ public static class HudControlCapabilityResolver
     private static HudControlCapabilities ResolveOtherCapabilities(HudVisualElement element, bool hasChildren)
     {
         var control = element.ControlName ?? string.Empty;
-        var isTextCapable = control.Contains("TextEntry", StringComparison.OrdinalIgnoreCase) ||
-                            control.Contains("ListPanel", StringComparison.OrdinalIgnoreCase) ||
-                            !string.IsNullOrWhiteSpace(element.LabelText) ||
-                            !string.IsNullOrWhiteSpace(element.Font);
+        var isListPanel = control.Contains("ListPanel", StringComparison.OrdinalIgnoreCase);
+        var isModelPanel = control.Contains("ModelPanel", StringComparison.OrdinalIgnoreCase);
+        var isTextCapable = !isModelPanel &&
+                            (control.Contains("TextEntry", StringComparison.OrdinalIgnoreCase) ||
+                             (!isListPanel && !string.IsNullOrWhiteSpace(element.LabelText)) ||
+                             (!isListPanel && !string.IsNullOrWhiteSpace(element.Font)));
+        var supportsFontOrColor = isTextCapable || isListPanel;
         var isImageCapable = !string.IsNullOrWhiteSpace(element.Image);
 
         return new HudControlCapabilities(
             HudControlCategory.Other,
-            control.Contains("ModelPanel", StringComparison.OrdinalIgnoreCase) ? "Modelo / Escena" : "Control",
+            isModelPanel ? "Modelo / Escena" : isListPanel ? "Lista de jugadores" : "Control",
             SupportsText: isTextCapable,
-            SupportsFont: isTextCapable,
+            SupportsFont: supportsFontOrColor,
             SupportsTextAlignment: isTextCapable,
             SupportsImage: isImageCapable,
             SupportsButtonStates: false,
             SupportsButtonImageColors: false,
             SupportsSubImage: false,
             SupportsBackgroundColor: true,
-            SupportsForegroundColor: isTextCapable,
+            SupportsForegroundColor: supportsFontOrColor,
             SupportsBorder: true,
             SupportsPaintBackgroundType: false,
             HasChildElements: hasChildren);
