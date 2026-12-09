@@ -6,6 +6,7 @@
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  mc:Ignorable="d"
                  Title="TF2 Studio"
+                 Icon="pack://application:,,,/Assets/TF2Studio.ico"
                  Width="1160"
                  Height="720"
                  MinWidth="860"
@@ -30,6 +31,9 @@
                          Height="36"
                          ShowMaximize="True"
                          ShowMinimize="True">
+                <ui:TitleBar.Icon>
+                    <ui:ImageIcon Source="pack://application:,,,/Assets/TF2Studio.ico" />
+                </ui:TitleBar.Icon>
                 <ui:TitleBar.TrailingContent>
                     <ui:Button Style="{StaticResource ThemePillButtonStyle}"
                                Command="{Binding ToggleThemeCommand}"

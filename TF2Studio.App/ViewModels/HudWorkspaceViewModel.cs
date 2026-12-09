@@ -49,6 +49,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
     private readonly Tf2AudioAssetService _audioAssetService;
     private readonly TransparentViewmodelService _transparentViewmodelService;
     private readonly HudCrosshairService _hudCrosshairService;
+    private readonly HudAnimationsService _hudAnimationsService;
     private readonly MenuBackgroundService _menuBackgroundService;
     private readonly StartupAndMusicService _startupAndMusicService;
     private readonly IImageDecodeService _imageDecodeService;
@@ -470,6 +471,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         Tf2AudioAssetService audioAssetService,
         TransparentViewmodelService transparentViewmodelService,
         HudCrosshairService hudCrosshairService,
+        HudAnimationsService hudAnimationsService,
         MenuBackgroundService menuBackgroundService,
         StartupAndMusicService startupAndMusicService,
         IImageDecodeService imageDecodeService,
@@ -499,6 +501,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         _audioAssetService = audioAssetService;
         _transparentViewmodelService = transparentViewmodelService;
         _hudCrosshairService = hudCrosshairService;
+        _hudAnimationsService = hudAnimationsService;
         _menuBackgroundService = menuBackgroundService;
         _startupAndMusicService = startupAndMusicService;
         _imageDecodeService = imageDecodeService;
@@ -3604,7 +3607,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
     private Task OpenProjectExtrasAsync() => OpenProjectExtrasCoreAsync(initialTabIndex: 0);
 
     [RelayCommand]
-    private Task OpenProjectCfgPreviewAsync() => OpenProjectExtrasCoreAsync(initialTabIndex: 5);
+    private Task OpenProjectCfgPreviewAsync() => OpenProjectExtrasCoreAsync(initialTabIndex: 6);
 
     private async Task OpenProjectExtrasCoreAsync(int initialTabIndex)
     {
@@ -3632,7 +3635,10 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
             _activeScreenDocument?.HudLayoutDocument,
             openMainMenuScreen,
             initialTabIndex,
-            _tf2InstallationService);
+            _tf2InstallationService,
+            _hudAnimationsService,
+            _schemeService,
+            _clientSchemeDocument);
 
         var applied = await _dialogService.ShowProjectExtrasDialogAsync(extrasVm);
         if (applied)
@@ -3723,6 +3729,13 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         await _textureCache.EnsureInitializedAsync();
         await EnsureLocalizationLoadedAsync();
         await RefreshTf2ConfigurationStatusAsync();
+        if (!string.IsNullOrWhiteSpace(Project.RootDirectory) && Directory.Exists(Project.RootDirectory))
+        {
+            Project.Extras ??= new ProjectExtrasConfig();
+            Project.Extras.Animations ??= new HudAnimationsSettings();
+            _hudAnimationsService.LoadFromProject(Project.RootDirectory, Project.Extras.Animations, _clientSchemeDocument);
+        }
+
         RefreshProjectDiagnostics();
 
         var firstAvailable = ProjectTreeRoots

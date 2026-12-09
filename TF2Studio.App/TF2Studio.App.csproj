@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
+    <ApplicationIcon>Assets\TF2Studio.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
@@ -30,6 +31,9 @@
   <ItemGroup>
     <Resource Include="Assets\character.png" />
     <Resource Include="Assets\weapons.png" />
+    <Resource Include="Assets\HUD.png" />
+    <Resource Include="Assets\Modelo.png" />
+    <Resource Include="Assets\TF2Studio.ico" />
   </ItemGroup>
 
   <ItemGroup>

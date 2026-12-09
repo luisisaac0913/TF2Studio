@@ -1466,10 +1466,18 @@ public sealed class HudScreenParser
         if (normalizedFg is not null && !element.ButtonStatesModifiedByUser &&
             ShouldWriteOverrideProperty(targetBlock, baseForDiff, "fgcolor_override", normalizedFg, null, "fgcolor", "defaultFgColor_override"))
         {
-            targetBlock.SetProperty("fgcolor_override", normalizedFg);
-            if (targetBlock.FindProperty("fgcolor") is not null)
+            var hasExistingFg = targetBlock.FindProperty("fgcolor") is not null;
+            var hasExistingFgOverride = targetBlock.FindProperty("fgcolor_override") is not null;
+            if (hasExistingFg)
             {
                 targetBlock.SetProperty("fgcolor", normalizedFg);
+            }
+
+            // En controles nativos con "fgcolor" (como PlayerStatusHealthValue o AmmoInClip),
+            // evitar inyectar un "fgcolor_override" nuevo que bloquee Animate ... FgColor en Source VGUI2.
+            if (hasExistingFgOverride || !hasExistingFg || element.Kind == HudElementKind.ActionButton)
+            {
+                targetBlock.SetProperty("fgcolor_override", normalizedFg);
             }
 
             if (targetBlock.FindProperty("defaultFgColor_override") is not null ||

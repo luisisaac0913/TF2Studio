@@ -1121,7 +1121,523 @@
                 </ScrollViewer>
             </TabItem>
 
-            <!-- PESTAÑA 6: RESUMEN CFG -->
+            <!-- PESTAÑA 6: ANIMACIONES DE ESTADO DEL HUD (deshabilitada temporalmente) -->
+            <TabItem IsEnabled="False"
+                     Opacity="0.45"
+                     Cursor="Arrow"
+                     ToolTipService.ShowOnDisabled="True"
+                     ToolTip="Próximamente (deshabilitada temporalmente para revisión)">
+                <TabItem.Header>
+                    <StackPanel Orientation="Horizontal"
+                                VerticalAlignment="Center">
+                        <TextBlock Text="Animaciones"
+                                   VerticalAlignment="Center" />
+                        <TextBlock Text="· Próximamente"
+                                   FontSize="10.5"
+                                   FontWeight="Normal"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   Margin="5,1,0,0"
+                                   VerticalAlignment="Center" />
+                    </StackPanel>
+                </TabItem.Header>
+                <Grid Margin="0,10,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="245" />
+                        <ColumnDefinition Width="14" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Selector izquierdo de los 4 estados -->
+                    <Border Grid.Column="0"
+                            Background="{DynamicResource SurfaceBrush}"
+                            BorderBrush="{DynamicResource BorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="10">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <TextBlock Grid.Row="0"
+                                       Text="Estados del HUD"
+                                       FontSize="13.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                       Margin="4,2,4,8" />
+
+                            <ListBox Grid.Row="1"
+                                     ItemsSource="{Binding AnimationStateItems}"
+                                     SelectedItem="{Binding SelectedAnimationState, Mode=TwoWay}"
+                                     ItemContainerStyle="{StaticResource PaperListBoxItemStyle}"
+                                     Background="Transparent"
+                                     BorderThickness="0"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel Margin="2,4">
+                                            <Border DockPanel.Dock="Right"
+                                                    Background="{DynamicResource SurfaceElevatedBrush}"
+                                                    BorderBrush="{DynamicResource BorderBrush}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="4"
+                                                    Padding="6,2"
+                                                    VerticalAlignment="Center"
+                                                    Margin="6,0,0,0">
+                                                <TextBlock Text="{Binding StatusBadgeText}"
+                                                           FontSize="10.5"
+                                                           Foreground="{DynamicResource TextSecondaryBrush}" />
+                                            </Border>
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Title}"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                <TextBlock Text="{Binding EventPairText}"
+                                                           FontSize="11"
+                                                           Foreground="{DynamicResource TextMutedBrush}"
+                                                           TextTrimming="CharacterEllipsis" />
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+
+                            <ui:Button Grid.Row="2"
+                                       Style="{StaticResource SecondaryActionButtonStyle}"
+                                       Content="Restaurar todas a TF2"
+                                       Command="{Binding ResetAllAnimationStatesCommand}"
+                                       HorizontalAlignment="Stretch"
+                                       Margin="0,8,0,0"
+                                       Padding="10,7" />
+                        </Grid>
+                    </Border>
+
+                    <!-- Configuración + Vista previa en tiempo real -->
+                    <ScrollViewer Grid.Column="2"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  Padding="0,0,4,0">
+                        <StackPanel>
+                            <!-- Tarjeta principal de propiedades -->
+                            <Border Background="{DynamicResource SurfaceBrush}"
+                                    BorderBrush="{DynamicResource BorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Padding="16"
+                                    Margin="0,0,0,12">
+                                <StackPanel>
+                                    <DockPanel Margin="0,0,0,10">
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                            <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
+                                                       Content="Pulso visible"
+                                                       Command="{Binding ApplySuggestedPulseColorsCommand}"
+                                                       ToolTip="Aplicar colores de alto contraste recomendados para que se note en partida"
+                                                       Padding="10,6"
+                                                       Margin="0,0,6,0" />
+                                            <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
+                                                       Content="Restaurar original de TF2"
+                                                       Command="{Binding ResetSelectedAnimationStateCommand}"
+                                                       Padding="10,6" />
+                                        </StackPanel>
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding SelectedAnimationState.Title}"
+                                                       FontSize="15.5"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource TextPrimaryBrush}" />
+                                            <TextBlock Text="{Binding SelectedAnimationState.TargetControlsSummary}"
+                                                       Style="{StaticResource MutedTextStyle}"
+                                                       TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </DockPanel>
+
+                                    <CheckBox Content="Activar animación personalizada en scripts/hudanimations_custom.txt"
+                                              IsChecked="{Binding SelectedAnimationState.Enabled}"
+                                              Foreground="{DynamicResource TextPrimaryBrush}"
+                                              FontWeight="SemiBold"
+                                              Margin="0,0,0,14" />
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="16" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+
+                                        <!-- Columna izquierda: Colores FgColor / BgColor -->
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Color objetivo (FgColor RGBA)" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
+                                            <Grid Margin="0,0,0,6">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="8" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <ui:TextBox Grid.Column="0"
+                                                            Text="{Binding SelectedAnimationState.TargetFgColorRgba, UpdateSourceTrigger=PropertyChanged}"
+                                                            PlaceholderText="255 48 48 255" />
+                                                <Button Grid.Column="2"
+                                                        Style="{StaticResource ColorSwatchButtonStyle}"
+                                                        Background="{Binding SelectedAnimationState.TargetFgSwatchBrush}"
+                                                        Command="{Binding PickAnimationTargetFgColorCommand}"
+                                                        ToolTip="Elegir color objetivo (RGBA)" />
+                                            </Grid>
+
+                                            <ComboBox ItemsSource="{Binding SchemeColorPresets}"
+                                                      SelectedItem="{Binding SelectedTargetFgPreset, Mode=TwoWay}"
+                                                      DisplayMemberPath="DisplayLabel"
+                                                      ToolTip="Aplicar color preset de ClientScheme.res como color objetivo"
+                                                      Margin="0,0,0,12" />
+
+                                            <TextBlock Text="Color de retorno / base en *Stop (FgColor RGBA)" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
+                                            <Grid Margin="0,0,0,6">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="8" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <ui:TextBox Grid.Column="0"
+                                                            Text="{Binding SelectedAnimationState.BaseFgColorRgba, UpdateSourceTrigger=PropertyChanged}"
+                                                            PlaceholderText="235 226 202 255" />
+                                                <Button Grid.Column="2"
+                                                        Style="{StaticResource ColorSwatchButtonStyle}"
+                                                        Background="{Binding SelectedAnimationState.BaseFgSwatchBrush}"
+                                                        Command="{Binding PickAnimationBaseFgColorCommand}"
+                                                        ToolTip="Elegir color de retorno (*Stop)" />
+                                            </Grid>
+
+                                            <ComboBox ItemsSource="{Binding SchemeColorPresets}"
+                                                      SelectedItem="{Binding SelectedBaseFgPreset, Mode=TwoWay}"
+                                                      DisplayMemberPath="DisplayLabel"
+                                                      ToolTip="Aplicar color preset de ClientScheme.res como color base (*Stop)"
+                                                      Margin="0,0,0,8" />
+
+                                            <TextBlock Text="{Binding SelectedAnimationState.ZeroAlphaFgWarningText}"
+                                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                                       FontSize="11.5"
+                                                       TextWrapping="Wrap"
+                                                       Margin="0,0,0,6"
+                                                       Visibility="{Binding SelectedAnimationState.HasZeroAlphaFgWarning, Converter={StaticResource BoolToVisibilityConverter}}" />
+
+                                            <TextBlock Text="{Binding SelectedAnimationState.SameFgColorWarningText}"
+                                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                                       FontSize="11.5"
+                                                       TextWrapping="Wrap"
+                                                       Margin="0,0,0,10"
+                                                       Visibility="{Binding SelectedAnimationState.HasSameFgColorWarning, Converter={StaticResource BoolToVisibilityConverter}}" />
+
+                                            <CheckBox Content="Animar fondo opcional (BgColor — solo controles con paintbackground &quot;1&quot;)"
+                                                      IsChecked="{Binding SelectedAnimationState.AnimateBgColor}"
+                                                      Foreground="{DynamicResource TextPrimaryBrush}"
+                                                      Margin="0,0,0,8" />
+
+                                            <StackPanel Visibility="{Binding SelectedAnimationState.AnimateBgColor, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                <TextBlock Text="BgColor objetivo" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
+                                                <Grid Margin="0,0,0,8">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="8" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <ui:TextBox Grid.Column="0"
+                                                                Text="{Binding SelectedAnimationState.TargetBgColorRgba, UpdateSourceTrigger=PropertyChanged}"
+                                                                PlaceholderText="192 28 0 120" />
+                                                    <Button Grid.Column="2"
+                                                            Style="{StaticResource ColorSwatchButtonStyle}"
+                                                            Background="{Binding SelectedAnimationState.TargetBgSwatchBrush}"
+                                                            Command="{Binding PickAnimationTargetBgColorCommand}" />
+                                                </Grid>
+
+                                                <TextBlock Text="BgColor base (*Stop)" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="8" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <ui:TextBox Grid.Column="0"
+                                                                Text="{Binding SelectedAnimationState.BaseBgColorRgba, UpdateSourceTrigger=PropertyChanged}"
+                                                                PlaceholderText="0 0 0 0" />
+                                                    <Button Grid.Column="2"
+                                                            Style="{StaticResource ColorSwatchButtonStyle}"
+                                                            Background="{Binding SelectedAnimationState.BaseBgSwatchBrush}"
+                                                            Command="{Binding PickAnimationBaseBgColorCommand}" />
+                                                </Grid>
+                                            </StackPanel>
+                                        </StackPanel>
+
+                                        <!-- Columna derecha: Duración, Interpolación y Alpha -->
+                                        <StackPanel Grid.Column="2">
+                                            <DockPanel Margin="0,0,0,4">
+                                                <TextBlock DockPanel.Dock="Right"
+                                                           Text="{Binding SelectedAnimationState.FrequencyHzText}"
+                                                           Style="{StaticResource MutedTextStyle}" />
+                                                <TextBlock Text="{Binding SelectedAnimationState.PulseDurationSeconds, StringFormat=Duración del ciclo: {0:0.00} s}"
+                                                           Style="{StaticResource SecondaryTextStyle}" />
+                                            </DockPanel>
+                                            <Slider Minimum="0.10"
+                                                    Maximum="2.00"
+                                                    TickFrequency="0.05"
+                                                    IsSnapToTickEnabled="True"
+                                                    Value="{Binding SelectedAnimationState.PulseDurationSeconds}"
+                                                    Margin="0,0,0,14" />
+
+                                            <TextBlock Text="Interpolación VGUI" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,4" />
+                                            <ComboBox ItemsSource="{Binding AnimationInterpolationOptions}"
+                                                      DisplayMemberPath="Label"
+                                                      SelectedValuePath="Value"
+                                                      SelectedValue="{Binding SelectedAnimationState.Interpolation, Mode=TwoWay}"
+                                                      Margin="0,0,0,14" />
+
+                                            <CheckBox Content="Animar opacidad (Alpha)"
+                                                      IsChecked="{Binding SelectedAnimationState.AnimateAlpha}"
+                                                      Foreground="{DynamicResource TextPrimaryBrush}"
+                                                      Margin="0,0,0,10" />
+
+                                            <StackPanel IsEnabled="{Binding SelectedAnimationState.AnimateAlpha}">
+                                                <DockPanel Margin="0,0,0,4">
+                                                    <TextBlock DockPanel.Dock="Right"
+                                                               Text="{Binding SelectedAnimationState.MinAlpha}"
+                                                               Style="{StaticResource SecondaryTextStyle}" />
+                                                    <TextBlock Text="Alpha mínimo del pulso (0–255)" Style="{StaticResource SecondaryTextStyle}" />
+                                                </DockPanel>
+                                                <Slider Minimum="0"
+                                                        Maximum="255"
+                                                        TickFrequency="5"
+                                                        IsSnapToTickEnabled="True"
+                                                        Value="{Binding SelectedAnimationState.MinAlpha}"
+                                                        Margin="0,0,0,10" />
+
+                                                <DockPanel Margin="0,0,0,4">
+                                                    <TextBlock DockPanel.Dock="Right"
+                                                               Text="{Binding SelectedAnimationState.MaxAlpha}"
+                                                               Style="{StaticResource SecondaryTextStyle}" />
+                                                    <TextBlock Text="Alpha máximo del pulso (0–255)" Style="{StaticResource SecondaryTextStyle}" />
+                                                </DockPanel>
+                                                <Slider Minimum="0"
+                                                        Maximum="255"
+                                                        TickFrequency="5"
+                                                        IsSnapToTickEnabled="True"
+                                                        Value="{Binding SelectedAnimationState.MaxAlpha}" />
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Vista previa interactiva en tiempo real -->
+                            <Border Background="{DynamicResource SurfaceBrush}"
+                                    BorderBrush="{DynamicResource BorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Padding="16"
+                                    Margin="0,0,0,12">
+                                <StackPanel>
+                                    <DockPanel Margin="0,0,0,10">
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                            <CheckBox Content="Simular reposo (*Stop)"
+                                                      IsChecked="{Binding IsSimulatingStopState}"
+                                                      Foreground="{DynamicResource TextPrimaryBrush}"
+                                                      VerticalAlignment="Center"
+                                                      Margin="0,0,12,0" />
+                                            <ui:Button Style="{StaticResource SecondaryActionButtonStyle}"
+                                                       Content="{Binding AnimationPreviewToggleLabel}"
+                                                       Command="{Binding ToggleAnimationPreviewCommand}"
+                                                       Padding="12,6" />
+                                        </StackPanel>
+                                        <StackPanel>
+                                            <TextBlock Text="Vista previa en tiempo real"
+                                                       FontSize="14.5"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource TextPrimaryBrush}" />
+                                            <TextBlock Text="{Binding AnimationPreviewPhaseLabel}"
+                                                       Style="{StaticResource MutedTextStyle}" />
+                                        </StackPanel>
+                                    </DockPanel>
+
+                                    <Border Height="138"
+                                            Background="#1A202C"
+                                            BorderBrush="{DynamicResource BorderStrongBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="8"
+                                            ClipToBounds="True">
+                                        <Grid HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <!-- 1. Vida baja / Sobrecuración: Cruz TF2 + PlayerStatusHealthBonusImage + PlayerStatusHealthValue -->
+                                            <Grid Width="104" Height="104" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                  Visibility="{Binding SelectedAnimationState.IsHealthState, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                <!-- PlayerStatusHealthBonusImage (cruz halo pulsante) -->
+                                                <Grid Opacity="{Binding AnimationPreviewOverlayOpacity}"
+                                                      RenderTransformOrigin="0.5,0.5">
+                                                    <Grid.RenderTransform>
+                                                        <ScaleTransform ScaleX="{Binding AnimationPreviewOverlayScale}"
+                                                                        ScaleY="{Binding AnimationPreviewOverlayScale}" />
+                                                    </Grid.RenderTransform>
+                                                    <Border Width="42" Height="96" CornerRadius="4"
+                                                            Background="{Binding AnimationPreviewOverlayBrush}"
+                                                            HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                    <Border Width="96" Height="42" CornerRadius="4"
+                                                            Background="{Binding AnimationPreviewOverlayBrush}"
+                                                            HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Grid>
+
+                                                <!-- PlayerStatusHealthImageBG (marco oscuro) -->
+                                                <Grid>
+                                                    <Border Width="34" Height="82" CornerRadius="2"
+                                                            Background="#2E2B2A"
+                                                            HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                    <Border Width="82" Height="34" CornerRadius="2"
+                                                            Background="#2E2B2A"
+                                                            HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Grid>
+
+                                                <!-- PlayerStatusHealthImage (cruz blanca TF2) -->
+                                                <Grid>
+                                                    <Border Width="28" Height="74" CornerRadius="1"
+                                                            Background="#EBE6DC"
+                                                            HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                    <Border Width="74" Height="28" CornerRadius="1"
+                                                            Background="#EBE6DC"
+                                                            HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Grid>
+
+                                                <!-- PlayerStatusHealthValue (BgColor solo detrás de la caja del número) -->
+                                                <Border Background="{Binding AnimationPreviewBgBrush}"
+                                                        CornerRadius="3"
+                                                        Padding="6,1"
+                                                        HorizontalAlignment="Center"
+                                                        VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding SelectedAnimationState.PreviewSampleValue}"
+                                                               FontSize="26"
+                                                               FontWeight="ExtraBold"
+                                                               Foreground="{Binding AnimationPreviewFgBrush}"
+                                                               Opacity="{Binding AnimationPreviewOpacity}"
+                                                               HorizontalAlignment="Center"
+                                                               VerticalAlignment="Center" />
+                                                </Border>
+                                            </Grid>
+
+                                            <!-- 2. Munición baja: HudWeaponLowAmmoImage + AmmoInClip / AmmoInReserve -->
+                                            <Border Width="196"
+                                                    Height="78"
+                                                    Background="#CC2E2B2A"
+                                                    BorderBrush="#55000000"
+                                                    BorderThickness="1"
+                                                    CornerRadius="8"
+                                                    ClipToBounds="True"
+                                                    Visibility="{Binding SelectedAnimationState.IsLowAmmoState, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                <Grid>
+                                                    <!-- HudWeaponLowAmmoImage (brillo de alerta detrás de AmmoInClip) -->
+                                                    <Border Background="{Binding AnimationPreviewOverlayBrush}"
+                                                            Opacity="{Binding AnimationPreviewOverlayOpacity}"
+                                                            CornerRadius="7" />
+                                                    <StackPanel Orientation="Horizontal"
+                                                                HorizontalAlignment="Center"
+                                                                VerticalAlignment="Center">
+                                                        <Border Background="{Binding AnimationPreviewBgBrush}"
+                                                                CornerRadius="4"
+                                                                Padding="6,0"
+                                                                Margin="0,0,8,0">
+                                                            <Grid>
+                                                                <TextBlock Text="{Binding SelectedAnimationState.PreviewSampleValue}"
+                                                                           FontSize="42"
+                                                                           FontWeight="ExtraBold"
+                                                                           Foreground="#AA000000"
+                                                                           Margin="2,2,0,0" />
+                                                                <TextBlock Text="{Binding SelectedAnimationState.PreviewSampleValue}"
+                                                                           FontSize="42"
+                                                                           FontWeight="ExtraBold"
+                                                                           Foreground="{Binding AnimationPreviewFgBrush}"
+                                                                           Opacity="{Binding AnimationPreviewOpacity}" />
+                                                            </Grid>
+                                                        </Border>
+                                                        <TextBlock Text="{Binding SelectedAnimationState.PreviewReserveValue, StringFormat=/ {0}}"
+                                                                   FontSize="20"
+                                                                   FontWeight="Bold"
+                                                                   Foreground="{Binding AnimationPreviewReserveBrush}"
+                                                                   VerticalAlignment="Bottom"
+                                                                   Margin="0,0,0,7" />
+                                                    </StackPanel>
+                                                </Grid>
+                                            </Border>
+
+                                            <!-- 3. ÜberCharge lista: ChargeLabel + IndividualChargesLabel + ChargeMeter 100% -->
+                                            <Border Width="228"
+                                                    Height="78"
+                                                    Background="#CC2E2B2A"
+                                                    BorderBrush="#55000000"
+                                                    BorderThickness="1"
+                                                    CornerRadius="8"
+                                                    Padding="16,12"
+                                                    Opacity="{Binding AnimationPreviewOpacity}"
+                                                    Visibility="{Binding SelectedAnimationState.IsMedicCharged, Converter={StaticResource BoolToVisibilityConverter}}">
+                                                <StackPanel VerticalAlignment="Center">
+                                                    <Border Background="{Binding AnimationPreviewBgBrush}"
+                                                            CornerRadius="4"
+                                                            Padding="4,1"
+                                                            Margin="-4,0,-4,6">
+                                                        <DockPanel>
+                                                            <TextBlock DockPanel.Dock="Right"
+                                                                       Text="{Binding SelectedAnimationState.PreviewSampleValue}"
+                                                                       FontSize="18"
+                                                                       FontWeight="ExtraBold"
+                                                                       Foreground="{Binding AnimationPreviewFgBrush}"
+                                                                       VerticalAlignment="Bottom" />
+                                                            <TextBlock Text="{Binding SelectedAnimationState.PreviewContextLabel}"
+                                                                       FontSize="11.5"
+                                                                       FontWeight="Bold"
+                                                                       Foreground="{Binding AnimationPreviewFgBrush}"
+                                                                       VerticalAlignment="Bottom" />
+                                                        </DockPanel>
+                                                    </Border>
+                                                    <ProgressBar Width="194"
+                                                                 Height="14"
+                                                                 Minimum="0"
+                                                                 Maximum="100"
+                                                                 Value="100"
+                                                                 Foreground="{Binding AnimationPreviewFgBrush}"
+                                                                 Background="#FF1C1A19"
+                                                                 BorderBrush="#66000000"
+                                                                 BorderThickness="1" />
+                                                </StackPanel>
+                                            </Border>
+                                        </Grid>
+                                    </Border>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Vista previa del script generado -->
+                            <Border Background="{DynamicResource SurfaceBrush}"
+                                    BorderBrush="{DynamicResource BorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Padding="14">
+                                <StackPanel>
+                                    <TextBlock Text="Vista previa de scripts/hudanimations_custom.txt"
+                                               FontSize="13.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                               Margin="0,0,0,6" />
+                                    <TextBox IsReadOnly="True"
+                                             AcceptsReturn="True"
+                                             Height="135"
+                                             VerticalScrollBarVisibility="Auto"
+                                             HorizontalScrollBarVisibility="Auto"
+                                             FontFamily="Consolas"
+                                             FontSize="12"
+                                             Padding="10"
+                                             Background="{DynamicResource BackgroundBrush}"
+                                             Foreground="{DynamicResource TextPrimaryBrush}"
+                                             BorderBrush="{DynamicResource BorderBrush}"
+                                             Text="{Binding AnimationScriptPreview, Mode=OneWay}" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+            </TabItem>
+
+            <!-- PESTAÑA 7: RESUMEN CFG -->
             <TabItem Header="Resumen CFG">
                 <Grid Margin="0,10,0,0">
                     <Grid.RowDefinitions>

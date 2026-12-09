@@ -6,8 +6,8 @@
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  mc:Ignorable="d"
                  Title="Nuevo proyecto"
-                 Width="820"
-                 Height="470"
+                 Width="840"
+                 Height="500"
                  ResizeMode="NoResize"
                  ShowInTaskbar="False"
                  WindowStartupLocation="CenterOwner"
@@ -148,15 +148,15 @@
                                         </Grid.RowDefinitions>
 
                                         <Border Grid.Row="0"
-                                                Background="{DynamicResource HudCardBorderBrush}"
-                                                CornerRadius="8"
-                                                Height="96"
-                                                Margin="0,0,0,16">
-                                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                                                <ui:SymbolIcon Symbol="Grid24"
-                                                               FontSize="40"
-                                                               Foreground="{DynamicResource TextOnAccentBrush}" />
-                                            </StackPanel>
+                                                CornerRadius="10"
+                                                Height="132"
+                                                ClipToBounds="True"
+                                                Margin="0,0,0,14">
+                                            <Image Source="pack://application:,,,/Assets/HUD.png"
+                                                   Stretch="Uniform"
+                                                   RenderOptions.BitmapScalingMode="HighQuality"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center" />
                                         </Border>
 
                                         <StackPanel Grid.Row="1">
@@ -216,15 +216,15 @@
                                         </Grid.RowDefinitions>
 
                                         <Border Grid.Row="0"
-                                                Background="{DynamicResource ModelCardBorderBrush}"
-                                                CornerRadius="8"
-                                                Height="96"
-                                                Margin="0,0,0,16">
-                                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                                                <ui:SymbolIcon Symbol="Cube24"
-                                                               FontSize="40"
-                                                               Foreground="{DynamicResource TextOnAccentBrush}" />
-                                            </StackPanel>
+                                                CornerRadius="10"
+                                                Height="132"
+                                                ClipToBounds="True"
+                                                Margin="0,0,0,14">
+                                            <Image Source="pack://application:,,,/Assets/Modelo.png"
+                                                   Stretch="Uniform"
+                                                   RenderOptions.BitmapScalingMode="HighQuality"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center" />
                                         </Border>
 
                                         <StackPanel Grid.Row="1">
