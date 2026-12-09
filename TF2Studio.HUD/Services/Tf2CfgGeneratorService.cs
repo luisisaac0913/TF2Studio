@@ -38,6 +38,7 @@ public sealed class Tf2CfgGeneratorService
         sb.AppendLine($"r_drawviewmodel \"{(config.Visual.DrawViewmodel ? "1" : "0")}\"");
         sb.AppendLine($"fov_desired \"{Math.Clamp(config.Visual.DesiredFov, 75, 90).ToString(CultureInfo.InvariantCulture)}\"");
         sb.AppendLine($"cl_hud_minmode \"{(config.Visual.HudMinmode ? "1" : "0")}\"");
+        sb.AppendLine($"cl_hud_playerclass_use_playermodel \"{(config.Visual.UsePlayerModelPortrait ? "1" : "0")}\"");
 
         if (config.Visual.TransparentViewmodelsEnabled)
         {

@@ -582,6 +582,13 @@ public sealed partial class ElementDetailViewModel : ObservableObject
     {
         if (_isInitializing) return;
         PreviewItem.FgColorText = value;
+        PreviewItem.Model.FgColorRaw = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        if (HudScreenParser.IsSpecialPreviewControl(PreviewItem.Model))
+        {
+            HudScreenParser.PopulateSpecialPreviewSubElements(PreviewItem.Model);
+            PreviewItem.RefreshPreviewSubElements();
+        }
+
         PreviewItem.RefreshVisualBrushesAndFont();
         RefreshSwatches();
     }
@@ -590,6 +597,13 @@ public sealed partial class ElementDetailViewModel : ObservableObject
     {
         if (_isInitializing) return;
         PreviewItem.Font = value;
+        PreviewItem.Model.Font = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        if (HudScreenParser.IsSpecialPreviewControl(PreviewItem.Model))
+        {
+            HudScreenParser.PopulateSpecialPreviewSubElements(PreviewItem.Model);
+            PreviewItem.RefreshPreviewSubElements();
+        }
+
         EnsureMedicLabelBoundsFitFont();
         PreviewItem.RefreshVisualBrushesAndFont();
     }

@@ -69,6 +69,7 @@ public sealed class ViewmodelExtrasSettings
     public bool DrawViewmodel { get; set; } = true;
     public int DesiredFov { get; set; } = 90;
     public bool HudMinmode { get; set; }
+    public bool UsePlayerModelPortrait { get; set; } = true;
 
     public ViewmodelExtrasSettings Clone() => new()
     {
@@ -78,7 +79,8 @@ public sealed class ViewmodelExtrasSettings
         UseMinimalViewmodels = UseMinimalViewmodels,
         DrawViewmodel = DrawViewmodel,
         DesiredFov = DesiredFov,
-        HudMinmode = HudMinmode
+        HudMinmode = HudMinmode,
+        UsePlayerModelPortrait = UsePlayerModelPortrait
     };
 }
 

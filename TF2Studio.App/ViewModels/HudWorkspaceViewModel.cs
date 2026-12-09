@@ -915,6 +915,11 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
             HudScreenParser.PopulateSpecialPreviewSubElements(SelectedItem.Model);
             SelectedItem.RefreshPreviewSubElements();
         }
+        else if (HudScreenParser.IsSpecialPreviewControl(SelectedItem.Model))
+        {
+            HudScreenParser.PopulateSpecialPreviewSubElements(SelectedItem.Model);
+            SelectedItem.RefreshPreviewSubElements();
+        }
 
         SelectedItem.RefreshVisualBrushesAndFont();
         RefreshNestedAncestorPreview(SelectedItem);
@@ -944,6 +949,11 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
             _isSyncingInspector = true;
             DamageFontBig = SelectedItem.Model.DeltaItemFontBig ?? string.Empty;
             _isSyncingInspector = false;
+            HudScreenParser.PopulateSpecialPreviewSubElements(SelectedItem.Model);
+            SelectedItem.RefreshPreviewSubElements();
+        }
+        else if (HudScreenParser.IsSpecialPreviewControl(SelectedItem.Model))
+        {
             HudScreenParser.PopulateSpecialPreviewSubElements(SelectedItem.Model);
             SelectedItem.RefreshPreviewSubElements();
         }

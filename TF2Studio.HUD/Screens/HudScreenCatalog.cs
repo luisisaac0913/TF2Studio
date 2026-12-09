@@ -30,6 +30,7 @@ public static class HudScreenCatalog
 
         // En partida
         new("health", InGameCategory, "Salud", "resource/ui/hudplayerhealth.res"),
+        new("player_class", InGameCategory, "Retrato de clase", "resource/ui/hudplayerclass.res"),
         new("ammo", InGameCategory, "Munición", "resource/ui/hudammoweapons.res"),
         new("scoreboard", InGameCategory, "Marcador", "resource/ui/scoreboard.res"),
         new("match_timer", InGameCategory, "Tiempo de partida", "resource/ui/hudobjectivetimepanel.res"),
