@@ -138,11 +138,11 @@ public sealed class WpfFilePickerService : IFilePickerService
         return ShowOpenDialog(dialog, initialDirectory);
     }
 
-    public string? PickSaveZipFile(string defaultFileName, string? initialDirectory = null)
+    public string? PickSaveZipFile(string defaultFileName, string? initialDirectory = null, string? title = null)
     {
         var dialog = new SaveFileDialog
         {
-            Title = "Descargar modelo empaquetado (.zip)",
+            Title = string.IsNullOrWhiteSpace(title) ? "Descargar modelo empaquetado (.zip)" : title,
             Filter = "Archivo ZIP (*.zip)|*.zip",
             DefaultExt = ".zip",
             AddExtension = true,

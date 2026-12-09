@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Text;
 using TF2Studio.Core.DTOs;
 using TF2Studio.Core.Entities;
@@ -19,7 +20,13 @@ public sealed record HudExportProgress(
 public sealed record HudExportResult(
     string OutputDirectory,
     int FilesExported,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings,
+    int SkippedUnchangedCount = 0);
+
+public sealed record HudDifferentialExportSummary(
+    int TotalExportableFiles,
+    int IncludedFiles,
+    int SkippedUnchangedFiles);
 
 public sealed record ImportedMediaResource(
     string VguiImageValue,
@@ -91,11 +98,25 @@ public interface IHudScreenService
         string sourceFilePath,
         CancellationToken cancellationToken = default);
 
+    HudDifferentialExportSummary InspectDifferentialExport(
+        StudioProject project,
+        string? templateRootDirectory = null);
+
     Task<Result<HudExportResult>> ExportHudAsync(
         StudioProject project,
         string targetParentDirectory,
         CancellationToken cancellationToken = default,
-        IProgress<HudExportProgress>? progress = null);
+        IProgress<HudExportProgress>? progress = null,
+        bool differentialOnly = false,
+        string? templateRootDirectory = null);
+
+    Task<Result<HudExportResult>> ExportHudToZipAsync(
+        StudioProject project,
+        string targetZipFilePath,
+        CancellationToken cancellationToken = default,
+        IProgress<HudExportProgress>? progress = null,
+        bool differentialOnly = false,
+        string? templateRootDirectory = null);
 
     Task<HudExportValidationResult> ValidateHudForExportAsync(
         StudioProject project,
@@ -117,7 +138,9 @@ public interface IHudScreenService
         StudioProject project,
         string customRootDirectory,
         CancellationToken cancellationToken = default,
-        IProgress<HudExportProgress>? progress = null);
+        IProgress<HudExportProgress>? progress = null,
+        bool differentialOnly = false,
+        string? templateRootDirectory = null);
 
     Task<Result> UninstallFromCustomAsync(
         string hudName,
@@ -1097,11 +1120,34 @@ public sealed class HudScreenService : IHudScreenService
         }
     }
 
+    public HudDifferentialExportSummary InspectDifferentialExport(
+        StudioProject project,
+        string? templateRootDirectory = null)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        if (string.IsNullOrWhiteSpace(project.RootDirectory) || !Directory.Exists(project.RootDirectory))
+        {
+            return new HudDifferentialExportSummary(0, 0, 0);
+        }
+
+        var plan = BuildExportFilePlan(
+            project.RootDirectory,
+            differentialOnly: true,
+            templateRootDirectory,
+            CancellationToken.None);
+        return new HudDifferentialExportSummary(
+            plan.TotalExportableFiles,
+            plan.FilesToExport.Count,
+            plan.SkippedUnchangedCount);
+    }
+
     public async Task<Result<HudExportResult>> ExportHudAsync(
         StudioProject project,
         string targetParentDirectory,
         CancellationToken cancellationToken = default,
-        IProgress<HudExportProgress>? progress = null)
+        IProgress<HudExportProgress>? progress = null,
+        bool differentialOnly = false,
+        string? templateRootDirectory = null)
     {
         if (string.IsNullOrWhiteSpace(targetParentDirectory))
         {
@@ -1120,15 +1166,30 @@ public sealed class HudScreenService : IHudScreenService
         try
         {
             var exportRoot = Path.Combine(Path.GetFullPath(targetParentDirectory), project.Name);
-            ReportProgress(progress, ref lastPercent, 12, "Preparando archivos para exportar...", project.Name);
+            ReportProgress(
+                progress,
+                ref lastPercent,
+                10,
+                differentialOnly ? "Calculando exportación diferencial..." : "Preparando archivos para exportar...",
+                project.Name);
+
+            var plan = await Task.Run(
+                () => BuildExportFilePlan(project.RootDirectory, differentialOnly, templateRootDirectory, cancellationToken),
+                cancellationToken);
+
+            if (differentialOnly && Directory.Exists(exportRoot))
+            {
+                ReportProgress(progress, ref lastPercent, 14, "Limpiando archivos obsoletos...", project.Name);
+                await Task.Run(() => PruneObsoleteFiles(exportRoot, plan.FilesToExport), cancellationToken);
+            }
 
             var exportedCount = await Task.Run(
-                () => CopyDirectoryFilesWithProgressAsync(
-                    project.RootDirectory,
+                () => CopyPlannedFilesWithProgressAsync(
                     exportRoot,
-                    skipEditorMetadata: true,
+                    plan.FilesToExport,
+                    skipEditorMetadataStageLookup: true,
                     progress,
-                    startPercent: 15,
+                    startPercent: 16,
                     endPercent: 90,
                     baseStage: "Copiando archivos del HUD...",
                     cancellationToken),
@@ -1138,9 +1199,12 @@ public sealed class HudScreenService : IHudScreenService
             ReportProgress(progress, ref lastPercent, 93, "Procesando materiales y texturas...", null);
             await Task.Run(() => MigrateLegacyCustomTexturesForSvPureAsync(exportRoot, cancellationToken), cancellationToken);
 
-            ReportProgress(progress, ref lastPercent, 100, "Exportación completada.", $"{exportedCount} archivos copiados");
+            var detail = differentialOnly
+                ? $"{exportedCount} archivos copiados · {plan.SkippedUnchangedCount} sin cambios omitidos"
+                : $"{exportedCount} archivos copiados";
+            ReportProgress(progress, ref lastPercent, 100, "Exportación completada.", detail);
             return Result<HudExportResult>.Success(
-                new HudExportResult(exportRoot, exportedCount, validation.Warnings));
+                new HudExportResult(exportRoot, exportedCount, validation.Warnings, plan.SkippedUnchangedCount));
         }
         catch (OperationCanceledException)
         {
@@ -1152,11 +1216,157 @@ public sealed class HudScreenService : IHudScreenService
         }
     }
 
+    public async Task<Result<HudExportResult>> ExportHudToZipAsync(
+        StudioProject project,
+        string targetZipFilePath,
+        CancellationToken cancellationToken = default,
+        IProgress<HudExportProgress>? progress = null,
+        bool differentialOnly = false,
+        string? templateRootDirectory = null)
+    {
+        if (string.IsNullOrWhiteSpace(targetZipFilePath))
+        {
+            return Result<HudExportResult>.Failure("Hud.ExportZipEmptyTarget", "Selecciona una ruta destino para el archivo .zip.");
+        }
+
+        var lastPercent = 0;
+        ReportProgress(progress, ref lastPercent, 2, "Validando proyecto HUD...", project.Name);
+
+        var validation = await Task.Run(() => ValidateHudForExportAsync(project, cancellationToken), cancellationToken);
+        if (!validation.IsValid)
+        {
+            return Result<HudExportResult>.Failure("Hud.ExportValidationFailed", validation.ErrorMessage!);
+        }
+
+        var fullZipPath = Path.GetFullPath(targetZipFilePath);
+        var stagingParent = Path.Combine(Path.GetTempPath(), $"TF2StudioZip_{Guid.NewGuid():N}");
+        var stagedHudRoot = Path.Combine(stagingParent, project.Name);
+        var tempZipPath = $"{fullZipPath}.{Guid.NewGuid():N}.tmp";
+
+        try
+        {
+            var zipParentDir = Path.GetDirectoryName(fullZipPath);
+            if (!string.IsNullOrEmpty(zipParentDir))
+            {
+                Directory.CreateDirectory(zipParentDir);
+            }
+
+            ReportProgress(
+                progress,
+                ref lastPercent,
+                10,
+                differentialOnly ? "Calculando exportación diferencial..." : "Preparando archivos para empaquetar...",
+                project.Name);
+
+            var plan = await Task.Run(
+                () => BuildExportFilePlan(project.RootDirectory, differentialOnly, templateRootDirectory, cancellationToken),
+                cancellationToken);
+
+            await Task.Run(
+                () => CopyPlannedFilesWithProgressAsync(
+                    stagedHudRoot,
+                    plan.FilesToExport,
+                    skipEditorMetadataStageLookup: true,
+                    progress,
+                    startPercent: 14,
+                    endPercent: 52,
+                    baseStage: "Preparando paquete del HUD...",
+                    cancellationToken),
+                cancellationToken);
+
+            lastPercent = Math.Max(lastPercent, 52);
+            ReportProgress(progress, ref lastPercent, 56, "Procesando materiales y texturas...", null);
+            await Task.Run(() => MigrateLegacyCustomTexturesForSvPureAsync(stagedHudRoot, cancellationToken), cancellationToken);
+
+            var packedCount = await Task.Run(() =>
+            {
+                var stagedFiles = Directory
+                    .EnumerateFiles(stagedHudRoot, "*", SearchOption.AllDirectories)
+                    .Select(path => (FullPath: path, RelativePath: Path.GetRelativePath(stagedHudRoot, path)))
+                    .OrderBy(entry => entry.RelativePath, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                using (var archive = ZipFile.Open(tempZipPath, ZipArchiveMode.Create))
+                {
+                    var total = stagedFiles.Count;
+                    var processed = 0;
+                    var zipLastPercent = 58;
+                    foreach (var (filePath, relativePath) in stagedFiles)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        var entryName = $"{project.Name}/{relativePath.Replace('\\', '/')}";
+                        archive.CreateEntryFromFile(filePath, entryName, CompressionLevel.Optimal);
+                        processed++;
+
+                        if (progress is not null && total > 0)
+                        {
+                            var computed = 58 + (int)Math.Floor((processed / (double)total) * 38.0);
+                            computed = Math.Clamp(computed, zipLastPercent, 96);
+                            if (computed > zipLastPercent || processed == total)
+                            {
+                                zipLastPercent = computed;
+                                progress.Report(new HudExportProgress(computed, "Comprimiendo paquete .zip...", entryName));
+                            }
+                        }
+                    }
+                }
+
+                File.Move(tempZipPath, fullZipPath, overwrite: true);
+                return stagedFiles.Count;
+            }, cancellationToken);
+
+            lastPercent = Math.Max(lastPercent, 96);
+            var detail = differentialOnly
+                ? $"{packedCount} archivos empaquetados · {plan.SkippedUnchangedCount} sin cambios omitidos"
+                : $"{packedCount} archivos empaquetados";
+            ReportProgress(progress, ref lastPercent, 100, "Archivo .zip exportado correctamente.", detail);
+
+            return Result<HudExportResult>.Success(
+                new HudExportResult(fullZipPath, packedCount, validation.Warnings, plan.SkippedUnchangedCount));
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return Result<HudExportResult>.Failure("Hud.ExportZipFailed", $"No se pudo generar el archivo .zip: {ex.Message}");
+        }
+        finally
+        {
+            if (File.Exists(tempZipPath))
+            {
+                try
+                {
+                    File.Delete(tempZipPath);
+                }
+                catch
+                {
+                    // Ignorar fallo de limpieza temporal.
+                }
+            }
+
+            if (Directory.Exists(stagingParent))
+            {
+                try
+                {
+                    Directory.Delete(stagingParent, recursive: true);
+                }
+                catch
+                {
+                    // Ignorar fallo de limpieza temporal.
+                }
+            }
+        }
+    }
+
     public async Task<Result<HudInstallResult>> InstallToCustomAsync(
         StudioProject project,
         string customRootDirectory,
         CancellationToken cancellationToken = default,
-        IProgress<HudExportProgress>? progress = null)
+        IProgress<HudExportProgress>? progress = null,
+        bool differentialOnly = false,
+        string? templateRootDirectory = null)
     {
         if (string.IsNullOrWhiteSpace(customRootDirectory))
         {
@@ -1208,12 +1418,16 @@ public sealed class HudScreenService : IHudScreenService
                 ReportProgress(progress, ref lastPercent, 20, "Preparando instalación en tf/custom/...", project.Name);
             }
 
+            var plan = await Task.Run(
+                () => BuildExportFilePlan(project.RootDirectory, differentialOnly, templateRootDirectory, cancellationToken),
+                cancellationToken);
+
             var copyStart = Math.Max(lastPercent, 25);
             var copiedCount = await Task.Run(
-                () => CopyDirectoryFilesWithProgressAsync(
-                    project.RootDirectory,
+                () => CopyPlannedFilesWithProgressAsync(
                     installTarget,
-                    skipEditorMetadata: true,
+                    plan.FilesToExport,
+                    skipEditorMetadataStageLookup: true,
                     progress,
                     startPercent: copyStart,
                     endPercent: 88,
@@ -1244,9 +1458,12 @@ public sealed class HudScreenService : IHudScreenService
                 }
             }
 
-            ReportProgress(progress, ref lastPercent, 100, "Instalación completada en tf/custom/.", $"{copiedCount} archivos copiados");
+            var completeDetail = differentialOnly
+                ? $"{copiedCount} archivos copiados · {plan.SkippedUnchangedCount} sin cambios omitidos"
+                : $"{copiedCount} archivos copiados";
+            ReportProgress(progress, ref lastPercent, 100, "Instalación completada en tf/custom/.", completeDetail);
             return Result<HudInstallResult>.Success(
-                new HudInstallResult(installTarget, backupDir, copiedCount, warnings));
+                new HudInstallResult(installTarget, backupDir, copiedCount, warnings, plan.SkippedUnchangedCount));
         }
         catch (OperationCanceledException)
         {
@@ -1284,10 +1501,343 @@ public sealed class HudScreenService : IHudScreenService
         }
     }
 
-    private static async Task<int> CopyDirectoryFilesWithProgressAsync(
-        string sourceRoot,
+    private sealed record PlannedExportFile(string SourcePath, string RelativePath);
+
+    private sealed record DifferentialExportPlan(
+        IReadOnlyList<PlannedExportFile> FilesToExport,
+        int TotalExportableFiles,
+        int SkippedUnchangedCount);
+
+    private static DifferentialExportPlan BuildExportFilePlan(
+        string projectRoot,
+        bool differentialOnly,
+        string? templateRootOverride,
+        CancellationToken cancellationToken)
+    {
+        var exportable = new List<PlannedExportFile>();
+        foreach (var filePath in Directory.EnumerateFiles(projectRoot, "*", SearchOption.AllDirectories))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (ShouldSkipEditorMetadataFile(projectRoot, filePath))
+            {
+                continue;
+            }
+
+            exportable.Add(new PlannedExportFile(filePath, Path.GetRelativePath(projectRoot, filePath)));
+        }
+
+        exportable.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.RelativePath, b.RelativePath));
+        if (!differentialOnly)
+        {
+            return new DifferentialExportPlan(exportable, exportable.Count, 0);
+        }
+
+        var resolvedTemplateRoot = !string.IsNullOrWhiteSpace(templateRootOverride) && Directory.Exists(templateRootOverride)
+            ? Path.GetFullPath(templateRootOverride)
+            : ResolveDefaultTemplateDirectory();
+        if (resolvedTemplateRoot is null)
+        {
+            return new DifferentialExportPlan(exportable, exportable.Count, 0);
+        }
+
+        var templateFiles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var templateFile in Directory.EnumerateFiles(resolvedTemplateRoot, "*", SearchOption.AllDirectories))
+        {
+            var normRel = Path.GetRelativePath(resolvedTemplateRoot, templateFile).Replace('\\', '/');
+            templateFiles[normRel] = templateFile;
+        }
+
+        var projectFilesByNormRel = new Dictionary<string, PlannedExportFile>(StringComparer.OrdinalIgnoreCase);
+        var includedNormRels = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in exportable)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var normRel = item.RelativePath.Replace('\\', '/');
+            projectFilesByNormRel[normRel] = item;
+
+            if (normRel.Equals("info.vdf", StringComparison.OrdinalIgnoreCase))
+            {
+                includedNormRels.Add(normRel);
+                continue;
+            }
+
+            if (IsLegacyConsole360Path(normRel))
+            {
+                if (templateFiles.TryGetValue(normRel, out var tpl360Path) &&
+                    !FilesMatchForDifferentialExport(normRel, item.SourcePath, tpl360Path))
+                {
+                    includedNormRels.Add(normRel);
+                }
+
+                continue;
+            }
+
+            if (!templateFiles.TryGetValue(normRel, out var templateFilePath) ||
+                !FilesMatchForDifferentialExport(normRel, item.SourcePath, templateFilePath))
+            {
+                includedNormRels.Add(normRel);
+            }
+        }
+
+        // Asegurar manifest si existe scripts/hudanimations_custom.txt
+        if (includedNormRels.Contains("scripts/hudanimations_custom.txt") &&
+            projectFilesByNormRel.ContainsKey("scripts/hudanimations_manifest.txt"))
+        {
+            includedNormRels.Add("scripts/hudanimations_manifest.txt");
+        }
+
+        // Cierre transitivo de directivas #base en .res incluidos (p. ej. clientscheme_*.res no presentes en DefaultTF2)
+        var pendingBaseScan = new Queue<string>(
+            includedNormRels.Where(r => r.EndsWith(".res", StringComparison.OrdinalIgnoreCase)));
+        while (pendingBaseScan.Count > 0)
+        {
+            var currentNormRel = pendingBaseScan.Dequeue();
+            if (!projectFilesByNormRel.TryGetValue(currentNormRel, out var fileEntry))
+            {
+                continue;
+            }
+
+            foreach (var baseTargetNormRel in ExtractReferencedBasePaths(currentNormRel, fileEntry.SourcePath, projectFilesByNormRel))
+            {
+                if (!templateFiles.ContainsKey(baseTargetNormRel) &&
+                    includedNormRels.Add(baseTargetNormRel) &&
+                    baseTargetNormRel.EndsWith(".res", StringComparison.OrdinalIgnoreCase))
+                {
+                    pendingBaseScan.Enqueue(baseTargetNormRel);
+                }
+            }
+        }
+
+        var includedFiles = exportable
+            .Where(item => includedNormRels.Contains(item.RelativePath.Replace('\\', '/')))
+            .ToList();
+
+        return new DifferentialExportPlan(
+            includedFiles,
+            exportable.Count,
+            exportable.Count - includedFiles.Count);
+    }
+
+    private static IEnumerable<string> ExtractReferencedBasePaths(
+        string ownerNormRel,
+        string ownerSourcePath,
+        IReadOnlyDictionary<string, PlannedExportFile> projectFilesByNormRel)
+    {
+        IEnumerable<string> lines;
+        try
+        {
+            lines = File.ReadLines(ownerSourcePath).Take(64);
+        }
+        catch
+        {
+            yield break;
+        }
+
+        var ownerDir = Path.GetDirectoryName(ownerNormRel)?.Replace('\\', '/') ?? string.Empty;
+        foreach (var line in lines)
+        {
+            var trimmed = line.TrimStart();
+            if (!trimmed.StartsWith("#base", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var rest = trimmed["#base".Length..].Trim();
+            string targetToken;
+            if (rest.StartsWith('"'))
+            {
+                var closeIdx = rest.IndexOf('"', 1);
+                if (closeIdx <= 1)
+                {
+                    continue;
+                }
+
+                targetToken = rest[1..closeIdx];
+            }
+            else
+            {
+                var endIdx = rest.IndexOfAny([' ', '\t', '/']);
+                targetToken = endIdx > 0 ? rest[..endIdx] : rest;
+            }
+
+            if (string.IsNullOrWhiteSpace(targetToken))
+            {
+                continue;
+            }
+
+            var cleanToken = targetToken.Replace('\\', '/').Trim();
+            var candidates = new[]
+            {
+                NormalizeRelativeSegments(string.IsNullOrEmpty(ownerDir) ? cleanToken : $"{ownerDir}/{cleanToken}"),
+                NormalizeRelativeSegments($"resource/{cleanToken}"),
+                NormalizeRelativeSegments($"resource/ui/{cleanToken}"),
+                NormalizeRelativeSegments(cleanToken)
+            };
+
+            foreach (var candidate in candidates)
+            {
+                if (!string.IsNullOrEmpty(candidate) && projectFilesByNormRel.ContainsKey(candidate))
+                {
+                    yield return candidate;
+                    break;
+                }
+            }
+        }
+    }
+
+    private static string NormalizeRelativeSegments(string relativePath)
+    {
+        var stack = new List<string>();
+        foreach (var part in relativePath.Split('/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (part == ".")
+            {
+                continue;
+            }
+
+            if (part == "..")
+            {
+                if (stack.Count > 0)
+                {
+                    stack.RemoveAt(stack.Count - 1);
+                }
+
+                continue;
+            }
+
+            stack.Add(part);
+        }
+
+        return string.Join('/', stack);
+    }
+
+    private static bool IsLegacyConsole360Path(string normRel)
+    {
+        var segments = normRel.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        for (var i = 0; i < segments.Length - 1; i++)
+        {
+            if (segments[i].EndsWith("_360", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsDifferentialNormalizedTextFile(string normRel) =>
+        normRel.EndsWith(".res", StringComparison.OrdinalIgnoreCase) ||
+        normRel.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) ||
+        normRel.EndsWith(".vdf", StringComparison.OrdinalIgnoreCase) ||
+        normRel.EndsWith(".cfg", StringComparison.OrdinalIgnoreCase);
+
+    private static bool FilesMatchForDifferentialExport(string normRel, string firstPath, string secondPath)
+    {
+        if (FilesHaveIdenticalBytes(firstPath, secondPath))
+        {
+            return true;
+        }
+
+        if (!IsDifferentialNormalizedTextFile(normRel) || !File.Exists(firstPath) || !File.Exists(secondPath))
+        {
+            return false;
+        }
+
+        var normalizedFirst = ReadNormalizedLineEndings(firstPath);
+        var normalizedSecond = ReadNormalizedLineEndings(secondPath);
+        return string.Equals(normalizedFirst, normalizedSecond, StringComparison.Ordinal);
+    }
+
+    private static string ReadNormalizedLineEndings(string filePath)
+    {
+        using var reader = new StreamReader(filePath, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        return reader.ReadToEnd().Replace("\r\n", "\n", StringComparison.Ordinal);
+    }
+
+    private static bool FilesHaveIdenticalBytes(string firstPath, string secondPath)
+    {
+        var firstInfo = new FileInfo(firstPath);
+        var secondInfo = new FileInfo(secondPath);
+        if (!firstInfo.Exists || !secondInfo.Exists || firstInfo.Length != secondInfo.Length)
+        {
+            return false;
+        }
+
+        const int bufferSize = 16 * 1024;
+        var bufferA = new byte[bufferSize];
+        var bufferB = new byte[bufferSize];
+
+        using var streamA = new FileStream(firstPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        using var streamB = new FileStream(secondPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        while (true)
+        {
+            var readA = streamA.Read(bufferA, 0, bufferSize);
+            var readB = streamB.Read(bufferB, 0, bufferSize);
+            if (readA != readB)
+            {
+                return false;
+            }
+
+            if (readA == 0)
+            {
+                return true;
+            }
+
+            if (!bufferA.AsSpan(0, readA).SequenceEqual(bufferB.AsSpan(0, readB)))
+            {
+                return false;
+            }
+        }
+    }
+
+    private static bool ShouldSkipEditorMetadataFile(string projectRoot, string filePath)
+    {
+        var fileName = Path.GetFileName(filePath);
+        return fileName.EndsWith(".tf2studio.json", StringComparison.OrdinalIgnoreCase) ||
+               fileName.EndsWith(".bak", StringComparison.OrdinalIgnoreCase) ||
+               fileName.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase) ||
+               fileName.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ||
+               IsInsideBackupsDirectory(projectRoot, filePath);
+    }
+
+    private static void PruneObsoleteFiles(string destinationRoot, IReadOnlyList<PlannedExportFile> plannedFiles)
+    {
+        if (!Directory.Exists(destinationRoot))
+        {
+            return;
+        }
+
+        var expectedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in plannedFiles)
+        {
+            var norm = file.RelativePath.Replace('\\', '/');
+            expectedPaths.Add(norm);
+            if (norm.StartsWith("materials/vgui/tf2studio/", StringComparison.OrdinalIgnoreCase))
+            {
+                expectedPaths.Add("materials/vgui/replay/thumbnails/" + norm["materials/vgui/tf2studio/".Length..]);
+            }
+        }
+
+        foreach (var existingFile in Directory.EnumerateFiles(destinationRoot, "*", SearchOption.AllDirectories))
+        {
+            var normExisting = Path.GetRelativePath(destinationRoot, existingFile).Replace('\\', '/');
+            if (!expectedPaths.Contains(normExisting))
+            {
+                File.Delete(existingFile);
+            }
+        }
+
+        foreach (var subDir in Directory.EnumerateDirectories(destinationRoot, "*", SearchOption.AllDirectories)
+                     .OrderByDescending(path => path.Length))
+        {
+            DeleteDirectoryIfEmpty(subDir);
+        }
+    }
+
+    private static async Task<int> CopyPlannedFilesWithProgressAsync(
         string destinationRoot,
-        bool skipEditorMetadata,
+        IReadOnlyList<PlannedExportFile> filesToCopy,
+        bool skipEditorMetadataStageLookup,
         IProgress<HudExportProgress>? progress,
         int startPercent,
         int endPercent,
@@ -1295,28 +1845,6 @@ public sealed class HudScreenService : IHudScreenService
         CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(destinationRoot);
-        var filesToCopy = new List<(string SourcePath, string RelativePath)>();
-
-        foreach (var filePath in Directory.EnumerateFiles(sourceRoot, "*", SearchOption.AllDirectories))
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            if (skipEditorMetadata)
-            {
-                var fileName = Path.GetFileName(filePath);
-                if (fileName.EndsWith(".tf2studio.json", StringComparison.OrdinalIgnoreCase) ||
-                    fileName.EndsWith(".bak", StringComparison.OrdinalIgnoreCase) ||
-                    fileName.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase) ||
-                    fileName.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ||
-                    IsInsideBackupsDirectory(sourceRoot, filePath))
-                {
-                    continue;
-                }
-            }
-
-            filesToCopy.Add((filePath, Path.GetRelativePath(sourceRoot, filePath)));
-        }
-
         if (filesToCopy.Count == 0)
         {
             progress?.Report(new HudExportProgress(endPercent, baseStage));
@@ -1328,18 +1856,18 @@ public sealed class HudScreenService : IHudScreenService
         var lastReportedPercent = startPercent;
         string? lastStage = null;
 
-        foreach (var (filePath, relative) in filesToCopy)
+        foreach (var file in filesToCopy)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var destFile = Path.Combine(destinationRoot, relative);
+            var destFile = Path.Combine(destinationRoot, file.RelativePath);
             var destDir = Path.GetDirectoryName(destFile);
             if (!string.IsNullOrEmpty(destDir))
             {
                 Directory.CreateDirectory(destDir);
             }
 
-            await using var src = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            await using var src = new FileStream(file.SourcePath, FileMode.Open, FileAccess.Read, FileShare.Read);
             await using var dst = new FileStream(destFile, FileMode.Create, FileAccess.Write, FileShare.None);
             await src.CopyToAsync(dst, cancellationToken);
             copied++;
@@ -1349,18 +1877,51 @@ public sealed class HudScreenService : IHudScreenService
                 var fraction = copied / (double)total;
                 var computed = startPercent + (int)Math.Floor(fraction * (endPercent - startPercent));
                 computed = Math.Clamp(computed, lastReportedPercent, endPercent);
-                var stage = skipEditorMetadata ? ResolveCopyStage(relative) : baseStage;
+                var stage = skipEditorMetadataStageLookup ? ResolveCopyStage(file.RelativePath) : baseStage;
 
                 if (computed > lastReportedPercent || !string.Equals(stage, lastStage, StringComparison.Ordinal) || copied == total)
                 {
                     lastReportedPercent = computed;
                     lastStage = stage;
-                    progress.Report(new HudExportProgress(computed, stage, relative.Replace('\\', '/')));
+                    progress.Report(new HudExportProgress(computed, stage, file.RelativePath.Replace('\\', '/')));
                 }
             }
         }
 
         return copied;
+    }
+
+    private static Task<int> CopyDirectoryFilesWithProgressAsync(
+        string sourceRoot,
+        string destinationRoot,
+        bool skipEditorMetadata,
+        IProgress<HudExportProgress>? progress,
+        int startPercent,
+        int endPercent,
+        string baseStage,
+        CancellationToken cancellationToken)
+    {
+        var filesToCopy = new List<PlannedExportFile>();
+        foreach (var filePath in Directory.EnumerateFiles(sourceRoot, "*", SearchOption.AllDirectories))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (skipEditorMetadata && ShouldSkipEditorMetadataFile(sourceRoot, filePath))
+            {
+                continue;
+            }
+
+            filesToCopy.Add(new PlannedExportFile(filePath, Path.GetRelativePath(sourceRoot, filePath)));
+        }
+
+        return CopyPlannedFilesWithProgressAsync(
+            destinationRoot,
+            filesToCopy,
+            skipEditorMetadata,
+            progress,
+            startPercent,
+            endPercent,
+            baseStage,
+            cancellationToken);
     }
 
     private static string ResolveCopyStage(string relativePath)
