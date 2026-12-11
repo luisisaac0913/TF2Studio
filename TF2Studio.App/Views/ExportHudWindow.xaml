@@ -6,8 +6,8 @@
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  mc:Ignorable="d"
                  Title="Exportar / Instalar HUD"
-                 Width="640"
-                 MinHeight="540"
+                 Width="720"
+                 MinHeight="590"
                  SizeToContent="Height"
                  ResizeMode="NoResize"
                  ShowInTaskbar="False"
@@ -36,9 +36,11 @@
         <Grid Grid.Row="1" Margin="24,18">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
-                <RowDefinition Height="14" />
+                <RowDefinition Height="12" />
                 <RowDefinition Height="Auto" />
-                <RowDefinition Height="14" />
+                <RowDefinition Height="12" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="12" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
@@ -125,11 +127,31 @@
                 </StackPanel>
             </Border>
 
+            <!-- Modo de exportación diferencial -->
+            <Border Grid.Row="4"
+                    Style="{StaticResource FloatingCardBorderStyle}"
+                    CornerRadius="14"
+                    Padding="14,12">
+                <StackPanel>
+                    <CheckBox Content="Exportación limpia (solo archivos modificados)"
+                              IsChecked="{Binding UseDifferentialExport}"
+                              IsEnabled="{Binding CanChangeExportOptions}"
+                              FontSize="13.5"
+                              FontWeight="SemiBold"
+                              Foreground="{DynamicResource TextPrimaryBrush}" />
+                    <TextBlock Text="{Binding DifferentialSummaryText}"
+                               Style="{StaticResource MutedTextStyle}"
+                               Margin="24,4,0,0" />
+                </StackPanel>
+            </Border>
+
             <!-- Opciones de exportación e instalación -->
-            <Grid Grid.Row="4">
+            <Grid Grid.Row="6">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="12" />
+                    <ColumnDefinition Width="10" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="10" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
 
@@ -137,39 +159,56 @@
                            Style="{StaticResource SecondaryActionButtonStyle}"
                            Command="{Binding ExportToFolderCommand}"
                            HorizontalAlignment="Stretch"
-                           Height="64"
-                           Padding="14,10">
+                           Height="66"
+                           Padding="12,10">
                     <StackPanel>
                         <TextBlock Text="Exportar a carpeta"
-                                   FontSize="14.5"
+                                   FontSize="14"
                                    FontWeight="SemiBold"
                                    Foreground="{DynamicResource TextPrimaryBrush}" />
-                        <TextBlock Text="Genera la carpeta limpia lista para copiar"
-                                   FontSize="11.5"
+                        <TextBlock Text="Carpeta lista para copiar"
+                                   FontSize="11"
                                    Foreground="{DynamicResource TextSecondaryBrush}" />
                     </StackPanel>
                 </ui:Button>
 
                 <ui:Button Grid.Column="2"
+                           Style="{StaticResource SecondaryActionButtonStyle}"
+                           Command="{Binding ExportToZipCommand}"
+                           HorizontalAlignment="Stretch"
+                           Height="66"
+                           Padding="12,10">
+                    <StackPanel>
+                        <TextBlock Text="Archivo .zip compartible"
+                                   FontSize="14"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextPrimaryBrush}" />
+                        <TextBlock Text="Comprime raíz &lt;HUD&gt;/ para compartir"
+                                   FontSize="11"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" />
+                    </StackPanel>
+                </ui:Button>
+
+                <ui:Button Grid.Column="4"
                            Style="{StaticResource PrimaryActionButtonStyle}"
                            Command="{Binding InstallToCustomCommand}"
                            HorizontalAlignment="Stretch"
-                           Height="64"
-                           Padding="14,10">
+                           Height="66"
+                           Padding="12,10">
                     <StackPanel>
-                        <TextBlock Text="Instalar en TF2 (tf/custom/)"
-                                   FontSize="14.5"
+                        <TextBlock Text="Instalar en TF2"
+                                   FontSize="14"
                                    FontWeight="SemiBold"
                                    Foreground="{DynamicResource TextOnAccentBrush}" />
-                        <TextBlock Text="Con respaldo automático en Backups/"
-                                   FontSize="11.5"
+                        <TextBlock Text="En tf/custom/ con respaldo previo"
+                                   FontSize="11"
                                    Opacity="0.9"
                                    Foreground="{DynamicResource TextOnAccentBrush}" />
                     </StackPanel>
                 </ui:Button>
             </Grid>
 
-            <StackPanel Grid.Row="5" VerticalAlignment="Center" Margin="0,6,0,6">
+            <StackPanel Grid.Row="7" VerticalAlignment="Center" Margin="0,6,0,6">
                 <Border Background="{DynamicResource SurfaceElevatedBrush}"
                         BorderBrush="{DynamicResource BorderBrush}"
                         BorderThickness="1"
@@ -200,7 +239,7 @@
                            Visibility="{Binding OperationStatusText, Converter={StaticResource StringNotEmptyToVisibilityConverter}}" />
             </StackPanel>
 
-            <DockPanel Grid.Row="6">
+            <DockPanel Grid.Row="8">
                 <ui:Button DockPanel.Dock="Left"
                            Style="{StaticResource DangerActionButtonStyle}"
                            Content="Desinstalar de tf/custom/"

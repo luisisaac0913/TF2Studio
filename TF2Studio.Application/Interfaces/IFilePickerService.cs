@@ -12,6 +12,6 @@ public interface IFilePickerService
     string? PickModelFile(string? initialDirectory = null);
     string? PickQcFile(string? initialDirectory = null);
     string? PickStudioMdlExecutable(string? initialDirectory = null);
-    string? PickSaveZipFile(string defaultFileName, string? initialDirectory = null);
+    string? PickSaveZipFile(string defaultFileName, string? initialDirectory = null, string? title = null);
 }
 

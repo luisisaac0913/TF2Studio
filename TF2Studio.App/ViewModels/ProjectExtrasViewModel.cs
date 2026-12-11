@@ -180,6 +180,16 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject, IDisposab
     private bool _hudMinmode;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PlayerClassPortraitModeIndex))]
+    private bool _usePlayerModelPortrait = true;
+
+    public int PlayerClassPortraitModeIndex
+    {
+        get => UsePlayerModelPortrait ? 0 : 1;
+        set => UsePlayerModelPortrait = value == 0;
+    }
+
+    [ObservableProperty]
     private bool _damageNumbersEnabled;
 
     [ObservableProperty]
@@ -540,6 +550,7 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject, IDisposab
     partial void OnDrawViewmodelChanged(bool value) => RefreshCfgPreview();
     partial void OnDesiredFovChanged(int value) => RefreshCfgPreview();
     partial void OnHudMinmodeChanged(bool value) => RefreshCfgPreview();
+    partial void OnUsePlayerModelPortraitChanged(bool value) => RefreshCfgPreview();
     partial void OnDamageNumbersEnabledChanged(bool value) => RefreshCfgPreview();
     partial void OnDamageBatchingChanged(bool value) => RefreshCfgPreview();
     partial void OnFastWeaponSwitchChanged(bool value) => RefreshCfgPreview();
@@ -1425,6 +1436,7 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject, IDisposab
         DrawViewmodel = _workingConfig.Visual.DrawViewmodel;
         DesiredFov = _workingConfig.Visual.DesiredFov;
         HudMinmode = _workingConfig.Visual.HudMinmode;
+        UsePlayerModelPortrait = _workingConfig.Visual.UsePlayerModelPortrait;
 
         DamageNumbersEnabled = _workingConfig.Gameplay.DamageNumbersEnabled;
         DamageBatching = _workingConfig.Gameplay.DamageBatching;
@@ -1516,6 +1528,7 @@ public sealed partial class ProjectExtrasViewModel : ObservableObject, IDisposab
         _workingConfig.Visual.DrawViewmodel = DrawViewmodel;
         _workingConfig.Visual.DesiredFov = Math.Clamp(DesiredFov, 75, 90);
         _workingConfig.Visual.HudMinmode = HudMinmode;
+        _workingConfig.Visual.UsePlayerModelPortrait = UsePlayerModelPortrait;
 
         _workingConfig.Gameplay.DamageNumbersEnabled = DamageNumbersEnabled;
         _workingConfig.Gameplay.DamageBatching = DamageBatching;

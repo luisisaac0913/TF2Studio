@@ -1072,7 +1072,13 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
         }
         else if (IsListPanelControl)
         {
-            PreviewBackgroundBrush = CreateFrozenBrush(new HudColor(16, 20, 28, 45));
+            PreviewBackgroundBrush = CreateFrozenBrush(new HudColor(16, 20, 28, 120));
+        }
+        else if (Model.IsParentContainer ||
+                 Model.SubElements.Count > 0 ||
+                 string.Equals(Model.ControlName, "CTFPlayerModelPanel", StringComparison.OrdinalIgnoreCase))
+        {
+            PreviewBackgroundBrush = Brushes.Transparent;
         }
         else if (IsButtonWithLabel)
         {

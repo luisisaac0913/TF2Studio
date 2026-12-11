@@ -384,71 +384,14 @@ public static class HudPreviewVisibilityPolicy
             return -1000;
         }
 
-        if (IsFullscreenTransparentWrapper(element))
-        {
-            return -950;
-        }
-
         if (IsBackgroundUtilityOverlay(element))
         {
             return -900;
         }
 
-        if (IsProtectedBackground(element) ||
-            IsMenuVisualBackdrop(element) ||
-            IsClassSelectionSceneBackdrop(element) ||
-            IsInventoryInternalPlaceholder(element))
-        {
-            return Math.Min(currentZPos, -10);
-        }
-
-        return currentZPos;
-    }
-
-    /// <summary>
-    /// Evita que la lista de capas (<c>ListBox.ItemsSource</c>) limpie la selección activa a <see langword="null"/>
-    /// mientras se reconstruye o cuando un subelemento hijo está seleccionado con su contenedor padre colapsado o filtrado.
-    /// </summary>
-    public static T? ResolveLayerSelectionUpdate<T>(
-        T? currentSelection,
-        T? incomingSelection,
-        bool isRefreshingList) where T : class
-    {
-        if (isRefreshingList || incomingSelection is null)
-        {
-            return currentSelection;
-        }
-
-        return incomingSelection;
-    }
-
-    /// <summary>
-    /// Oculta las etiquetas flotantes interiores de los elementos cuando existe una selección activa o un arrastre en curso,
-    /// manteniendo visibles únicamente las siluetas/contornos de guía para evitar que textos como "M..." o "Armería" tapen íconos o alineaciones.
-    /// </summary>
-    public static bool ShouldShowInnerCanvasLabel(
-        bool isSelected,
-        bool hasAnySelection,
-        bool isDragging,
-        bool isAnnotatedMenuScreen,
-        double canvasWidth,
-        double canvasHeight,
-        bool isFullscreenTransparentWrapper,
-        bool isMenuVisualBackdrop,
-        bool isParentContainer,
-        int nestedChildrenCount)
-    {
-        if (isFullscreenTransparentWrapper || isMenuVisualBackdrop || isParentContainer || nestedChildrenCount > 0)
-        {
-            return false;
-        }
-
-        if (isSelected || hasAnySelection || isDragging)
-        {
-            return false;
-        }
-
-        return isAnnotatedMenuScreen && canvasWidth >= 24 && canvasHeight >= 14;
+        return element.IsParentContainer
+            ? Math.Min(currentZPos, -50)
+            : currentZPos;
     }
 }
 

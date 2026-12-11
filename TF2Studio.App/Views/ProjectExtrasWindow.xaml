@@ -467,7 +467,7 @@
                                     </StackPanel>
                                 </Grid>
 
-                                <WrapPanel Orientation="Horizontal">
+                                <WrapPanel Orientation="Horizontal" Margin="0,0,0,10">
                                     <CheckBox Content="Viewmodels minimalistas"
                                               IsChecked="{Binding UseMinimalViewmodels}"
                                               Foreground="{DynamicResource TextPrimaryBrush}"
@@ -481,6 +481,23 @@
                                               Foreground="{DynamicResource TextPrimaryBrush}"
                                               Margin="0,0,0,8" />
                                 </WrapPanel>
+
+                                <DockPanel>
+                                    <ComboBox DockPanel.Dock="Right"
+                                              Width="230"
+                                              SelectedIndex="{Binding PlayerClassPortraitModeIndex, Mode=TwoWay}">
+                                        <ComboBoxItem Content="Modelo 3D en vivo (1)" />
+                                        <ComboBoxItem Content="Imagen 2D clásica (0)" />
+                                    </ComboBox>
+                                    <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                        <TextBlock Text="Retrato de clase en HUD"
+                                                   Foreground="{DynamicResource TextPrimaryBrush}"
+                                                   FontWeight="SemiBold" />
+                                        <TextBlock Text="Alterna entre modelo 3D en tiempo real o retrato 2D clásico (cl_hud_playerclass_use_playermodel)"
+                                                   Style="{StaticResource MutedTextStyle}"
+                                                   TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </DockPanel>
                             </StackPanel>
                         </Border>
 
