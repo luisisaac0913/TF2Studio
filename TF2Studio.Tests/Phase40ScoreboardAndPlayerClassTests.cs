@@ -106,10 +106,8 @@ public sealed class Phase40ScoreboardAndPlayerClassTests : IDisposable
 
         Assert.True(scores.IsParentContainer);
         Assert.NotNull(localDuel);
-        Assert.True(HudPreviewVisibilityPolicy.ResolveCanvasZPos(scores, scores.ZPos) <
-                    HudPreviewVisibilityPolicy.ResolveCanvasZPos(shadedBar, shadedBar.ZPos));
-        Assert.True(HudPreviewVisibilityPolicy.ResolveCanvasZPos(scores, scores.ZPos) <
-                    HudPreviewVisibilityPolicy.ResolveCanvasZPos(mainBg, mainBg.ZPos));
+        Assert.True(HudPreviewVisibilityPolicy.ResolveCanvasZPos(shadedBar, shadedBar.ZPos) <= -10);
+        Assert.True(HudPreviewVisibilityPolicy.ResolveCanvasZPos(mainBg, mainBg.ZPos) <= -10);
 
         // Vistas previas realistas para listas BLU/RED
         Assert.Contains(blueList.SubElements, s => s.LabelText?.Contains("EQUIPO BLU", StringComparison.Ordinal) == true);

@@ -129,9 +129,6 @@ public static class HudPreviewVisibilityPolicy
         return false;
     }
 
-        return false;
-    }
-
     private static readonly HashSet<string> ContextualOverlayExactIds = new(StringComparer.OrdinalIgnoreCase)
     {
         "MvMScoreboard",
@@ -207,12 +204,7 @@ public static class HudPreviewVisibilityPolicy
     {
         ArgumentNullException.ThrowIfNull(element);
 
-        if (MatchesContextualOverlayKey(element.Id) || MatchesContextualOverlayKey(element.FieldName))
-        {
-            return true;
-        }
-
-        return false;
+        return MatchesContextualOverlayKey(element.Id) || MatchesContextualOverlayKey(element.FieldName);
     }
 
     public static bool ShouldShowContextualOverlay(
@@ -279,11 +271,9 @@ public static class HudPreviewVisibilityPolicy
     {
         ArgumentNullException.ThrowIfNull(element);
 
-        if (ProtectedBackgroundIds.Contains(element.Id) ||
-            (!string.IsNullOrWhiteSpace(element.FieldName) && ProtectedBackgroundIds.Contains(element.FieldName)))
-        {
-            return true;
-        }
+        return ProtectedBackgroundIds.Contains(element.Id) ||
+               (!string.IsNullOrWhiteSpace(element.FieldName) && ProtectedBackgroundIds.Contains(element.FieldName));
+    }
 
     private static readonly HashSet<string> MenuVisualBackdropIds = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -294,43 +284,6 @@ public static class HudPreviewVisibilityPolicy
         "RankBorder"
     };
 
-    /// <summary>
-    /// Identifica fondos y elementos puramente visuales del menú principal (Fondo, Personaje de menú, Barra inferior, RankBorder)
-    /// para que no roben clics ni tapen botones superpuestos al editar.
-    /// </summary>
-    private static readonly HashSet<string> ClassSelectionSceneBackdropIds = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "TFPlayerModel",
-        "MenuBG",
-        "ClassMenuBG"
-    };
-
-    /// <summary>
-    /// Identifica fondos de escena o el modelo 3D de selección de clase que no deben cubrir
-    /// ni robar clics a los botones de clase en el lienzo, pero siguen siendo seleccionables y ocultables.
-    /// </summary>
-    public static bool IsClassSelectionSceneBackdrop(HudVisualElement element)
-    {
-        ArgumentNullException.ThrowIfNull(element);
-
-        if (element.IsNestedChild)
-        {
-            return false;
-        }
-
-    private static readonly HashSet<string> MenuVisualBackdropIds = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "Background",
-        "TFCharacterImage",
-        "BackgroundFooter",
-        "FooterLine",
-        "RankBorder"
-    };
-
-    /// <summary>
-    /// Identifica fondos y elementos puramente visuales del menú principal (Fondo, Personaje de menú, Barra inferior, RankBorder)
-    /// para que no roben clics ni tapen botones superpuestos al editar.
-    /// </summary>
     private static readonly HashSet<string> ClassSelectionSceneBackdropIds = new(StringComparer.OrdinalIgnoreCase)
     {
         "TFPlayerModel",
@@ -484,4 +437,3 @@ public static class HudPreviewVisibilityPolicy
         return isAnnotatedMenuScreen && canvasWidth >= 24 && canvasHeight >= 14;
     }
 }
-

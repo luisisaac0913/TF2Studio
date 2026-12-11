@@ -133,8 +133,7 @@ public sealed partial class Tf2LocalizationService
         ["Store_NameFilterLabel"] = "Filtrar por nombre",
         ["Cancel"] = "Cancelar",
         ["LoadingMap"] = "En camino a",
-        ["TF_Close"] = "Cerrar"
-        
+        ["TF_Close"] = "Cerrar",
         ["Scoreboard_TimeLeftLabel"] = "TIEMPO:",
         ["TF_ScoreBoard_Dueling"] = "Duelo",
         ["TF_ScoreBoard_KillsLabel"] = "Bajas:",
