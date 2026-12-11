@@ -1,3 +1,4 @@
+using TF2Studio.HUD.Layout;
 using TF2Studio.HUD.Models;
 
 namespace TF2Studio.HUD.Models;
@@ -223,21 +224,7 @@ public static class HudControlCapabilityResolver
                 SupportsPaintBackgroundType: true,
                 HasChildElements: hasChildren),
 
-            HudControlCategory.TextButton => new HudControlCapabilities(
-                HudControlCategory.TextButton,
-                "Botón de texto",
-                SupportsText: true,
-                SupportsFont: true,
-                SupportsTextAlignment: true,
-                SupportsImage: false,
-                SupportsButtonStates: true,
-                SupportsButtonImageColors: element.HasSubImageBlock || element.ImageDrawColorRaw is not null || element.ImageArmedColorRaw is not null,
-                SupportsSubImage: element.HasSubImageBlock,
-                SupportsBackgroundColor: false,
-                SupportsForegroundColor: false,
-                SupportsBorder: true,
-                SupportsPaintBackgroundType: true,
-                HasChildElements: hasChildren),
+            HudControlCategory.TextButton => ResolveTextButtonCapabilities(element, hasChildren),
 
             HudControlCategory.ImageButton => ResolveImageButtonCapabilities(element, hasChildren),
 
@@ -293,11 +280,37 @@ public static class HudControlCapabilityResolver
         };
     }
 
+    private static HudControlCapabilities ResolveTextButtonCapabilities(HudVisualElement element, bool hasChildren)
+    {
+        var supportsButtonImage = HudImageFitCalculator.IsImageCapableButton(element);
+        return new HudControlCapabilities(
+            HudControlCategory.TextButton,
+            element.Kind == HudElementKind.ActionButton ? "Botón de acción TF2" : "Botón de texto",
+            SupportsText: true,
+            SupportsFont: true,
+            SupportsTextAlignment: true,
+            SupportsImage: supportsButtonImage,
+            SupportsButtonStates: true,
+            SupportsButtonImageColors: supportsButtonImage || element.ImageDrawColorRaw is not null || element.ImageArmedColorRaw is not null,
+            SupportsSubImage: element.HasSubImageBlock,
+            SupportsBackgroundColor: false,
+            SupportsForegroundColor: false,
+            SupportsBorder: true,
+            SupportsPaintBackgroundType: true,
+            HasChildElements: hasChildren);
+    }
+
     private static HudControlCapabilities ResolveImageButtonCapabilities(HudVisualElement element, bool hasChildren)
     {
-        var hasText = !string.IsNullOrWhiteSpace(element.LabelText) ||
+        var hasText = element.Kind == HudElementKind.ActionButton ||
+                      !string.IsNullOrWhiteSpace(element.LabelText) ||
                       string.Equals(element.Id, "SubButton", StringComparison.OrdinalIgnoreCase) ||
                       (!element.HasSubImageBlock && !string.IsNullOrWhiteSpace(element.Font));
+        var hasButtonImage = element.Kind == HudElementKind.ActionButton ||
+                             element.HasSubImageBlock ||
+                             !string.IsNullOrWhiteSpace(element.Image) ||
+                             element.SourceBlock?.FindProperty("image_default") is not null ||
+                             element.SourceBlock?.FindProperty("image_armed") is not null;
 
         return new HudControlCapabilities(
             HudControlCategory.ImageButton,
@@ -305,7 +318,7 @@ public static class HudControlCapabilityResolver
             SupportsText: hasText,
             SupportsFont: hasText,
             SupportsTextAlignment: hasText,
-            SupportsImage: false,
+            SupportsImage: hasButtonImage,
             SupportsButtonStates: true,
             SupportsButtonImageColors: true,
             SupportsSubImage: true,

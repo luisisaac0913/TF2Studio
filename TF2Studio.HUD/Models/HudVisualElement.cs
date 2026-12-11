@@ -284,13 +284,14 @@ public sealed class HudVisualElement
     public bool ButtonStatesModifiedByUser { get; set; }
     public bool BorderModifiedByUser { get; set; }
     public bool ImageModifiedByUser { get; set; }
+    public bool ScaleImageModifiedByUser { get; set; }
     public bool VisibleModifiedByUser { get; set; }
     public bool OpacityModifiedByUser { get; set; }
     public bool PinToSiblingModifiedByUser { get; set; }
     public bool SpecialTextOrFontModifiedByUser { get; set; }
     public bool SpecialPropertiesModifiedByUser { get; set; }
 
-    public bool HasAnyUserEdits =>
+    public bool HasOwnVisualEdits =>
         IsAddedByEditor ||
         BoundsModifiedByUser ||
         MinmodeBoundsModifiedByUser ||
@@ -298,11 +299,15 @@ public sealed class HudVisualElement
         ButtonStatesModifiedByUser ||
         BorderModifiedByUser ||
         ImageModifiedByUser ||
+        ScaleImageModifiedByUser ||
         VisibleModifiedByUser ||
         OpacityModifiedByUser ||
         PinToSiblingModifiedByUser ||
         SpecialTextOrFontModifiedByUser ||
-        SpecialPropertiesModifiedByUser ||
+        SpecialPropertiesModifiedByUser;
+
+    public bool HasAnyUserEdits =>
+        HasOwnVisualEdits ||
         NestedChildren.Any(c => c.HasAnyUserEdits);
 
     // Propiedades específicas de Números de daño (CDamageAccountPanel)

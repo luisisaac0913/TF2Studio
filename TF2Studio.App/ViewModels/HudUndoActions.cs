@@ -154,7 +154,8 @@ public sealed class RemoveHudElementAction : IUndoableAction
         var hiddenSnapshot = _previousSnapshot with
         {
             Visible = false,
-            IsHiddenByUser = true
+            IsHiddenByUser = true,
+            VisibleModifiedByUser = true
         };
         _item.ApplySnapshot(hiddenSnapshot);
         _selectAndNotify(_canvasItems.FirstOrDefault(i => i.IsVisibleOnCanvas && !ReferenceEquals(i, _item)));
@@ -198,6 +199,80 @@ public sealed class RemoveHudElementAction : IUndoableAction
         }
 
         _selectAndNotify(_item);
+    }
+}
+
+public sealed class RemoveNestedChildElementAction : IUndoableAction
+{
+    private readonly HudVisualElement _parent;
+    private readonly HudCanvasItemViewModel _childItem;
+    private readonly Action<HudCanvasItemViewModel?> _refreshAndSelect;
+
+    private int _modelIndex = -1;
+    private int _vdfIndex = -1;
+    private VdfBlockNode? _removedVdfNode;
+
+    public RemoveNestedChildElementAction(
+        string description,
+        HudVisualElement parent,
+        HudCanvasItemViewModel childItem,
+        Action<HudCanvasItemViewModel?> refreshAndSelect)
+    {
+        Description = description;
+        _parent = parent;
+        _childItem = childItem;
+        _refreshAndSelect = refreshAndSelect;
+    }
+
+    public string Description { get; }
+
+    public void Execute()
+    {
+        _modelIndex = _parent.NestedChildren.IndexOf(_childItem.Model);
+        if (_modelIndex >= 0)
+        {
+            _parent.NestedChildren.RemoveAt(_modelIndex);
+        }
+
+        if (_parent.SourceBlock is { } parentBlock)
+        {
+            var found = _childItem.Model.SourceBlock ?? parentBlock.FindBlock(_childItem.Model.Id);
+            if (found is not null)
+            {
+                var idx = parentBlock.Children.IndexOf(found);
+                if (idx >= 0)
+                {
+                    _vdfIndex = idx;
+                    _removedVdfNode = found;
+                    parentBlock.Children.RemoveAt(idx);
+                }
+            }
+        }
+
+        _refreshAndSelect(null);
+    }
+
+    public void Undo()
+    {
+        if (!_parent.NestedChildren.Contains(_childItem.Model))
+        {
+            var idx = _modelIndex >= 0 && _modelIndex <= _parent.NestedChildren.Count
+                ? _modelIndex
+                : _parent.NestedChildren.Count;
+            _parent.NestedChildren.Insert(idx, _childItem.Model);
+        }
+
+        if (_parent.SourceBlock is { } parentBlock &&
+            _removedVdfNode is not null &&
+            !parentBlock.Children.Contains(_removedVdfNode))
+        {
+            var idx = _vdfIndex >= 0 && _vdfIndex <= parentBlock.Children.Count
+                ? _vdfIndex
+                : parentBlock.Children.Count;
+            parentBlock.Children.Insert(idx, _removedVdfNode);
+        }
+
+        _refreshAndSelect(_childItem);
     }
 }
 

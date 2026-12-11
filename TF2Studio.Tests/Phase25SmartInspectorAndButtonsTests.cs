@@ -637,7 +637,8 @@ public sealed class Phase25SmartInspectorAndButtonsTests : IDisposable
         var state = HudOverlayGeometry.BuildSelectionState(classBarLabel9A, canvasWidth: 854, canvasHeight: 480);
 
         Assert.True(state.HasSelection);
-        Assert.Equal("ClassBarLabel9A", state.Label);
+        Assert.Equal(classBarLabel9A.FriendlyName, state.Label);
+        Assert.NotEqual("ClassBarLabel9A", state.Label);
         // c-282 en canvas 854 = 427 - 282 = 145, ypos = 372, wide = 100, tall = 20
         Assert.Equal(145.0, state.SelectionBounds.X);
         Assert.Equal(372.0, state.SelectionBounds.Y);

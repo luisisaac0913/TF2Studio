@@ -1,27 +1,60 @@
+using System.Text.RegularExpressions;
+using TF2Studio.HUD.Models;
+
 namespace TF2Studio.HUD.Screens;
 
 /// <summary>
 /// Mapea identificadores técnicos de controles TF2 a nombres amigables en español.
 /// </summary>
-public static class HudControlDisplayNames
+public static partial class HudControlDisplayNames
 {
     private static readonly Dictionary<string, string> KnownNames = new(StringComparer.OrdinalIgnoreCase)
     {
         ["MainMenuOverride"] = "Menú principal",
         ["EventPromo"] = "Destacado",
         ["Background"] = "Fondo principal",
-        ["BackgroundHeader"] = "Cabecera de fondo",
-        ["BackgroundFooter"] = "Pie de página",
+        ["BackgroundHeader"] = "Fondo superior",
+        ["BackgroundFooter"] = "Fondo inferior",
+        ["HeaderLine"] = "Línea superior",
         ["FooterLine"] = "Línea inferior",
+        ["TopLine"] = "Línea superior",
+        ["BGPanel"] = "Fondo superior",
+        ["Gradient"] = "Degradado de fondo",
+        ["MainBG"] = "Fondo del marcador",
+        ["BlueTeamLabel"] = "Nombre equipo BLU",
+        ["RedTeamLabel"] = "Nombre equipo RED",
+        ["BlueTeamScore"] = "Puntuación BLU",
+        ["RedTeamScore"] = "Puntuación RED",
+        ["ServerLabel"] = "Nombre del servidor",
+        ["MapName"] = "Nombre del mapa",
+        ["LocalPlayerStatsPanel"] = "Panel de estadísticas locales",
+        ["LocalPlayerDuelStatsPanel"] = "Panel de duelo local",
         ["TFLogoImage"] = "Logo de TF2",
         ["TFCharacterImage"] = "Personaje de menú",
         ["RankModelPanel"] = "Medalla de rango",
         ["RankPanel"] = "Panel de rango",
-        ["FriendsContainer"] = "Lista de amigos",
-        ["Notifications_ShowButtonPanel"] = "Botón de notificaciones",
+        ["RankBorder"] = "Marco de rango",
+        ["CycleRankTypeButton"] = "Botón de perfil/ajustes",
+        ["MedalButton"] = "Medalla",
+        ["NameLabel"] = "Nombre de usuario",
+        ["DescLine1"] = "Casual / Competitivo",
+        ["DescLine2"] = "Nivel y rango",
+        ["ProgressBarsContainer"] = "Barra de experiencia",
+        ["XPBar"] = "Barra de experiencia",
+        ["CurrentXPLabel"] = "Experiencia actual",
+        ["NextLevelXPLabel"] = "Experiencia siguiente nivel",
+        ["CyclingAd"] = "Artículo",
+        ["FriendsContainer"] = "Amigos",
+        ["SteamFriendsList"] = "Lista de amigos",
+        ["MOTD_Panel"] = "Mensaje del día (MOTD)",
+        ["Notifications_Panel"] = "Panel de notificaciones",
+        ["SafeMode"] = "Modo seguro",
+        ["Notifications_ShowButtonPanel"] = "Panel de notificaciones",
+        ["Notifications_ShowButtonPanel_SB"] = "Botón de notificaciones",
         ["WatchStreamButton"] = "Ver transmisiones",
         ["QuestLogButton"] = "Contratos / Misiones",
         ["MOTD_ShowButtonPanel"] = "Noticias / MOTD",
+        ["MOTD_ShowButtonPanel_SB"] = "Botón de noticias",
         ["CharacterSetupButton"] = "Equipamiento",
         ["GeneralStoreButton"] = "Tienda",
         ["SettingsButton"] = "Opciones",
@@ -35,10 +68,56 @@ public static class HudControlDisplayNames
         ["ReportBugButton"] = "Reportar error",
         ["QuitButton"] = "Salir",
         ["CloseButton"] = "Cerrar",
+        ["BackButton"] = "Atrás",
         ["CheckoutButton"] = "Pagar",
         ["store_panel"] = "Panel de tienda",
-        ["backpack_panel"] = "Panel de mochila",
-        ["class_loadout_panel"] = "Panel de equipamiento",
+        ["backpack_panel"] = "Contenedor interno (Mochila)",
+        ["BackpackPanel"] = "Contenedor interno (Mochila)",
+        ["class_loadout_panel"] = "Contenedor interno (Equipamiento)",
+        ["ClassLoadoutPanel"] = "Contenedor interno (Equipamiento)",
+        ["InspectionPanel"] = "Contenedor auxiliar",
+        ["character_info"] = "Marco de inventario y estadísticas",
+        ["CharInfoLoadoutSubPanel"] = "Contenedor raíz del menú de inventario",
+        ["Sheet"] = "Pestañas Equipamiento y Estadísticas",
+        ["ClassLabel"] = "Nombre de clase",
+        ["CaratLabel"] = "Indicador de clase",
+        ["TauntCaratLabel"] = "Indicador de burlas",
+        ["TauntLabel"] = "Título de burlas",
+        ["TauntHintLabel"] = "Indicación de burlas",
+        ["classmodelpanel"] = "Modelo del personaje",
+        ["TFPlayerModel"] = "Modelo 3D",
+        ["ClassMenuBG"] = "Fondo de selección de clase",
+        ["loadout_preset_panel"] = "Equipamientos (A, B, C, D)",
+        ["LoadoutPresetPanel"] = "Equipamientos (A, B, C, D)",
+        ["PassiveAttribsLabel"] = "Atributos pasivos",
+        ["ItemOptionsPanel"] = "Opciones de cosmético",
+        ["CharacterLoadoutButton"] = "Objetos equipados",
+        ["TauntLoadoutButton"] = "Burlas",
+        ["SelectLabel"] = "Instrucción",
+        ["ItemsLabel"] = "Objetos de clase",
+        ["LoadoutChangesLabel"] = "Aviso de cambios de equipamiento",
+        ["NoSteamLabel"] = "Aviso sin Steam",
+        ["NoGCLabel"] = "Aviso sin conexión",
+        ["ShowExplanationsButton"] = "Botón de ayuda (?)",
+        ["ShowBackpackButton"] = "Mochila",
+        ["ShowBackpackLabel"] = "Título Mochila",
+        ["ShowCraftingButton"] = "Fabricación",
+        ["ShowCraftingLabel"] = "Título Fabricación",
+        ["ShowArmoryButton"] = "Catálogo Mann Co.",
+        ["ShowArmoryLabel"] = "Título Catálogo Mann Co.",
+        ["ShowTradeButton"] = "Intercambio",
+        ["ShowTradeLabel"] = "Título Intercambio",
+        ["ShowPaintkitsButton"] = "Pinturas de guerra",
+        ["ShowPaintkitsLabel"] = "Título Pinturas de guerra",
+        ["scout"] = "Imagen de Scout",
+        ["soldier"] = "Imagen de Soldier",
+        ["pyro"] = "Imagen de Pyro",
+        ["demoman"] = "Imagen de Demoman",
+        ["heavyweapons"] = "Imagen de Heavy",
+        ["engineer"] = "Imagen de Engineer",
+        ["medic"] = "Imagen de Medic",
+        ["sniper"] = "Imagen de Sniper",
+        ["spy"] = "Imagen de Spy",
         ["HudPlayerHealth"] = "Panel de salud",
         ["HudWeaponAmmo"] = "Contenedor de munición",
         ["HudMedicCharge"] = "Contenedor de carga Medic",
@@ -76,11 +155,26 @@ public static class HudControlDisplayNames
         ["ShowRarityComboBox"] = "Rareza",
         ["SortByComboBox"] = "Ordenar por",
         ["NameFilterTextEntry"] = "Buscar artículo...",
+        ["NameFilterLabel"] = "Etiqueta de búsqueda",
+        ["ShowBaseItemsCheckbox"] = "Mostrar objetos base",
+        ["DragToNextPageButton"] = "Página siguiente",
+        ["DragToPrevPageButton"] = "Página anterior",
+        ["CancelApplyToolButton"] = "Cancelar herramienta",
+        ["tool_icon"] = "Ícono de herramienta",
+        ["SubButton"] = "Botón interno",
+        ["PartySlot0"] = "Espacio de grupo 1",
+        ["PartySlot1"] = "Espacio de grupo 2",
+        ["PartySlot2"] = "Espacio de grupo 3",
+        ["PartySlot3"] = "Espacio de grupo 4",
+        ["PartySlot4"] = "Espacio de grupo 5",
+        ["PartySlot5"] = "Espacio de grupo 6",
+        ["OuterShadow"] = "Sombra exterior",
         ["MvMScoreboard"] = "Marcador MvM",
         ["mouseOverItemPanel"] = "Tooltip de artículo",
         ["ClassHighlightPanel"] = "Resaltado de clase",
         ["NotificationsPresentPanel"] = "Panel de notificaciones",
-        ["armory_panel"] = "Armería",
+        ["armory_panel"] = "Contenedor interno (Armería)",
+        ["ArmoryPanel"] = "Contenedor interno (Armería)",
         ["TooltipPanel"] = "Panel de ayuda",
         ["RankTooltipPanel"] = "Ayuda de rango",
         ["CDamageAccountPanel"] = "Números de daño",
@@ -113,15 +207,29 @@ public static class HudControlDisplayNames
         ["PlayerStatusHealthBonusImage"] = "Sobrecuración (Overheal)",
         ["PlayerStatusPlayerLevel"] = "Nivel de jugador / edificio",
 
-        // Pantalla de carga y estadísticas (statsummary.res)
+        // Pantalla de carga y estadísticas (statsummary.res / statsummary_embedded.res)
         ["TFStatsSummary"] = "Panel raíz de carga y estadísticas",
-        ["MainBackground"] = "Fondo principal de carga",
+        ["MainBackground"] = "Fondo del inventario",
         ["MapInfo"] = "Información del mapa",
         ["OnYourWayLabel"] = "Etiqueta en camino al mapa",
         ["MapLabel"] = "Nombre del mapa",
         ["MapType"] = "Modo / tipo de mapa",
         ["StatData"] = "Panel de estadísticas y mejores momentos",
-        ["TipImage"] = "Ícono de consejo",
+        ["NonInteractiveHeaders"] = "Encabezados de estadísticas",
+        ["InteractiveHeaders"] = "Selectores de estadísticas",
+        ["BarChartLabelA"] = "Etiqueta de estadística 1",
+        ["BarChartLabelB"] = "Etiqueta de estadística 2",
+        ["BarChartComboA"] = "Selector de estadística 1",
+        ["BarChartComboB"] = "Selector de estadística 2",
+        ["ClassCombo"] = "Selector de clase",
+        ["OverallRecordLabel"] = "Récords por clase",
+        ["AveragesBG"] = "Tabla de estadísticas por clase",
+        ["AveragesLabel"] = "Título (Tu informe)",
+        ["RecordsBG"] = "Panel de mejores momentos",
+        ["RecordsLabel1"] = "Mejores momentos",
+        ["RecordsLabel"] = "Récords",
+        ["RecordsSubBG1"] = "Estadísticas",
+        ["TipImage"] = "Retrato",
         ["TipText"] = "Consejo de clase",
         ["NextTipButton"] = "Siguiente consejo",
         ["ResetStatsButton"] = "Reiniciar estadísticas",
@@ -264,7 +372,14 @@ public static class HudControlDisplayNames
         ["ServerChangeLabel"] = "Texto cambio de servidor"
     };
 
-    public static string GetFriendlyName(string? id, string? fieldName = null)
+    public static string GetFriendlyName(
+        string? id,
+        string? fieldName = null,
+        string? controlName = null,
+        string? labelText = null,
+        string? image = null,
+        string? command = null,
+        HudElementKind? kind = null)
     {
         if (!string.IsNullOrWhiteSpace(id) && KnownNames.TryGetValue(id.Trim(), out var mapped))
         {
@@ -276,28 +391,273 @@ public static class HudControlDisplayNames
             return mappedField;
         }
 
-        var raw = !string.IsNullOrWhiteSpace(fieldName) ? fieldName.Trim() : (id ?? "Elemento").Trim();
+        var raw = !string.IsNullOrWhiteSpace(fieldName) ? fieldName.Trim() : (id ?? string.Empty).Trim();
+        if (TryMapDynamicPattern(raw, out var dynamicMapped))
+        {
+            return dynamicMapped;
+        }
+
+        return BuildNaturalFallbackName(raw, controlName, labelText, image, command, kind);
+    }
+
+    public static bool IsLikelyRawTechnicalIdentifier(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return false;
+        }
+
+        var trimmed = value.Trim();
+        if (trimmed.Contains('_', StringComparison.Ordinal) ||
+            trimmed.StartsWith("TF2Studio", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.EndsWith("SB", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (!trimmed.Contains(' ', StringComparison.Ordinal) &&
+            RawTechnicalCamelCaseRegex().IsMatch(trimmed))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool TryMapDynamicPattern(string raw, out string friendly)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            friendly = "Elemento";
+            return false;
+        }
+
         if (raw.StartsWith("Explanation", StringComparison.OrdinalIgnoreCase))
         {
-            return $"Explicación ({FormatTechnicalName(raw["Explanation".Length..])})".Trim();
+            friendly = "Ventana explicativa";
+            return true;
         }
 
         if (raw.StartsWith("MVMUpgrade", StringComparison.OrdinalIgnoreCase))
         {
-            return $"Mejora MvM ({FormatTechnicalName(raw["MVMUpgrade".Length..])})".Trim();
+            friendly = "Mejora MvM";
+            return true;
         }
 
-        return FormatTechnicalName(raw);
-    }
-
-    private static string FormatTechnicalName(string raw)
-    {
         if (raw.StartsWith("TF2Studio_", StringComparison.OrdinalIgnoreCase))
         {
-            raw = raw["TF2Studio_".Length..];
+            var lower = raw.ToLowerInvariant();
+            if (lower.Contains("gif"))
+            {
+                friendly = "GIF animado personalizado";
+                return true;
+            }
+
+            if (lower.Contains("imagen") || lower.Contains("img") || lower.Contains("png") || lower.Contains("vtf"))
+            {
+                friendly = "Imagen personalizada";
+                return true;
+            }
+
+            if (lower.Contains("circle") || lower.Contains("circulo"))
+            {
+                friendly = "Círculo personalizado";
+                return true;
+            }
+
+            if (lower.Contains("action") || lower.Contains("btn") || lower.Contains("boton"))
+            {
+                friendly = "Botón personalizado";
+                return true;
+            }
+
+            if (lower.Contains("text") || lower.Contains("label") || lower.Contains("texto"))
+            {
+                friendly = "Texto personalizado";
+                return true;
+            }
+
+            friendly = "Panel personalizado";
+            return true;
         }
 
-        return raw.Replace('_', ' ');
+        var barBgMatch = ClassBarBgRegex().Match(raw);
+        if (barBgMatch.Success)
+        {
+            friendly = $"Fondo de barra de clase {barBgMatch.Groups[1].Value} ({barBgMatch.Groups[2].Value.ToUpperInvariant()})";
+            return true;
+        }
+
+        var barValueMatch = ClassBarLabelRegex().Match(raw);
+        if (barValueMatch.Success)
+        {
+            friendly = $"Valor de clase {barValueMatch.Groups[1].Value} ({barValueMatch.Groups[2].Value.ToUpperInvariant()})";
+            return true;
+        }
+
+        var barFillMatch = ClassBarFillRegex().Match(raw);
+        if (barFillMatch.Success)
+        {
+            friendly = $"Barra de clase {barFillMatch.Groups[1].Value} ({barFillMatch.Groups[2].Value.ToUpperInvariant()})";
+            return true;
+        }
+
+        var classRowMatch = StatClassRowLabelRegex().Match(raw);
+        if (classRowMatch.Success)
+        {
+            friendly = $"Nombre de clase {classRowMatch.Groups[1].Value}";
+            return true;
+        }
+
+        var recordMatch = OverallRecordRegex().Match(raw);
+        if (recordMatch.Success)
+        {
+            var isVal = string.Equals(recordMatch.Groups[2].Value, "Value", StringComparison.OrdinalIgnoreCase);
+            friendly = isVal
+                ? $"Valor de estadística {recordMatch.Groups[1].Value}"
+                : $"Estadística {recordMatch.Groups[1].Value}";
+            return true;
+        }
+
+        var partySlotMatch = PartySlotRegex().Match(raw);
+        if (partySlotMatch.Success && int.TryParse(partySlotMatch.Groups[1].Value, out var slotIdx))
+        {
+            friendly = $"Espacio de grupo {slotIdx + 1}";
+            return true;
+        }
+
+        friendly = string.Empty;
+        return false;
     }
+
+    private static string BuildNaturalFallbackName(
+        string raw,
+        string? controlName,
+        string? labelText,
+        string? image,
+        string? command,
+        HudElementKind? kind)
+    {
+        var cleanLabel = ExtractCleanVisibleText(labelText);
+        var lowerId = raw.ToLowerInvariant();
+        var lowerCtrl = (controlName ?? string.Empty).ToLowerInvariant();
+
+        if (!string.IsNullOrWhiteSpace(cleanLabel))
+        {
+            if (lowerCtrl.Contains("button") || lowerId.EndsWith("button", StringComparison.Ordinal) || kind == HudElementKind.ActionButton)
+            {
+                return $"Botón ({cleanLabel})";
+            }
+
+            if (lowerId.Contains("title") || lowerId.Contains("header"))
+            {
+                return $"Título ({cleanLabel})";
+            }
+
+            return cleanLabel;
+        }
+
+        if (lowerId.Contains("background") || lowerId.EndsWith("bg", StringComparison.Ordinal) || lowerId.Contains("shadow"))
+        {
+            return "Fondo";
+        }
+
+        if (lowerId.Contains("divider") || lowerId.Contains("line") || lowerId.Contains("separator"))
+        {
+            return "Línea divisoria";
+        }
+
+        if (lowerCtrl.Contains("combobox") || lowerId.Contains("combo"))
+        {
+            return "Selector";
+        }
+
+        if (lowerCtrl.Contains("checkbutton") || lowerId.Contains("checkbox") || lowerId.Contains("check"))
+        {
+            return "Casilla de opción";
+        }
+
+        if (lowerCtrl.Contains("textentry"))
+        {
+            return "Campo de texto";
+        }
+
+        if (lowerCtrl.Contains("modelpanel") || lowerId.Contains("model"))
+        {
+            return "Modelo 3D";
+        }
+
+        if (lowerCtrl.Contains("progressbar") || lowerId.Contains("progress") || lowerId.Contains("meter"))
+        {
+            return "Barra de progreso";
+        }
+
+        if (lowerCtrl.Contains("button") || lowerId.EndsWith("button", StringComparison.Ordinal) || !string.IsNullOrWhiteSpace(command) || kind == HudElementKind.ActionButton)
+        {
+            return !string.IsNullOrWhiteSpace(image) ? "Botón con imagen" : "Botón";
+        }
+
+        if (lowerCtrl.Contains("image") || !string.IsNullOrWhiteSpace(image) || kind is HudElementKind.Image or HudElementKind.Gif)
+        {
+            return lowerId.Contains("icon") || lowerId.Contains("glyph") ? "Ícono" : "Imagen";
+        }
+
+        if (lowerCtrl.Contains("label") || lowerId.Contains("title"))
+        {
+            return lowerId.Contains("title") || lowerId.Contains("header") ? "Título" : "Etiqueta de texto";
+        }
+
+        if (kind == HudElementKind.Circle)
+        {
+            return "Círculo";
+        }
+
+        if (kind == HudElementKind.Text)
+        {
+            return "Etiqueta de texto";
+        }
+
+        return lowerId.Contains("container") ? "Contenedor" : "Panel";
+    }
+
+    private static string? ExtractCleanVisibleText(string? labelText)
+    {
+        if (string.IsNullOrWhiteSpace(labelText))
+        {
+            return null;
+        }
+
+        var trimmed = labelText.Trim().Replace("&", string.Empty, StringComparison.Ordinal).Trim();
+        if (trimmed.Length == 0 ||
+            trimmed.StartsWith('#') ||
+            trimmed.StartsWith('%') ||
+            IsLikelyRawTechnicalIdentifier(trimmed))
+        {
+            return null;
+        }
+
+        return trimmed.Length > 34 ? trimmed[..34].TrimEnd() + "…" : trimmed;
+    }
+
+    [GeneratedRegex(@"^[a-z0-9]+[A-Z][A-Za-z0-9]*$|^[A-Z][a-z]+[A-Z][A-Za-z0-9]*$")]
+    private static partial Regex RawTechnicalCamelCaseRegex();
+
+    [GeneratedRegex(@"^ClassBarBG(\d+)([AB])$", RegexOptions.IgnoreCase)]
+    private static partial Regex ClassBarBgRegex();
+
+    [GeneratedRegex(@"^ClassBarLabel(\d+)([AB])$", RegexOptions.IgnoreCase)]
+    private static partial Regex ClassBarLabelRegex();
+
+    [GeneratedRegex(@"^ClassBar(\d+)([AB])$", RegexOptions.IgnoreCase)]
+    private static partial Regex ClassBarFillRegex();
+
+    [GeneratedRegex(@"^ClassLabel(\d+)$", RegexOptions.IgnoreCase)]
+    private static partial Regex StatClassRowLabelRegex();
+
+    [GeneratedRegex(@"^OverallRecord(\d+)(Label|Value)$", RegexOptions.IgnoreCase)]
+    private static partial Regex OverallRecordRegex();
+
+    [GeneratedRegex(@"^PartySlot(\d+)$", RegexOptions.IgnoreCase)]
+    private static partial Regex PartySlotRegex();
 }
 

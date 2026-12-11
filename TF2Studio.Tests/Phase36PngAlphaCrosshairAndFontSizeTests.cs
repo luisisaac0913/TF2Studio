@@ -84,7 +84,7 @@ public sealed class Phase36PngAlphaCrosshairAndFontSizeTests : IDisposable
         Assert.Contains("\"$ignorez\"\t\t\"1\"", vmt);
         Assert.Contains("\"$nolod\"\t\t\"1\"", vmt);
 
-        // 4. Asignar PNG transparente a PlayerStatusHealthImage en hudplayerhealth.res fuerza paintbackground "0" si no hay bgcolor usuario
+        // 4. Asignar PNG transparente a PlayerStatusHealthImage en hudplayerhealth.res no debe forzar paintbackground "0" (oculta ImagePanel en TF2)
         var projectDir = Path.Combine(_tempRoot, "AlphaHud");
         Directory.CreateDirectory(Path.Combine(projectDir, "resource", "ui"));
         Directory.CreateDirectory(Path.Combine(projectDir, "scripts"));
@@ -108,7 +108,7 @@ public sealed class Phase36PngAlphaCrosshairAndFontSizeTests : IDisposable
 
         var savedHealth = parser.Parse(await File.ReadAllTextAsync(Path.Combine(projectDir, "resource", "ui", "hudplayerhealth.res")));
         var imgBlock = savedHealth.FirstRootBlock!.FindBlock("PlayerStatusHealthImage")!;
-        Assert.Equal("0", imgBlock.GetPropertyValue("paintbackground"));
+        Assert.NotEqual("0", imgBlock.GetPropertyValue("paintbackground"));
         Assert.Equal("1", imgBlock.GetPropertyValue("scaleImage"));
     }
 

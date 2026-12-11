@@ -69,6 +69,8 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
     private bool _isSyncingInspector;
     private bool _isSyncingExtrasState;
     private bool _isSyncingTopBarLive;
+    private bool _isRefreshingLayerItems;
+    private bool _isSyncingNestedChildren;
     private double _lastLiveTopBarX;
     private double _lastLiveTopBarY;
     private HudElementSnapshot? _inspectorBaseline;
@@ -269,6 +271,16 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
     private string _inspectorImagePath = string.Empty;
 
     [ObservableProperty]
+    private int _selectedImageFitModeIndex;
+
+    public IReadOnlyList<string> AvailableImageFitModes { get; } =
+    [
+        "Llenar contenedor (Estirar)",
+        "Ajustar manteniendo proporción (Centrado)",
+        "Tamaño original (Sin estirar)"
+    ];
+
+    [ObservableProperty]
     private string _inspectorDefaultBgColor = string.Empty;
 
     [ObservableProperty]
@@ -372,6 +384,31 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
 
     [ObservableProperty]
     private bool _hasHoverOverlay;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowRelatedScreenOverlay))]
+    private bool _showRelatedScreenOutlines;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowRelatedScreenOverlay))]
+    [NotifyPropertyChangedFor(nameof(ShowSelectionOverlayLabel))]
+    [NotifyPropertyChangedFor(nameof(ShowIdleOverlayTags))]
+    private bool _isDraggingCanvasElement;
+
+    public ObservableCollection<HudRelatedScreenGhostOutline> RelatedScreenOutlines { get; } = [];
+    public ObservableCollection<HudScreenGuideOutline> ScreenContextualGuides { get; } = [];
+    public ObservableCollection<HudCanvasItemViewModel> CanvasInteractiveOverlayChildren { get; } = [];
+    public bool HasScreenContextualGuides => ScreenContextualGuides.Count > 0;
+    public bool HasRelatedScreens => HudRelatedScreensOverlayService.HasRelatedScreens(ActiveScreenRelativePath);
+    public string RelatedScreensTooltip => HudRelatedScreensOverlayService.BuildTooltipDescription(ActiveScreenRelativePath);
+    public bool ShowRelatedScreenOverlay =>
+        HasRelatedScreens && (ShowRelatedScreenOutlines || IsDraggingCanvasElement) && RelatedScreenOutlines.Count > 0;
+    public bool ShowSelectionOverlayLabel => HasSelectionOverlay && !IsDraggingCanvasElement;
+    public bool ShowIdleOverlayTags => !HasSelectedItem && !IsDraggingCanvasElement;
+    public bool IsCurrentScreenAnnotatedMenu => IsAnnotatedMenuPath(ActiveScreenRelativePath);
+    public bool IsSelectedNestedChildMovable => SelectedItem is { Model.IsNestedChild: true, CanMoveOrResize: true } && HasSelectionOverlay;
+    public string InspectorPositionXLabel => SelectedItem?.HasParentContainer == true ? "Posición X (local)" : "Posición X";
+    public string InspectorPositionYLabel => SelectedItem?.HasParentContainer == true ? "Posición Y (local)" : "Posición Y";
 
     [ObservableProperty]
     private double _hoverOverlayX;
@@ -657,6 +694,23 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
     public double ActiveCanvasWidth => VguiLayoutResolver.GetCanvasWidth(SelectedAspectRatio);
     public double ActiveCanvasHeight => VguiLayoutResolver.DefaultCanvasHeight;
 
+    public HudCanvasItemViewModel? SelectedLayerItem
+    {
+        get => SelectedItem;
+        set
+        {
+            var resolved = HudPreviewVisibilityPolicy.ResolveLayerSelectionUpdate(
+                SelectedItem,
+                value,
+                _isRefreshingLayerItems);
+            if (resolved is not null && !ReferenceEquals(SelectedItem, resolved))
+            {
+                CommitInspectorUndoIfChanged();
+                SelectedItem = resolved;
+            }
+        }
+    }
+
     public bool HasSelectedItem => SelectedItem is not null;
     public bool HasPinToSibling =>
         !string.IsNullOrWhiteSpace(InspectorPinToSibling) &&
@@ -720,6 +774,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
     partial void OnLayerSearchTextChanged(string value)
     {
         RefreshLayerItems();
+        RefreshFloatingCanvasBadgesSuppression();
     }
 
     partial void OnTreeSearchTextChanged(string value)
@@ -750,11 +805,18 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         RefreshTopBarDynamicPreviewPositions();
         RefreshTopBarLiveAnchors();
         RefreshAllCanvasVisibilities();
-        RefreshAspectOutOfBoundsIndicators();
+        if (_activeScreenDocument is not null)
+        {
+            _ = RefreshScreenContextualGuidesAsync(_activeScreenDocument);
+        }
         RefreshAspectOutOfBoundsIndicators();
         SyncInspectorFromSelection();
         RefreshSelectionOverlay();
         RefreshHoverOverlay();
+        if (HasRelatedScreens)
+        {
+            _ = RefreshRelatedScreenOutlinesAsync();
+        }
         StatusMessage = value
             ? "Vista previa: Modo compacto (cl_hud_minmode 1)."
             : "Vista previa: Modo normal.";
@@ -794,6 +856,10 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
             SyncInspectorFromSelection();
             RefreshSelectionOverlay();
             RefreshHoverOverlay();
+            if (HasRelatedScreens)
+            {
+                _ = RefreshRelatedScreenOutlinesAsync();
+            }
         }
 
         StatusMessage = $"Vista previa ajustada a {(int)ActiveCanvasWidth}×{(int)ActiveCanvasHeight}.";
@@ -821,13 +887,11 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         }
 
         SyncInspectorFromSelection();
-        if ((oldValue is not null && HudPreviewVisibilityPolicy.IsContextualOverlay(oldValue.Model)) ||
-            (newValue is not null && HudPreviewVisibilityPolicy.IsContextualOverlay(newValue.Model)))
-        {
-            RefreshAllCanvasVisibilities();
-        }
+        RefreshAllCanvasVisibilities();
 
         OnPropertyChanged(nameof(HasSelectedItem));
+        OnPropertyChanged(nameof(ShowIdleOverlayTags));
+        OnPropertyChanged(nameof(SelectedLayerItem));
         OnPropertyChanged(nameof(IsActionButtonSelected));
         OnPropertyChanged(nameof(IsKillfeedSelected));
         OnPropertyChanged(nameof(IsDamageAccountSelected));
@@ -835,6 +899,9 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         OnPropertyChanged(nameof(SelectedItemPositionLockedNotice));
         OnPropertyChanged(nameof(SelectedItemPositionSyncNotice));
         OnPropertyChanged(nameof(HasSelectedItemPositionSyncNotice));
+        OnPropertyChanged(nameof(IsSelectedNestedChildMovable));
+        OnPropertyChanged(nameof(InspectorPositionXLabel));
+        OnPropertyChanged(nameof(InspectorPositionYLabel));
         OnPropertyChanged(nameof(CanMaterializeInheritedBlock));
         OnPropertyChanged(nameof(CanMaterializeSubImage));
         OnPropertyChanged(nameof(HasBreadcrumbNavigation));
@@ -1083,6 +1150,8 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
             return;
         }
 
+        var prevW = SelectedItem.CanvasWidth;
+        var prevH = SelectedItem.CanvasHeight;
         var nextW = Math.Max(10.0, value);
         if (IsFindAGamePairActive(SelectedItem) || IsQuitButtonPairActive(SelectedItem))
         {
@@ -1090,8 +1159,29 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
             return;
         }
 
+        if (SelectedItem.Model.IsNestedChild && HudChildBoundaryClamp.TryGetParentBounds(SelectedItem.Model, out _))
+        {
+            var clamped = HudChildBoundaryClamp.ClampCanvasResize(
+                SelectedItem.Model,
+                SelectedItem.CanvasX,
+                SelectedItem.CanvasY,
+                nextW,
+                SelectedItem.CanvasHeight,
+                ActiveCanvasWidth,
+                ActiveCanvasHeight);
+            nextW = clamped.Width;
+            if (Math.Abs(nextW - value) > 0.05)
+            {
+                var prevSync = _isSyncingInspector;
+                _isSyncingInspector = true;
+                InspectorWidth = nextW;
+                _isSyncingInspector = prevSync;
+            }
+        }
+
         SelectedItem.CanvasWidth = nextW;
         SelectedItem.CommitBoundsToModel(IsMinmodePreview, AutoAnchorByZoneEnabled);
+        SyncButtonSubImageAfterResize(SelectedItem, prevW, prevH);
         SyncContainerLayoutAndRefresh(SelectedItem);
         RefreshNestedAncestorPreview(SelectedItem);
         RefreshAspectOutOfBoundsIndicators();
@@ -1106,6 +1196,8 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
             return;
         }
 
+        var prevW = SelectedItem.CanvasWidth;
+        var prevH = SelectedItem.CanvasHeight;
         var nextH = Math.Max(10.0, value);
         if (IsFindAGamePairActive(SelectedItem) || IsQuitButtonPairActive(SelectedItem))
         {
@@ -1113,8 +1205,29 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
             return;
         }
 
+        if (SelectedItem.Model.IsNestedChild && HudChildBoundaryClamp.TryGetParentBounds(SelectedItem.Model, out _))
+        {
+            var clamped = HudChildBoundaryClamp.ClampCanvasResize(
+                SelectedItem.Model,
+                SelectedItem.CanvasX,
+                SelectedItem.CanvasY,
+                SelectedItem.CanvasWidth,
+                nextH,
+                ActiveCanvasWidth,
+                ActiveCanvasHeight);
+            nextH = clamped.Height;
+            if (Math.Abs(nextH - value) > 0.05)
+            {
+                var prevSync = _isSyncingInspector;
+                _isSyncingInspector = true;
+                InspectorHeight = nextH;
+                _isSyncingInspector = prevSync;
+            }
+        }
+
         SelectedItem.CanvasHeight = nextH;
         SelectedItem.CommitBoundsToModel(IsMinmodePreview, AutoAnchorByZoneEnabled);
+        SyncButtonSubImageAfterResize(SelectedItem, prevW, prevH);
         SyncContainerLayoutAndRefresh(SelectedItem);
         RefreshNestedAncestorPreview(SelectedItem);
         RefreshAspectOutOfBoundsIndicators();
@@ -1148,11 +1261,34 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
 
         if (IsFindAGamePairActive(SelectedItem) || IsQuitButtonPairActive(SelectedItem))
         {
-            ApplyTopBarPairFromInspector(SelectedItem, value, SelectedItem.CanvasY, SelectedItem.CanvasWidth, SelectedItem.CanvasHeight);
+            var globalPairX = FromInspectorX(SelectedItem, value);
+            ApplyTopBarPairFromInspector(SelectedItem, globalPairX, SelectedItem.CanvasY, SelectedItem.CanvasWidth, SelectedItem.CanvasHeight);
             return;
         }
 
-        SelectedItem.CanvasX = value;
+        var nextCanvasX = FromInspectorX(SelectedItem, value);
+        if (SelectedItem.Model.IsNestedChild && HudChildBoundaryClamp.TryGetParentBounds(SelectedItem.Model, out _))
+        {
+            var clamped = HudChildBoundaryClamp.ClampCanvasMove(
+                SelectedItem.Model,
+                nextCanvasX,
+                SelectedItem.CanvasY,
+                SelectedItem.CanvasWidth,
+                SelectedItem.CanvasHeight,
+                ActiveCanvasWidth,
+                ActiveCanvasHeight);
+            nextCanvasX = clamped.X;
+            var clampedLocalX = Math.Round(clamped.X - SelectedItem.Model.ParentOffsetX, 1);
+            if (Math.Abs(clampedLocalX - value) > 0.05)
+            {
+                var prevSync = _isSyncingInspector;
+                _isSyncingInspector = true;
+                InspectorX = clampedLocalX;
+                _isSyncingInspector = prevSync;
+            }
+        }
+
+        SelectedItem.CanvasX = nextCanvasX;
         SelectedItem.CommitBoundsToModel(IsMinmodePreview, AutoAnchorByZoneEnabled);
         SyncContainerLayoutAndRefresh(SelectedItem);
         RefreshNestedAncestorPreview(SelectedItem);
@@ -1170,11 +1306,34 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
 
         if (IsFindAGamePairActive(SelectedItem) || IsQuitButtonPairActive(SelectedItem))
         {
-            ApplyTopBarPairFromInspector(SelectedItem, SelectedItem.CanvasX, value, SelectedItem.CanvasWidth, SelectedItem.CanvasHeight);
+            var globalPairY = FromInspectorY(SelectedItem, value);
+            ApplyTopBarPairFromInspector(SelectedItem, SelectedItem.CanvasX, globalPairY, SelectedItem.CanvasWidth, SelectedItem.CanvasHeight);
             return;
         }
 
-        SelectedItem.CanvasY = value;
+        var nextCanvasY = FromInspectorY(SelectedItem, value);
+        if (SelectedItem.Model.IsNestedChild && HudChildBoundaryClamp.TryGetParentBounds(SelectedItem.Model, out _))
+        {
+            var clamped = HudChildBoundaryClamp.ClampCanvasMove(
+                SelectedItem.Model,
+                SelectedItem.CanvasX,
+                nextCanvasY,
+                SelectedItem.CanvasWidth,
+                SelectedItem.CanvasHeight,
+                ActiveCanvasWidth,
+                ActiveCanvasHeight);
+            nextCanvasY = clamped.Y;
+            var clampedLocalY = Math.Round(clamped.Y - SelectedItem.Model.ParentOffsetY, 1);
+            if (Math.Abs(clampedLocalY - value) > 0.05)
+            {
+                var prevSync = _isSyncingInspector;
+                _isSyncingInspector = true;
+                InspectorY = clampedLocalY;
+                _isSyncingInspector = prevSync;
+            }
+        }
+
+        SelectedItem.CanvasY = nextCanvasY;
         SelectedItem.CommitBoundsToModel(IsMinmodePreview, AutoAnchorByZoneEnabled);
         SyncContainerLayoutAndRefresh(SelectedItem);
         RefreshNestedAncestorPreview(SelectedItem);
@@ -1182,6 +1341,21 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         SyncInspectorAnchorFieldsOnly();
         MarkDirty();
     }
+
+    [RelayCommand]
+    private void CommitInspectorField() => CommitInspectorUndoIfChanged();
+
+    private static double ToInspectorX(HudCanvasItemViewModel item) =>
+        item.HasParentContainer ? Math.Round(item.CanvasX - item.Model.ParentOffsetX, 1) : item.CanvasX;
+
+    private static double ToInspectorY(HudCanvasItemViewModel item) =>
+        item.HasParentContainer ? Math.Round(item.CanvasY - item.Model.ParentOffsetY, 1) : item.CanvasY;
+
+    private static double FromInspectorX(HudCanvasItemViewModel item, double value) =>
+        item.HasParentContainer ? Math.Round(item.Model.ParentOffsetX + value, 1) : value;
+
+    private static double FromInspectorY(HudCanvasItemViewModel item, double value) =>
+        item.HasParentContainer ? Math.Round(item.Model.ParentOffsetY + value, 1) : value;
 
     partial void OnInspectorHorizontalAnchorChanged(HudHorizontalAnchor value)
     {
@@ -1522,6 +1696,16 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
             return;
         }
 
+        if (!value && HudPreviewVisibilityPolicy.IsProtectedStructuralContainer(SelectedItem.Model))
+        {
+            var prevSync = _isSyncingInspector;
+            _isSyncingInspector = true;
+            InspectorVisible = true;
+            _isSyncingInspector = prevSync;
+            StatusMessage = $"'{SelectedItem.FriendlyName}' agrupa botones hijos activos; si deseas ocultar solo el fondo, selecciona 'Fondo superior'.";
+            return;
+        }
+
         SelectedItem.Visible = value;
         SelectedItem.Model.Visible = value;
         SelectedItem.Model.IsHiddenByUser = !value && !SelectedItem.Model.IsHudLayoutContainer;
@@ -1555,18 +1739,279 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
             return;
         }
 
-        var trimmed = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-        SelectedItem.Model.Image = trimmed;
-        SelectedItem.Model.ImageModifiedByUser = true;
-        if (!string.IsNullOrWhiteSpace(trimmed))
+        ApplyInspectorImagePathChange(value);
+    }
+
+    partial void OnSelectedImageFitModeIndexChanged(int value)
+    {
+        if (_isSyncingInspector || SelectedItem is null)
         {
-            SelectedItem.Model.ScaleImage = true;
+            return;
         }
 
-        SelectedItem.Image = trimmed ?? string.Empty;
+        ApplyImageFitModeToSelectedItem((HudImageFitMode)Math.Clamp(value, 0, 2));
+    }
+
+    private (HudVisualElement Target, HudVisualElement? ParentButton, HudCanvasItemViewModel? ChildVm) GetImageEditTarget(HudCanvasItemViewModel item)
+    {
+        if (HudImageFitCalculator.IsImageCapableButton(item.Model))
+        {
+            if (item.Model.NestedChildren.FirstOrDefault(c =>
+                    string.Equals(c.Id, "SubImage", StringComparison.OrdinalIgnoreCase)) is { } subModel)
+            {
+                return (subModel, item.Model, GetOrCreateChildCanvasItem(subModel));
+            }
+
+            if (item.Model.NestedChildren.FirstOrDefault(c =>
+                    string.Equals(c.Id, "SubButton", StringComparison.OrdinalIgnoreCase)) is { } subButton &&
+                subButton.NestedChildren.FirstOrDefault(c =>
+                    string.Equals(c.Id, "SubImage", StringComparison.OrdinalIgnoreCase)) is { } nestedSubImage)
+            {
+                return (nestedSubImage, subButton, GetOrCreateChildCanvasItem(nestedSubImage));
+            }
+        }
+
+        if (string.Equals(item.Model.Id, "SubImage", StringComparison.OrdinalIgnoreCase) &&
+            item.Model.ParentContainerElement is { } parentBtn)
+        {
+            return (item.Model, parentBtn, null);
+        }
+
+        return (item.Model, null, null);
+    }
+
+    private void ApplyInspectorImagePathChange(string value)
+    {
+        if (SelectedItem is null)
+        {
+            return;
+        }
+
+        var trimmed = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        if (!string.IsNullOrWhiteSpace(trimmed) &&
+            HudImageFitCalculator.IsImageCapableButton(SelectedItem.Model) &&
+            !SelectedItem.Model.HasSubImageBlock &&
+            _activeScreenDocument is not null)
+        {
+            MaterializeSubImageCore(SelectedItem, selectCreatedChild: false);
+        }
+
+        var (imgTarget, imgParent, childVm) = GetImageEditTarget(SelectedItem);
+        imgTarget.Image = trimmed;
+        imgTarget.ImageModifiedByUser = true;
+
+        if (!string.IsNullOrWhiteSpace(trimmed) &&
+            string.Equals(imgTarget.Id, "Background", StringComparison.OrdinalIgnoreCase))
+        {
+            imgTarget.Visible = true;
+            imgTarget.Enabled = true;
+            imgTarget.IsHiddenByUser = false;
+            imgTarget.VisibleModifiedByUser = true;
+            if (imgTarget.Alpha == 0)
+            {
+                imgTarget.Alpha = 255;
+            }
+
+            if (ReferenceEquals(imgTarget, SelectedItem.Model))
+            {
+                var prevVisSync = _isSyncingInspector;
+                _isSyncingInspector = true;
+                InspectorVisible = true;
+                _isSyncingInspector = prevVisSync;
+            }
+        }
+
+        if (imgParent is not null)
+        {
+            imgParent.Image = trimmed;
+            imgParent.ImageModifiedByUser = true;
+        }
+
+        if (!string.IsNullOrWhiteSpace(trimmed))
+        {
+            var mode = (HudImageFitMode)Math.Clamp(SelectedImageFitModeIndex, 0, 2);
+            if (mode == HudImageFitMode.OriginalUnscaled)
+            {
+                mode = HudImageFitMode.FillContainer;
+                var prevSync = _isSyncingInspector;
+                _isSyncingInspector = true;
+                SelectedImageFitModeIndex = (int)mode;
+                _isSyncingInspector = prevSync;
+            }
+
+            var dims = HudImageFitCalculator.TryReadNaturalDimensions(
+                Project.RootDirectory,
+                trimmed,
+                raw => _textureCache?.TryGetTextureDimensions(Project.RootDirectory, raw));
+            var allowRel = HudAnchorCalculator.CanChildUseRelativeAnchors(
+                imgTarget,
+                _layoutResolver.CanvasWidth,
+                _layoutResolver.CanvasHeight);
+
+            HudImageFitCalculator.ApplyImageFit(
+                imgTarget,
+                mode,
+                imgParent,
+                dims?.Width ?? 0,
+                dims?.Height ?? 0,
+                _layoutResolver,
+                allowRel);
+        }
+
+        if (childVm is not null)
+        {
+            childVm.SyncFromModel(IsMinmodePreview);
+        }
+        else
+        {
+            SelectedItem.Image = trimmed ?? string.Empty;
+        }
+
         SelectedItem.SyncFromModel(IsMinmodePreview);
+        if (ReferenceEquals(imgTarget, SelectedItem.Model))
+        {
+            var prevSync = _isSyncingInspector;
+            _isSyncingInspector = true;
+            InspectorX = ToInspectorX(SelectedItem);
+            InspectorY = ToInspectorY(SelectedItem);
+            InspectorWidth = SelectedItem.CanvasWidth;
+            InspectorHeight = SelectedItem.CanvasHeight;
+            _isSyncingInspector = prevSync;
+        }
+
         RefreshNestedAncestorPreview(SelectedItem);
+        SyncContainerLayoutAndRefresh(SelectedItem);
         MarkDirty();
+    }
+
+    private void ApplyImageFitModeToSelectedItem(HudImageFitMode mode)
+    {
+        if (SelectedItem is null)
+        {
+            return;
+        }
+
+        if (HudImageFitCalculator.IsImageCapableButton(SelectedItem.Model) &&
+            !SelectedItem.Model.HasSubImageBlock &&
+            _activeScreenDocument is not null)
+        {
+            MaterializeSubImageCore(SelectedItem, selectCreatedChild: false);
+        }
+
+        var (imgTarget, imgParent, childVm) = GetImageEditTarget(SelectedItem);
+        var beforeParent = SelectedItem.CaptureSnapshot();
+        var beforeChild = childVm?.CaptureSnapshot();
+
+        var dims = HudImageFitCalculator.TryReadNaturalDimensions(
+            Project.RootDirectory,
+            imgTarget.Image ?? imgParent?.Image,
+            raw => _textureCache?.TryGetTextureDimensions(Project.RootDirectory, raw));
+        var allowRel = HudAnchorCalculator.CanChildUseRelativeAnchors(
+            imgTarget,
+            _layoutResolver.CanvasWidth,
+            _layoutResolver.CanvasHeight);
+
+        HudImageFitCalculator.ApplyImageFit(
+            imgTarget,
+            mode,
+            imgParent,
+            dims?.Width ?? 0,
+            dims?.Height ?? 0,
+            _layoutResolver,
+            allowRel);
+
+        childVm?.SyncFromModel(IsMinmodePreview);
+        SelectedItem.SyncFromModel(IsMinmodePreview);
+
+        if (ReferenceEquals(imgTarget, SelectedItem.Model))
+        {
+            var prevSync = _isSyncingInspector;
+            _isSyncingInspector = true;
+            InspectorX = ToInspectorX(SelectedItem);
+            InspectorY = ToInspectorY(SelectedItem);
+            InspectorWidth = SelectedItem.CanvasWidth;
+            InspectorHeight = SelectedItem.CanvasHeight;
+            _isSyncingInspector = prevSync;
+        }
+
+        RefreshNestedAncestorPreview(SelectedItem);
+        SyncContainerLayoutAndRefresh(SelectedItem);
+        SyncInspectorAnchorFieldsOnly();
+
+        var afterParent = SelectedItem.CaptureSnapshot();
+        if (childVm is not null && beforeChild is not null)
+        {
+            var afterChild = childVm.CaptureSnapshot();
+            if (!Equals(beforeParent, afterParent) || !Equals(beforeChild, afterChild))
+            {
+                var changes = new List<BatchElementSnapshotChange>
+                {
+                    new(SelectedItem, beforeParent, afterParent),
+                    new(childVm, beforeChild, afterChild)
+                };
+                _undoRedoService.RecordExecuted(new BatchMoveElementsAction(
+                    $"Ajustar imagen de {SelectedItem.DisplayName}",
+                    changes,
+                    () =>
+                    {
+                        childVm.SyncFromModel(IsMinmodePreview);
+                        SelectedItem.SyncFromModel(IsMinmodePreview);
+                        RefreshNestedAncestorPreview(SelectedItem);
+                        SyncContainerLayoutAndRefresh(SelectedItem);
+                        SyncInspectorFromSelection();
+                        MarkDirty();
+                    }));
+                _inspectorBaseline = afterParent;
+            }
+        }
+        else if (!Equals(beforeParent, afterParent))
+        {
+            CommitInspectorUndoIfChanged();
+        }
+
+        MarkDirty();
+    }
+
+    private void SyncButtonSubImageAfterResize(HudCanvasItemViewModel item, double oldWidth, double oldHeight)
+    {
+        if ((!HudImageFitCalculator.IsImageCapableButton(item.Model) &&
+             !item.Model.NestedChildren.Any(c =>
+                 string.Equals(c.Id, "SubButton", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(c.Id, "SubImage", StringComparison.OrdinalIgnoreCase))) ||
+            (Math.Abs(item.CanvasWidth - oldWidth) <= 0.05 && Math.Abs(item.CanvasHeight - oldHeight) <= 0.05))
+        {
+            return;
+        }
+
+        var subButton = item.Model.NestedChildren.FirstOrDefault(c =>
+            string.Equals(c.Id, "SubButton", StringComparison.OrdinalIgnoreCase));
+        var subModel = item.Model.NestedChildren.FirstOrDefault(c =>
+            string.Equals(c.Id, "SubImage", StringComparison.OrdinalIgnoreCase))
+            ?? subButton?.NestedChildren.FirstOrDefault(c =>
+                string.Equals(c.Id, "SubImage", StringComparison.OrdinalIgnoreCase));
+        if (subModel is null && subButton is null)
+        {
+            return;
+        }
+
+        HudImageFitCalculator.SyncSubImageWithParentButtonResize(
+            item.Model,
+            oldWidth,
+            oldHeight,
+            Project.RootDirectory,
+            raw => _textureCache?.TryGetTextureDimensions(Project.RootDirectory, raw));
+
+        if (subButton is not null && _nestedChildVmCache.TryGetValue(subButton, out var subBtnVm))
+        {
+            subBtnVm.SyncFromModel(IsMinmodePreview);
+        }
+
+        if (subModel is not null && _nestedChildVmCache.TryGetValue(subModel, out var subVm))
+        {
+            subVm.SyncFromModel(IsMinmodePreview);
+        }
+
+        item.SyncFromModel(IsMinmodePreview);
     }
 
     partial void OnInspectorDefaultBgColorChanged(string value) => ApplyInspectorButtonStateEdit(m => m.DefaultBgColorRaw = TrimOrNull(value));
@@ -1947,6 +2392,12 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
 
     private void SetSingleSelection(HudCanvasItemViewModel item)
     {
+        if (SelectedItems.Count == 1 && ReferenceEquals(SelectedItem, item))
+        {
+            item.IsSelected = true;
+            return;
+        }
+
         ClearMultiSelectionState();
         AddToSelection(item);
         SelectedItem = item;
@@ -2171,6 +2622,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         };
 
         item.CommitBoundsToModel(IsMinmodePreview, AutoAnchorByZoneEnabled);
+        SyncButtonSubImageAfterResize(item, commit.OldWidth, commit.OldHeight);
         if (IsModeSelectorScreenActive &&
             item.Model.IsParentContainer &&
             string.Equals(item.Model.Id, "TopBar", StringComparison.OrdinalIgnoreCase))
@@ -2191,6 +2643,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         }
 
         SyncContainerLayoutAndRefresh(item);
+        RefreshNestedAncestorPreview(item);
         var after = item.CaptureSnapshot();
 
         _undoRedoService.RecordExecuted(
@@ -2202,6 +2655,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
                 () =>
                 {
                     SyncContainerLayoutAndRefresh(item);
+                    RefreshNestedAncestorPreview(item);
                     RefreshAllCanvasVisibilities();
                     SyncInspectorFromSelection();
                     MarkDirty();
@@ -2331,6 +2785,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
                             MarkDirty();
                         }));
 
+                EnsureAppliedButtonSubImageFromDetail(target, detailVm);
                 RefreshAllCanvasVisibilities();
             }
         }
@@ -2345,6 +2800,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
 
             foreach (var change in pendingChanges)
             {
+                EnsureAppliedButtonSubImageFromDetail(change.Target, detailVm);
                 SyncContainerLayoutAndRefresh(change.Target);
                 RefreshNestedAncestorPreview(change.Target);
             }
@@ -2410,6 +2866,42 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         }
     }
 
+    private void EnsureAppliedButtonSubImageFromDetail(HudCanvasItemViewModel target, ElementDetailViewModel detailVm)
+    {
+        if (!HudImageFitCalculator.IsImageCapableButton(target.Model) ||
+            string.IsNullOrWhiteSpace(target.Model.Image) ||
+            target.Model.HasSubImageBlock ||
+            _activeScreenDocument is null)
+        {
+            return;
+        }
+
+        var imageValue = target.Model.Image.Trim();
+        MaterializeSubImageCore(target, selectCreatedChild: false);
+        var subModel = target.Model.NestedChildren.FirstOrDefault(c =>
+            string.Equals(c.Id, "SubImage", StringComparison.OrdinalIgnoreCase));
+        if (subModel is null)
+        {
+            return;
+        }
+
+        subModel.Image = imageValue;
+        subModel.ImageModifiedByUser = true;
+        var fitMode = (HudImageFitMode)Math.Clamp(detailVm.ImageFitModeIndex, 0, 2);
+        var dims = HudImageFitCalculator.TryReadNaturalDimensions(
+            Project.RootDirectory,
+            imageValue,
+            raw => _textureCache?.TryGetTextureDimensions(Project.RootDirectory, raw));
+        HudImageFitCalculator.ApplyImageFit(subModel, fitMode, target.Model, dims?.Width ?? 0, dims?.Height ?? 0);
+        if (_nestedChildVmCache.TryGetValue(subModel, out var subVm))
+        {
+            subVm.SyncFromModel(IsMinmodePreview);
+        }
+
+        target.SyncFromModel(IsMinmodePreview);
+        SyncInspectorFromSelection();
+    }
+
     [RelayCommand]
     private void HoverLayerOrChildElement(HudCanvasItemViewModel? item) => HoveredElement = item;
 
@@ -2431,8 +2923,21 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         }
 
         CommitInspectorUndoIfChanged();
+        var ancestor = child.Model.ParentContainerElement;
+        while (ancestor is not null)
+        {
+            var ancestorVm = CanvasItems.FirstOrDefault(c => ReferenceEquals(c.Model, ancestor))
+                ?? (_nestedChildVmCache.TryGetValue(ancestor, out var cachedAncestor) ? cachedAncestor : null);
+            if (ancestorVm is not null)
+            {
+                ancestorVm.IsLayerExpanded = true;
+            }
+
+            ancestor = ancestor.ParentContainerElement;
+        }
+
         SelectedItem = child;
-        StatusMessage = $"Editando '{child.FriendlyName}' ({child.Model.ControlName}).";
+        StatusMessage = $"Editando '{child.FriendlyName}' ({child.ControlCategoryDisplayName}).";
     }
 
     [RelayCommand]
@@ -2502,6 +3007,8 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
             return;
         }
 
+        var fitW = Math.Max(10, (int)Math.Round(parentItem.CanvasWidth));
+        var fitH = Math.Max(10, (int)Math.Round(parentItem.CanvasHeight));
         var createdModel = _hudScreenService.MaterializeChildSubBlock(
             _activeScreenDocument,
             parentItem.Model,
@@ -2509,10 +3016,11 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
             "ImagePanel",
             block =>
             {
-                block.SetProperty("xpos", "6");
-                block.SetProperty("ypos", "6");
-                block.SetProperty("wide", "14");
-                block.SetProperty("tall", "14");
+                block.SetProperty("xpos", "0");
+                block.SetProperty("ypos", "0");
+                block.SetProperty("wide", fitW.ToString(CultureInfo.InvariantCulture));
+                block.SetProperty("tall", fitH.ToString(CultureInfo.InvariantCulture));
+                block.SetProperty("scaleImage", "1");
             });
 
         parentItem.SyncFromModel(IsMinmodePreview);
@@ -2539,6 +3047,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
 
         item.IsLayerExpanded = !item.IsLayerExpanded;
         RefreshLayerItems();
+        RefreshFloatingCanvasBadgesSuppression();
     }
 
     [RelayCommand]
@@ -2566,10 +3075,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
 
     private bool CanDeleteSelectedElement(HudCanvasItemViewModel? targetItem) =>
         _activeScreenDocument is not null &&
-        (targetItem ?? SelectedItem) is { } target &&
-        !target.Model.IsNestedChild &&
-        !target.Model.IsHudLayoutContainer &&
-        !target.Model.IsRootScreenLocked;
+        (targetItem ?? SelectedItem) is not null;
 
     [RelayCommand(CanExecute = nameof(CanDeleteSelectedElement))]
     private void DeleteSelectedElement(HudCanvasItemViewModel? targetItem)
@@ -2582,26 +3088,96 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
 
         CommitInspectorUndoIfChanged();
 
-        var actionDescription = item.Model.IsAddedByEditor
-            ? $"Eliminar {item.FriendlyName}"
-            : $"Ocultar elemento nativo {item.FriendlyName}";
+        var disposition = HudElementDeletePolicy.DetermineDisposition(item.Model);
+        switch (disposition)
+        {
+            case HudDeleteDisposition.ProtectedContainer:
+                StatusMessage = HudElementDeletePolicy.BuildProtectedNotice(item.Model);
+                return;
 
-        _undoRedoService.RecordAndExecute(
-            new RemoveHudElementAction(
-                actionDescription,
-                _activeScreenDocument,
-                CanvasItems,
-                item,
-                nextSelection =>
+            case HudDeleteDisposition.RemoveAddedNestedChild:
+            {
+                var parentModel = item.Model.ParentContainerElement;
+                if (parentModel is null)
                 {
-                    RefreshAllCanvasVisibilities();
-                    SelectedItem = nextSelection;
-                    SyncInspectorFromSelection();
-                    MarkDirty();
-                    StatusMessage = item.Model.IsAddedByEditor
-                        ? $"'{item.FriendlyName}' eliminado del lienzo. Usa Ctrl+Z para deshacer."
-                        : $"'{item.FriendlyName}' ocultado (visible \"0\"). Usa Ctrl+Z para restaurar.";
-                }));
+                    return;
+                }
+
+                var parentVm = CanvasItems.FirstOrDefault(c => ReferenceEquals(c.Model, parentModel))
+                    ?? GetOrCreateChildCanvasItem(parentModel);
+                _undoRedoService.RecordAndExecute(
+                    new RemoveNestedChildElementAction(
+                        $"Eliminar {item.FriendlyName}",
+                        parentModel,
+                        item,
+                        restoredChild =>
+                        {
+                            parentVm.SyncFromModel(IsMinmodePreview);
+                            RefreshNestedAncestorPreview(parentVm);
+                            RefreshAllCanvasVisibilities();
+                            SelectedItem = restoredChild ?? parentVm;
+                            SyncInspectorFromSelection();
+                            MarkDirty();
+                            StatusMessage = restoredChild is not null
+                                ? $"'{item.FriendlyName}' restaurado en '{parentVm.FriendlyName}'."
+                                : $"'{item.FriendlyName}' eliminado de '{parentVm.FriendlyName}'. Usa Ctrl+Z para deshacer.";
+                        }));
+                return;
+            }
+
+            case HudDeleteDisposition.HideNativeNestedChild:
+            {
+                var before = item.CaptureSnapshot();
+                var after = before with
+                {
+                    Visible = false,
+                    IsHiddenByUser = true,
+                    VisibleModifiedByUser = true
+                };
+                _undoRedoService.RecordAndExecute(
+                    new ModifyHudElementAction(
+                        $"Ocultar elemento {item.FriendlyName}",
+                        item,
+                        before,
+                        after,
+                        () =>
+                        {
+                            RefreshNestedAncestorPreview(item);
+                            RefreshAllCanvasVisibilities();
+                            SyncInspectorFromSelection();
+                            MarkDirty();
+                            StatusMessage = item.Visible
+                                ? $"'{item.FriendlyName}' mostrado nuevamente."
+                                : $"'{item.FriendlyName}' ocultado (visible \"0\"). Usa Ctrl+Z para restaurar.";
+                        }));
+                return;
+            }
+
+            default:
+            {
+                var actionDescription = item.Model.IsAddedByEditor
+                    ? $"Eliminar {item.FriendlyName}"
+                    : $"Ocultar elemento nativo {item.FriendlyName}";
+
+                _undoRedoService.RecordAndExecute(
+                    new RemoveHudElementAction(
+                        actionDescription,
+                        _activeScreenDocument,
+                        CanvasItems,
+                        item,
+                        nextSelection =>
+                        {
+                            RefreshAllCanvasVisibilities();
+                            SelectedItem = nextSelection;
+                            SyncInspectorFromSelection();
+                            MarkDirty();
+                            StatusMessage = item.Model.IsAddedByEditor
+                                ? $"'{item.FriendlyName}' eliminado del lienzo. Usa Ctrl+Z para deshacer."
+                                : $"'{item.FriendlyName}' ocultado (visible \"0\"). Usa Ctrl+Z para restaurar.";
+                        }));
+                return;
+            }
+        }
     }
 
     [RelayCommand]
@@ -2610,6 +3186,12 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         var item = targetItem ?? SelectedItem;
         if (item is null)
         {
+            return;
+        }
+
+        if (item.Visible && HudPreviewVisibilityPolicy.IsProtectedStructuralContainer(item.Model))
+        {
+            StatusMessage = $"'{item.FriendlyName}' agrupa botones hijos activos; para ocultar solo el fondo, selecciona 'Fondo superior'.";
             return;
         }
 
@@ -2819,8 +3401,26 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
 
         CommitInspectorUndoIfChanged();
         var before = item.CaptureSnapshot();
-        var nextX = Math.Clamp(Math.Round(item.CanvasX + delta.DeltaX, 1), 0.0, Math.Max(0.0, ActiveCanvasWidth - item.CanvasWidth));
-        var nextY = Math.Clamp(Math.Round(item.CanvasY + delta.DeltaY, 1), 0.0, Math.Max(0.0, ActiveCanvasHeight - item.CanvasHeight));
+        double nextX;
+        double nextY;
+        if (item.Model.IsNestedChild && HudChildBoundaryClamp.TryGetParentBounds(item.Model, out _))
+        {
+            var clamped = HudChildBoundaryClamp.ClampCanvasMove(
+                item.Model,
+                Math.Round(item.CanvasX + delta.DeltaX, 1),
+                Math.Round(item.CanvasY + delta.DeltaY, 1),
+                item.CanvasWidth,
+                item.CanvasHeight,
+                ActiveCanvasWidth,
+                ActiveCanvasHeight);
+            nextX = clamped.X;
+            nextY = clamped.Y;
+        }
+        else
+        {
+            nextX = Math.Clamp(Math.Round(item.CanvasX + delta.DeltaX, 1), 0.0, Math.Max(0.0, ActiveCanvasWidth - item.CanvasWidth));
+            nextY = Math.Clamp(Math.Round(item.CanvasY + delta.DeltaY, 1), 0.0, Math.Max(0.0, ActiveCanvasHeight - item.CanvasHeight));
+        }
 
         item.PreviewBounds(nextX, nextY, item.CanvasWidth, item.CanvasHeight);
         item.CommitBoundsToModel(IsMinmodePreview, AutoAnchorByZoneEnabled);
@@ -3120,6 +3720,20 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         foreach (var guide in snap.Guides)
         {
             ActiveSnapLines.Add(guide);
+        }
+
+        if (draggedItem?.Model.IsNestedChild == true && HudChildBoundaryClamp.TryGetParentBounds(draggedItem.Model, out _))
+        {
+            var clamped = HudChildBoundaryClamp.ClampCanvasMove(
+                draggedItem.Model,
+                snap.X,
+                snap.Y,
+                request.Width,
+                request.Height,
+                ActiveCanvasWidth,
+                ActiveCanvasHeight);
+            request.ApplyAdjustedPosition(clamped.X, clamped.Y);
+            return;
         }
 
         request.ApplyAdjustedPosition(snap.X, snap.Y);
@@ -3482,7 +4096,6 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
             return;
         }
 
-        SelectedItem.Model.ScaleImage = true;
         if (!SelectedItem.Model.BgColorModifiedByUser &&
             string.IsNullOrWhiteSpace(SelectedItem.Model.BgColorRaw))
         {
@@ -3811,6 +4424,9 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         var result = await _hudScreenService.LoadScreenAsync(Project, definition);
         ClearCanvasItemsWithHooks();
         _nestedChildVmCache.Clear();
+        CanvasInteractiveOverlayChildren.Clear();
+        ScreenContextualGuides.Clear();
+        OnPropertyChanged(nameof(HasScreenContextualGuides));
         _batchMoveStartSnapshots.Clear();
         _topBarLiveDragStartSnapshots.Clear();
         _inspectorPairedBaselines.Clear();
@@ -3830,8 +4446,14 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         if (result.IsFailure)
         {
             _activeScreenDocument = null;
+            IsDraggingCanvasElement = false;
+            RelatedScreenOutlines.Clear();
             OnPropertyChanged(nameof(IsMainMenuScreenActive));
+            OnPropertyChanged(nameof(IsModeSelectorScreenActive));
             OnPropertyChanged(nameof(IsActionButtonSelected));
+            OnPropertyChanged(nameof(HasRelatedScreens));
+            OnPropertyChanged(nameof(RelatedScreensTooltip));
+            OnPropertyChanged(nameof(ShowRelatedScreenOverlay));
             StatusMessage = result.ErrorMessage ?? "No se pudo cargar la pantalla.";
             return;
         }
@@ -3844,8 +4466,13 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         var loadedDocument = result.Value!;
         _activeScreenDocument = loadedDocument;
         ActiveScreenRelativePath = loadedDocument.RelativePath;
+        IsDraggingCanvasElement = false;
         OnPropertyChanged(nameof(IsMainMenuScreenActive));
+        OnPropertyChanged(nameof(IsModeSelectorScreenActive));
         OnPropertyChanged(nameof(IsActionButtonSelected));
+        OnPropertyChanged(nameof(HasRelatedScreens));
+        OnPropertyChanged(nameof(RelatedScreensTooltip));
+        OnPropertyChanged(nameof(ShowRelatedScreenOverlay));
         if (IsMinmodePreview)
         {
             _hudScreenService.ResolveLayoutForMode(loadedDocument, true);
@@ -3898,10 +4525,20 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         RefreshTopBarDynamicPreviewPositions();
         RefreshTopBarLiveAnchors();
         RefreshAllCanvasVisibilities();
+        await RefreshScreenContextualGuidesAsync(loadedDocument);
         RefreshAspectOutOfBoundsIndicators();
         SelectedItem = CanvasItems.FirstOrDefault(i => i.IsVisibleOnCanvas) ?? CanvasItems.FirstOrDefault();
         HasUnsavedChanges = false;
         RefreshMainMenuBackdropPreview();
+        if (HasRelatedScreens)
+        {
+            await RefreshRelatedScreenOutlinesAsync();
+        }
+        else
+        {
+            RelatedScreenOutlines.Clear();
+            OnPropertyChanged(nameof(ShowRelatedScreenOverlay));
+        }
         RefreshActiveDiagnostics(loadedDocument);
         StatusMessage = loadedDocument.Warnings.Count > 0
             ? $"{definition.DisplayName}: {CanvasItems.Count} elementos cargados ({loadedDocument.Warnings.Count} aviso(s))."
@@ -4273,6 +4910,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
                 InspectorVisible = true;
                 InspectorActionCommand = string.Empty;
                 InspectorImagePath = string.Empty;
+                SelectedImageFitModeIndex = 0;
                 InspectorDefaultBgColor = string.Empty;
                 InspectorArmedBgColor = string.Empty;
                 InspectorDepressedBgColor = string.Empty;
@@ -4330,12 +4968,14 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
             InspectorWidth = SelectedItem.CanvasWidth;
             InspectorHeight = SelectedItem.CanvasHeight;
             InspectorOpacityPercent = SelectedItem.OpacityPercent;
-            InspectorX = SelectedItem.CanvasX;
-            InspectorY = SelectedItem.CanvasY;
+            InspectorX = ToInspectorX(SelectedItem);
+            InspectorY = ToInspectorY(SelectedItem);
             InspectorLabelText = SelectedItem.LabelText;
             InspectorVisible = SelectedItem.Visible;
             InspectorActionCommand = SelectedItem.Model.CommandRaw ?? string.Empty;
-            InspectorImagePath = SelectedItem.Image;
+            var (imgTarget, imgParent, _) = GetImageEditTarget(SelectedItem);
+            InspectorImagePath = imgTarget.Image ?? string.Empty;
+            SelectedImageFitModeIndex = (int)HudImageFitCalculator.InferFitMode(imgTarget, imgParent);
             InspectorDefaultBgColor = SelectedItem.Model.DefaultBgColorRaw ?? string.Empty;
             InspectorArmedBgColor = SelectedItem.Model.ArmedBgColorRaw ?? string.Empty;
             InspectorDepressedBgColor = SelectedItem.Model.DepressedBgColorRaw ?? string.Empty;
@@ -4503,6 +5143,7 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
             _fontRegistry,
             _textureCache,
             _localizationService);
+        vm.IsAnnotatedMenuScreen = IsCurrentScreenAnnotatedMenu;
         _nestedChildVmCache[childModel] = vm;
         return vm;
     }
@@ -4826,8 +5467,8 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         {
             InspectorWidth = SelectedItem.CanvasWidth;
             InspectorHeight = SelectedItem.CanvasHeight;
-            InspectorX = SelectedItem.CanvasX;
-            InspectorY = SelectedItem.CanvasY;
+            InspectorX = ToInspectorX(SelectedItem);
+            InspectorY = ToInspectorY(SelectedItem);
             SyncInspectorAnchorFieldsCore(SelectedItem);
         }
         finally
@@ -5127,6 +5768,109 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         }
     }
 
+    partial void OnShowRelatedScreenOutlinesChanged(bool value)
+    {
+        if (value && HasRelatedScreens)
+        {
+            _ = RefreshRelatedScreenOutlinesAsync();
+        }
+
+        OnPropertyChanged(nameof(ShowRelatedScreenOverlay));
+    }
+
+    [RelayCommand]
+    private void BeginCanvasDrag(IHudHitboxTarget? target)
+    {
+        IsDraggingCanvasElement = true;
+        RefreshFloatingCanvasBadgesSuppression();
+        if (HasRelatedScreens && RelatedScreenOutlines.Count == 0)
+        {
+            _ = RefreshRelatedScreenOutlinesAsync();
+        }
+    }
+
+    [RelayCommand]
+    private void EndCanvasDrag(IHudHitboxTarget? target)
+    {
+        IsDraggingCanvasElement = false;
+        RefreshFloatingCanvasBadgesSuppression();
+    }
+
+    private void RefreshFloatingCanvasBadgesSuppression()
+    {
+        var suppress = SelectedItem is not null || IsDraggingCanvasElement;
+        foreach (var item in CanvasItems)
+        {
+            item.SuppressFloatingCanvasBadges = suppress;
+        }
+
+        foreach (var overlayChild in CanvasInteractiveOverlayChildren)
+        {
+            overlayChild.SuppressFloatingCanvasBadges = suppress;
+        }
+    }
+
+    public async Task RefreshRelatedScreenOutlinesAsync()
+    {
+        var activePath = ActiveScreenRelativePath;
+        RelatedScreenOutlines.Clear();
+        if (!HudRelatedScreensOverlayService.HasRelatedScreens(activePath))
+        {
+            OnPropertyChanged(nameof(ShowRelatedScreenOverlay));
+            return;
+        }
+
+        var outlines = await HudRelatedScreensOverlayService.BuildRelatedOutlinesAsync(
+            Project,
+            _hudScreenService,
+            activePath,
+            ActiveCanvasWidth,
+            ActiveCanvasHeight,
+            IsMinmodePreview);
+
+        if (!string.Equals(ActiveScreenRelativePath, activePath, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        foreach (var outline in outlines)
+        {
+            RelatedScreenOutlines.Add(outline);
+        }
+
+        OnPropertyChanged(nameof(ShowRelatedScreenOverlay));
+    }
+
+    private void UpdateLiveNestedSubElementPreview(HudCanvasItemViewModel childItem)
+    {
+        if (!childItem.Model.IsNestedChild)
+        {
+            return;
+        }
+
+        var rootModel = childItem.Model;
+        while (rootModel.ParentContainerElement is { } parentModel)
+        {
+            rootModel = parentModel;
+        }
+
+        var rootVm = CanvasItems.FirstOrDefault(c => ReferenceEquals(c.Model, rootModel));
+        if (rootVm is null)
+        {
+            return;
+        }
+
+        var subRender = rootVm.PreviewSubElements.FirstOrDefault(s =>
+            string.Equals(s.Id, childItem.Model.Id, StringComparison.OrdinalIgnoreCase));
+        if (subRender is not null)
+        {
+            subRender.X = Math.Round(childItem.CanvasX - rootVm.CanvasX, 1);
+            subRender.Y = Math.Round(childItem.CanvasY - rootVm.CanvasY, 1);
+            subRender.Width = Math.Max(4.0, Math.Round(childItem.CanvasWidth, 1));
+            subRender.Height = Math.Max(4.0, Math.Round(childItem.CanvasHeight, 1));
+        }
+    }
+
     private void OnWatchedSelectedOverlayItemPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(HudCanvasItemViewModel.CanvasX) or
@@ -5135,6 +5879,11 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
                               nameof(HudCanvasItemViewModel.CanvasHeight) or
                               nameof(HudCanvasItemViewModel.FriendlyName))
         {
+            if (sender is HudCanvasItemViewModel watchedChild)
+            {
+                UpdateLiveNestedSubElementPreview(watchedChild);
+            }
+
             RefreshSelectionOverlay();
         }
     }
@@ -5161,6 +5910,9 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         SelectedParentY = state.ParentBounds.Y;
         SelectedParentWidth = state.ParentBounds.Width;
         SelectedParentHeight = state.ParentBounds.Height;
+        OnPropertyChanged(nameof(IsSelectedNestedChildMovable));
+        OnPropertyChanged(nameof(ShowSelectionOverlayLabel));
+        OnPropertyChanged(nameof(ShowIdleOverlayTags));
     }
 
     private void RefreshHoverOverlay()
@@ -5233,6 +5985,11 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
                               nameof(HudCanvasItemViewModel.CanvasWidth) or
                               nameof(HudCanvasItemViewModel.CanvasHeight))
         {
+            if (!_isSyncingNestedChildren && changedItem.Model.NestedChildren.Count > 0)
+            {
+                SyncNestedChildrenVmsWithParent(changedItem);
+            }
+
             if (SelectedItem is not null &&
                 (ReferenceEquals(changedItem, SelectedItem) || IsAncestorOrSame(changedItem.Model, SelectedItem.Model)))
             {
@@ -5398,8 +6155,71 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
         }
     }
 
+    private void SyncNestedChildrenVmsWithParent(HudCanvasItemViewModel parent)
+    {
+        if (_isSyncingNestedChildren || parent.Model.NestedChildren.Count == 0)
+        {
+            return;
+        }
+
+        _isSyncingNestedChildren = true;
+        try
+        {
+            HudScreenParser.SyncNestedChildrenToParentBounds(
+                parent.Model,
+                parent.CanvasX,
+                parent.CanvasY,
+                parent.CanvasWidth,
+                parent.CanvasHeight);
+
+            void SyncCachedVmsRecursive(HudVisualElement currentParent)
+            {
+                foreach (var nested in currentParent.NestedChildren)
+                {
+                    if (_nestedChildVmCache.TryGetValue(nested, out var childVm))
+                    {
+                        childVm.SyncFromModel(IsMinmodePreview);
+                    }
+
+                    if (string.Equals(parent.Model.Id, "RankPanel", StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(nested.Id, "CycleRankTypeButton", StringComparison.OrdinalIgnoreCase) &&
+                        CanvasItems.FirstOrDefault(c => string.Equals(c.Model.Id, "CycleRankTypeButton", StringComparison.OrdinalIgnoreCase)) is { } rootCycleVm)
+                    {
+                        rootCycleVm.ApplyLiveDynamicPreviewPosition(nested.CanvasX, nested.CanvasY);
+                        if (parent.Model.BoundsModifiedByUser)
+                        {
+                            rootCycleVm.Model.BoundsModifiedByUser = true;
+                            nested.BoundsModifiedByUser = true;
+                        }
+                    }
+
+                    if (nested.NestedChildren.Count > 0)
+                    {
+                        SyncCachedVmsRecursive(nested);
+                    }
+                }
+            }
+
+            SyncCachedVmsRecursive(parent.Model);
+        }
+        finally
+        {
+            _isSyncingNestedChildren = false;
+        }
+    }
+
     private void SyncChildrenOffsetFromContainer(HudCanvasItemViewModel container)
     {
+        if (container is null)
+        {
+            return;
+        }
+
+        if (container.Model.NestedChildren.Count > 0)
+        {
+            SyncNestedChildrenVmsWithParent(container);
+        }
+
         if (!container.Model.IsParentContainer)
         {
             return;
@@ -5469,14 +6289,21 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
 
     private void RefreshAllCanvasVisibilities()
     {
+        var isAnnotated = IsCurrentScreenAnnotatedMenu;
         var allModels = CanvasItems.Select(c => c.Model).ToList();
+        var showContextual = ShowContextualOverlays || ShowHiddenElements;
+
         foreach (var item in CanvasItems)
         {
+            item.IsAnnotatedMenuScreen = isAnnotated;
+            item.IsRevealedChildOverlay = false;
             var autoPreview = HudPreviewVisibilityPolicy.ShouldAutoPreview(allModels, item.Model);
-            var suppressedOverlap = HudPreviewVisibilityPolicy.ShouldSuppressOverlapPreview(allModels, item.Model);
+            var suppressedOverlap = !ShowHiddenElements &&
+                                    !ReferenceEquals(item, SelectedItem) &&
+                                    HudPreviewVisibilityPolicy.ShouldSuppressOverlapPreview(allModels, item.Model);
             var contextualVisible = HudPreviewVisibilityPolicy.ShouldShowContextualOverlay(
                 item.Model,
-                ShowContextualOverlays,
+                showContextual,
                 ReferenceEquals(item, SelectedItem));
             item.UpdateCanvasVisibility(
                 ShowHiddenElements,
@@ -5486,64 +6313,248 @@ public sealed partial class HudWorkspaceViewModel : ObservableObject, IDisposabl
                 ShowUserHiddenElements);
         }
 
+        CanvasInteractiveOverlayChildren.Clear();
+        var addedOverlayModels = new HashSet<HudVisualElement>(ReferenceEqualityComparer.Instance);
+
+        // 1. Revelar hijos del contenedor padre seleccionado (o del padre de un hijo seleccionado)
+        var activeParentModel = ResolveSelectedParentContainerForOverlay(SelectedItem?.Model);
+        if (activeParentModel is not null &&
+            !HudPreviewVisibilityPolicy.IsFullscreenTransparentWrapper(activeParentModel))
+        {
+            CollectInteractiveOverlayChildren(
+                activeParentModel.NestedChildren,
+                ancestorVisible: true,
+                isAnnotated: isAnnotated,
+                markAsRevealedChildOverlay: true,
+                addedModels: addedOverlayModels);
+        }
+
+        // 2. Mantener interactivos controles directos de envoltorios a pantalla completa (Estadísticas / Marco)
+        foreach (var wrapper in CanvasItems.Where(c => c.IsFullscreenTransparentWrapper))
+        {
+            CollectInteractiveOverlayChildren(
+                wrapper.Model.NestedChildren,
+                wrapper.Model.Visible,
+                isAnnotated,
+                markAsRevealedChildOverlay: ReferenceEquals(SelectedItem?.Model, wrapper.Model) ||
+                                            activeParentModel is not null && ReferenceEquals(activeParentModel, wrapper.Model),
+                addedModels: addedOverlayModels,
+                includeOnlyPrimaryStatsControls: !ShowHiddenElements && !ReferenceEquals(SelectedItem?.Model, wrapper.Model));
+        }
+
         RefreshLayerItems();
+        RefreshFloatingCanvasBadgesSuppression();
+    }
+
+    private static HudVisualElement? ResolveSelectedParentContainerForOverlay(HudVisualElement? selectedModel)
+    {
+        if (selectedModel is null)
+        {
+            return null;
+        }
+
+        if (selectedModel.IsNestedChild && selectedModel.ParentContainerElement is { } parent)
+        {
+            var cursor = parent;
+            while (cursor.IsNestedChild && cursor.ParentContainerElement is { } ancestor)
+            {
+                cursor = ancestor;
+            }
+
+            return cursor;
+        }
+
+        return selectedModel.NestedChildren.Count > 0 ? selectedModel : null;
+    }
+
+    private void CollectInteractiveOverlayChildren(
+        IEnumerable<HudVisualElement> nestedChildren,
+        bool ancestorVisible,
+        bool isAnnotated,
+        bool markAsRevealedChildOverlay,
+        HashSet<HudVisualElement> addedModels,
+        bool includeOnlyPrimaryStatsControls = false)
+    {
+        foreach (var childModel in nestedChildren)
+        {
+            if (HudPreviewVisibilityPolicy.IsFullscreenTransparentWrapper(childModel))
+            {
+                CollectInteractiveOverlayChildren(
+                    childModel.NestedChildren,
+                    ancestorVisible && (childModel.Visible || ShowHiddenElements),
+                    isAnnotated,
+                    markAsRevealedChildOverlay,
+                    addedModels,
+                    includeOnlyPrimaryStatsControls);
+                continue;
+            }
+
+            if (includeOnlyPrimaryStatsControls &&
+                !IsPrimaryStatsOverlayControl(childModel) &&
+                !ReferenceEquals(SelectedItem?.Model, childModel))
+            {
+                continue;
+            }
+
+            if (!addedModels.Add(childModel))
+            {
+                continue;
+            }
+
+            var childVm = GetOrCreateChildCanvasItem(childModel);
+            childVm.IsAnnotatedMenuScreen = isAnnotated;
+            childVm.IsRevealedChildOverlay = markAsRevealedChildOverlay;
+            var contextualVisible = HudPreviewVisibilityPolicy.ShouldShowContextualOverlay(
+                childModel,
+                ShowContextualOverlays || ShowHiddenElements,
+                ReferenceEquals(childVm, SelectedItem));
+            childVm.UpdateCanvasVisibility(
+                ShowHiddenElements,
+                false,
+                !ancestorVisible && !ShowHiddenElements,
+                contextualVisible,
+                ShowUserHiddenElements);
+            CanvasInteractiveOverlayChildren.Add(childVm);
+
+            if (markAsRevealedChildOverlay && childModel.NestedChildren.Count > 0)
+            {
+                CollectInteractiveOverlayChildren(
+                    childModel.NestedChildren,
+                    ancestorVisible && childVm.IsVisibleOnCanvas,
+                    isAnnotated,
+                    markAsRevealedChildOverlay: true,
+                    addedModels: addedModels);
+            }
+        }
+    }
+
+    private static bool IsPrimaryStatsOverlayControl(HudVisualElement childModel)
+    {
+        var id = childModel.Id;
+        return string.Equals(id, "AveragesBG", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(id, "AveragesLabel", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(id, "BarChartComboA", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(id, "BarChartComboB", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(id, "ClassCombo", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(id, "RecordsBG", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(id, "RecordsLabel1", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(id, "RecordsSubBG1", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(id, "HeaderLine", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private async Task RefreshScreenContextualGuidesAsync(HudScreenDocument loadedDocument)
+    {
+        ScreenContextualGuides.Clear();
+        HudScreenDocument? charInfoDoc = null;
+        var rel = loadedDocument.RelativePath.Replace('\\', '/');
+        if (rel.EndsWith("classloadoutpanel.res", StringComparison.OrdinalIgnoreCase) ||
+            rel.EndsWith("charinfoloadoutsubpanel.res", StringComparison.OrdinalIgnoreCase) ||
+            rel.EndsWith("statsummary_embedded.res", StringComparison.OrdinalIgnoreCase))
+        {
+            var charInfoSpec = HudScreenCatalog.FindById("charinfo_frame");
+            if (charInfoSpec is not null)
+            {
+                var charInfoResult = await _hudScreenService.LoadScreenAsync(Project, charInfoSpec);
+                if (charInfoResult.IsSuccess)
+                {
+                    charInfoDoc = charInfoResult.Value;
+                }
+            }
+        }
+
+        foreach (var guide in HudOverlayGeometry.BuildScreenContextualGuides(
+                     loadedDocument,
+                     _layoutResolver,
+                     ActiveCanvasWidth,
+                     ActiveCanvasHeight,
+                     charInfoDoc))
+        {
+            ScreenContextualGuides.Add(guide);
+        }
+
+        OnPropertyChanged(nameof(HasScreenContextualGuides));
+    }
+
+    private static bool IsAnnotatedMenuPath(string? relativePath)
+    {
+        if (string.IsNullOrWhiteSpace(relativePath))
+        {
+            return false;
+        }
+
+        var normalized = relativePath.Replace('\\', '/').ToLowerInvariant();
+        return normalized.EndsWith("classloadoutpanel.res", StringComparison.Ordinal) ||
+               normalized.EndsWith("charinfopanel.res", StringComparison.Ordinal) ||
+               normalized.EndsWith("charinfoloadoutsubpanel.res", StringComparison.Ordinal) ||
+               normalized.EndsWith("statsummary.res", StringComparison.Ordinal) ||
+               normalized.EndsWith("statsummary_embedded.res", StringComparison.Ordinal) ||
+               normalized.EndsWith("econ/backpackpanel.res", StringComparison.Ordinal);
     }
 
     private void RefreshLayerItems()
     {
-        var query = LayerSearchText?.Trim();
-        var orderedTopLevel = CanvasItems
-            .OrderByDescending(item => item.CanvasZPos)
-            .ThenBy(item => item.FriendlyName, StringComparer.OrdinalIgnoreCase)
-            .ToList();
-
-        LayerItems.Clear();
-
-        void AddItemAndChildren(HudCanvasItemViewModel current, int depth)
+        _isRefreshingLayerItems = true;
+        try
         {
-            var nestedChildren = current.Model.NestedChildren
-                .Select(GetOrCreateChildCanvasItem)
-                .OrderByDescending(c => c.ZPos)
-                .ThenBy(c => c.FriendlyName, StringComparer.OrdinalIgnoreCase)
+            var query = LayerSearchText?.Trim();
+            var orderedTopLevel = CanvasItems
+                .OrderByDescending(item => item.CanvasZPos)
+                .ThenBy(item => item.FriendlyName, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
-            current.LayerIndentLevel = depth;
-            current.HasExpandableChildren = nestedChildren.Count > 0;
+            LayerItems.Clear();
 
-            var matchesSelf = string.IsNullOrEmpty(query) ||
-                              current.FriendlyName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                              current.TechnicalId.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                              current.DisplayLabel.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                              current.LayerKindLabel.Contains(query, StringComparison.OrdinalIgnoreCase);
-
-            if (string.IsNullOrEmpty(query))
+            void AddItemAndChildren(HudCanvasItemViewModel current, int depth)
             {
-                LayerItems.Add(current);
-                if (current.IsLayerExpanded)
+                var nestedChildren = current.Model.NestedChildren
+                    .Select(GetOrCreateChildCanvasItem)
+                    .OrderByDescending(c => c.ZPos)
+                    .ThenBy(c => c.FriendlyName, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                current.LayerIndentLevel = depth;
+                current.HasExpandableChildren = nestedChildren.Count > 0;
+
+                var matchesSelf = string.IsNullOrEmpty(query) ||
+                                  current.FriendlyName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                                  current.TechnicalId.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                                  current.DisplayLabel.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                                  current.LayerKindLabel.Contains(query, StringComparison.OrdinalIgnoreCase);
+
+                if (string.IsNullOrEmpty(query))
                 {
-                    foreach (var child in nestedChildren)
+                    LayerItems.Add(current);
+                    if (current.IsLayerExpanded)
                     {
-                        AddItemAndChildren(child, depth + 1);
+                        foreach (var child in nestedChildren)
+                        {
+                            AddItemAndChildren(child, depth + 1);
+                        }
                     }
+
+                    return;
                 }
 
-                return;
+                if (matchesSelf)
+                {
+                    LayerItems.Add(current);
+                }
+
+                foreach (var child in nestedChildren)
+                {
+                    AddItemAndChildren(child, depth + 1);
+                }
             }
 
-            if (matchesSelf)
+            foreach (var item in orderedTopLevel)
             {
-                LayerItems.Add(current);
-            }
-
-            foreach (var child in nestedChildren)
-            {
-                AddItemAndChildren(child, depth + 1);
+                AddItemAndChildren(item, 0);
             }
         }
-
-        foreach (var item in orderedTopLevel)
+        finally
         {
-            AddItemAndChildren(item, 0);
+            _isRefreshingLayerItems = false;
+            OnPropertyChanged(nameof(SelectedLayerItem));
         }
     }
 

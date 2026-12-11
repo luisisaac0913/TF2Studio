@@ -19,6 +19,8 @@ public sealed class HudScreenDocument
     public VdfDocument? HudLayoutDocument { get; set; }
     public string? HudLayoutFilePath { get; set; }
     public HudVisualElement? HudLayoutContainer { get; set; }
+    public VdfDocument? PvpRankDocument { get; set; }
+    public string? PvpRankFilePath { get; set; }
     public bool IsMinmodeLayoutActive { get; set; }
     public List<HudVisualElement> Elements { get; } = [];
     public List<string> Warnings { get; } = [];

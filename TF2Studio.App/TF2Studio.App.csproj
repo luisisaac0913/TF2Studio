@@ -34,6 +34,7 @@
     <Resource Include="Assets\HUD.png" />
     <Resource Include="Assets\Modelo.png" />
     <Resource Include="Assets\TF2Studio.ico" />
+    <Resource Include="Assets\TF2StudioLogo.png" />
   </ItemGroup>
 
   <ItemGroup>

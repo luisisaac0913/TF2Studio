@@ -60,7 +60,25 @@ public sealed partial class Tf2LocalizationService
         ["redcount"] = "6",
         ["authors"] = "Equipo TF2",
         ["recede"] = "12",
-        ["servermessage"] = "Cambiando de misión..."
+        ["servermessage"] = "Cambiando de misión...",
+        ["class1"] = "Scout",
+        ["class2"] = "Soldier",
+        ["class3"] = "Pyro",
+        ["class4"] = "Demoman",
+        ["class5"] = "Heavy",
+        ["class6"] = "Engineer",
+        ["class7"] = "Medic",
+        ["class8"] = "Sniper",
+        ["class9"] = "Spy",
+        ["classbarlabel1A"] = "12",
+        ["classbarlabel1B"] = "2.4h",
+        ["classrecord1label"] = "Más puntos",
+        ["classrecord1value"] = "24",
+        ["name"] = "ISSAC",
+        ["desc1"] = "CASUAL",
+        ["desc2"] = "NIVEL: 132 RANGO: 3",
+        ["current_xp"] = "124889 exp",
+        ["next_level_xp"] = "126500 exp"
     };
 
     private static readonly Dictionary<string, string> FallbackLocalizationTokens = new(StringComparer.OrdinalIgnoreCase)
@@ -71,7 +89,31 @@ public sealed partial class Tf2LocalizationService
         ["TF_Spectator_CycleTargetFwd"] = "Siguiente jugador",
         ["TF_Spectator_CycleTargetRev"] = "Jugador anterior",
         ["TF_Spectator_ClassOrTeamKey"] = "[ESPACIO / CLIC]",
-        ["FreezePanel_Item"] = "Arma equipada"
+        ["FreezePanel_Item"] = "Arma equipada",
+        ["MMenu_Update"] = "DESTACADO",
+        ["TF_Competitive_Friends"] = "AMIGOS",
+        ["ClassBeingEquipped"] = "EQUIPAMIENTO DE CLASE",
+        ["TF_BackCarat"] = "<< ATRÁS",
+        ["TF_Taunt"] = "Burlas",
+        ["TF_ClassLoadoutTauntInputHint"] = "Haz clic en un espacio para cambiar",
+        ["StatSummary_Label_PerformanceReport"] = "Tu informe",
+        ["StatSummary_Label_BestMoments"] = "Mejores momentos",
+        ["StatSummary_Label_AsAnyClass"] = "Cualquier clase",
+        ["StatSummary_StatTitle_MostPoints"] = "Más puntos",
+        ["StatSummary_StatTitle_TotalPlaytime"] = "Tiempo jugado",
+        ["TF_NextTip"] = "Siguiente consejo",
+        ["TF_ResetStats"] = "Reiniciar estadísticas",
+        ["SelectClassLoadout"] = "Selecciona una clase para editar su equipamiento",
+        ["BackpackTitle"] = "Mochila",
+        ["CraftingExplanation_Title"] = "Fabricación",
+        ["Armory"] = "Catálogo Mann Co.",
+        ["TradingExplanation_Title"] = "Intercambio",
+        ["PaintkitTitle"] = "Pinturas de guerra",
+        ["ShowBaseItemsCheckBox"] = "Mostrar objetos base",
+        ["Store_NameFilterLabel"] = "Filtrar por nombre",
+        ["Cancel"] = "Cancelar",
+        ["LoadingMap"] = "En camino a",
+        ["TF_Close"] = "Cerrar"
     };
 
     [GeneratedRegex(@"%([A-Za-z0-9_]+)%")]

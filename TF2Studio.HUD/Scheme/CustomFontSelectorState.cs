@@ -1,6 +1,8 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Windows.Input;
 using TF2Studio.HUD.Vdf;
 
 namespace TF2Studio.HUD.Scheme;
@@ -36,6 +38,7 @@ public sealed class CustomFontSelectorState : INotifyPropertyChanged
     private string _primaryText = string.Empty;
     private ProjectCustomFont? _selectedCustomFont;
     private int _customFontSize = 16;
+    private string _customFontSizeText = "16";
 
     public CustomFontSelectorState(
         FontPickerTargetMode targetMode,
@@ -51,6 +54,7 @@ public sealed class CustomFontSelectorState : INotifyPropertyChanged
         _getCurrentUnderlyingValue = getCurrentUnderlyingValue;
         _commitUnderlyingValue = commitUnderlyingValue;
         _onSchemeModified = onSchemeModified;
+        CommitFontSizeCommand = new DelegateActionCommand(CommitCustomFontSizeText);
 
         PrimaryOptions.Add(ClientSchemeService.CustomFontOptionLabel);
     }
@@ -58,6 +62,7 @@ public sealed class CustomFontSelectorState : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public FontPickerTargetMode TargetMode { get; }
+    public ICommand CommitFontSizeCommand { get; }
     public ObservableCollection<string> PrimaryOptions { get; } = [];
     public ObservableCollection<ProjectCustomFont> CustomFonts { get; } = [];
 
@@ -80,6 +85,12 @@ public sealed class CustomFontSelectorState : INotifyPropertyChanged
 
             _customFontSize = clamped;
             OnPropertyChanged();
+            var nextText = clamped.ToString(CultureInfo.InvariantCulture);
+            if (!string.Equals(_customFontSizeText, nextText, StringComparison.Ordinal))
+            {
+                _customFontSizeText = nextText;
+                OnPropertyChanged(nameof(CustomFontSizeText));
+            }
 
             if (_isSyncing)
             {
@@ -87,6 +98,75 @@ public sealed class CustomFontSelectorState : INotifyPropertyChanged
             }
 
             ApplyCustomFontSizeChange(clamped);
+        }
+    }
+
+    /// <summary>
+    /// Enlace textual del cuadro Tamaño (px): permite escribir números de 2+ dígitos (p. ej. 1 -> 12)
+    /// sin imponer el mínimo 6 hasta confirmar al perder el foco o pulsar Enter.
+    /// </summary>
+    public string CustomFontSizeText
+    {
+        get => _customFontSizeText;
+        set
+        {
+            var next = value ?? string.Empty;
+            if (string.Equals(_customFontSizeText, next, StringComparison.Ordinal) && !_isSyncing)
+            {
+                return;
+            }
+
+            _customFontSizeText = next;
+            OnPropertyChanged();
+
+            if (_isSyncing)
+            {
+                return;
+            }
+
+            var trimmed = next.Trim();
+            if (int.TryParse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) &&
+                parsed >= 6)
+            {
+                var clamped = Math.Clamp(parsed, 6, 160);
+                if (_customFontSize != clamped)
+                {
+                    _customFontSize = clamped;
+                    OnPropertyChanged(nameof(CustomFontSize));
+                    ApplyCustomFontSizeChange(clamped);
+                }
+            }
+        }
+    }
+
+    public void CommitCustomFontSizeText()
+    {
+        var trimmed = _customFontSizeText?.Trim() ?? string.Empty;
+        var next = int.TryParse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
+            ? Math.Clamp(parsed, 6, 160)
+            : _customFontSize;
+
+        var prevSync = _isSyncing;
+        _isSyncing = false;
+        try
+        {
+            if (_customFontSize != next)
+            {
+                CustomFontSize = next;
+            }
+            else
+            {
+                var normalized = next.ToString(CultureInfo.InvariantCulture);
+                if (!string.Equals(_customFontSizeText, normalized, StringComparison.Ordinal))
+                {
+                    _customFontSizeText = normalized;
+                    OnPropertyChanged(nameof(CustomFontSizeText));
+                }
+            }
+        }
+        finally
+        {
+            _isSyncing = prevSync;
         }
     }
 
@@ -236,7 +316,9 @@ public sealed class CustomFontSelectorState : INotifyPropertyChanged
             OnPropertyChanged(nameof(SelectedCustomFont));
             OnPropertyChanged(nameof(IsCustomSectionVisible));
             _customFontSize = ResolveCurrentCustomFontSize(schemeDocument, underlyingValue);
+            _customFontSizeText = _customFontSize.ToString(CultureInfo.InvariantCulture);
             OnPropertyChanged(nameof(CustomFontSize));
+            OnPropertyChanged(nameof(CustomFontSizeText));
         }
         finally
         {
@@ -344,7 +426,9 @@ public sealed class CustomFontSelectorState : INotifyPropertyChanged
             _schemeService.UpdateFontTall(schemeDocument, valueToCommit, _customFontSize);
             _isSyncing = true;
             _customFontSize = _schemeService.ResolveFontTall(schemeDocument, valueToCommit, _customFontSize);
+            _customFontSizeText = _customFontSize.ToString(CultureInfo.InvariantCulture);
             OnPropertyChanged(nameof(CustomFontSize));
+            OnPropertyChanged(nameof(CustomFontSizeText));
             _isSyncing = false;
             _onSchemeModified?.Invoke(true);
         }
@@ -353,7 +437,9 @@ public sealed class CustomFontSelectorState : INotifyPropertyChanged
             valueToCommit = selected.FamilyName;
             _isSyncing = true;
             _customFontSize = ResolveCurrentCustomFontSize(schemeDocument, valueToCommit);
+            _customFontSizeText = _customFontSize.ToString(CultureInfo.InvariantCulture);
             OnPropertyChanged(nameof(CustomFontSize));
+            OnPropertyChanged(nameof(CustomFontSizeText));
             _isSyncing = false;
             _onSchemeModified?.Invoke(false);
         }
@@ -394,23 +480,17 @@ public sealed class CustomFontSelectorState : INotifyPropertyChanged
         if (TargetMode == FontPickerTargetMode.SchemeStyleKey)
         {
             var underlying = _getCurrentUnderlyingValue()?.Trim();
-            if (!string.IsNullOrWhiteSpace(underlying) &&
-                _schemeService.UpdateFontTall(schemeDocument, underlying, newTall))
-            {
-                _onSchemeModified?.Invoke(true);
-                return;
-            }
+            var preferredFamily = SelectedCustomFont?.FamilyName;
+            var variantKey = _schemeService.EnsureFontSizeVariant(
+                schemeDocument,
+                string.IsNullOrWhiteSpace(underlying) ? "Default" : underlying,
+                newTall,
+                preferredFamily);
 
-            if (SelectedCustomFont is not null)
+            _onSchemeModified?.Invoke(true);
+            if (!string.Equals(underlying, variantKey, StringComparison.Ordinal))
             {
-                var styleKey = _schemeService.EnsureCustomSchemeFontStyle(
-                    schemeDocument,
-                    SelectedCustomFont.FamilyName,
-                    underlying,
-                    defaultTall: newTall);
-                _schemeService.UpdateFontTall(schemeDocument, styleKey, newTall);
-                _onSchemeModified?.Invoke(true);
-                _commitUnderlyingValue(styleKey);
+                _commitUnderlyingValue(variantKey);
             }
 
             return;
@@ -479,5 +559,12 @@ public sealed class CustomFontSelectorState : INotifyPropertyChanged
 
     private void OnPropertyChanged([CallerMemberName] string? propertyName = null) =>
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+
+    private sealed class DelegateActionCommand(Action execute) : ICommand
+    {
+        public event EventHandler? CanExecuteChanged { add { } remove { } }
+        public bool CanExecute(object? parameter) => true;
+        public void Execute(object? parameter) => execute();
+    }
 }
 

@@ -1197,6 +1197,122 @@ public sealed class ClientSchemeService
         return UpdateFontTallAndWeight(schemeDocument, cleanName, tall, currentWeight, currentFamily);
     }
 
+    /// <summary>
+    /// Crea o reutiliza una entrada dedicada por tamaño en Fonts (p. ej. BaseFont_24) clonando
+    /// familia, grosor, antialias y dropshadow de la fuente base sin sobrescribir estilos compartidos.
+    /// </summary>
+    public string EnsureFontSizeVariant(
+        VdfDocument? schemeDocument,
+        string? baseFontKeyOrFamily,
+        int targetTall,
+        string? preferredFamily = null)
+    {
+        var clampedTall = Math.Clamp(targetTall, 6, 160);
+        var cleanBase = string.IsNullOrWhiteSpace(baseFontKeyOrFamily) ? "Default" : baseFontKeyOrFamily.Trim();
+        var root = schemeDocument?.FirstRootBlock;
+        if (root is null)
+        {
+            return $"{StripTrailingSizeSuffix(cleanBase)}_{clampedTall}";
+        }
+
+        var fontsBlock = EnsureSectionBlock(schemeDocument!, "Fonts");
+        var templateBlock = FindEffectiveSectionChildBlock(schemeDocument, "Fonts", cleanBase)
+            ?? FindEffectiveSectionChildBlock(schemeDocument, "Fonts", "HudFontMediumBold")
+            ?? FindEffectiveSectionChildBlock(schemeDocument, "Fonts", "Default");
+
+        var resolvedFamily = preferredFamily?.Trim();
+        if (string.IsNullOrWhiteSpace(resolvedFamily) && templateBlock is not null)
+        {
+            var templatePrimary = templateBlock.Blocks.FirstOrDefault(b => b.Key == "1")
+                ?? templateBlock.Blocks.FirstOrDefault(b => b.Key == "2")
+                ?? templateBlock.Blocks.FirstOrDefault();
+            resolvedFamily = templatePrimary?.GetPropertyValue("name")?.Trim();
+        }
+
+        if (string.IsNullOrWhiteSpace(resolvedFamily))
+        {
+            resolvedFamily = !string.IsNullOrWhiteSpace(cleanBase) && !cleanBase.StartsWith("HudFont", StringComparison.OrdinalIgnoreCase)
+                ? cleanBase
+                : "Verdana";
+        }
+
+        string stem;
+        if (!string.IsNullOrWhiteSpace(preferredFamily) &&
+            cleanBase.StartsWith(CustomSchemeFontPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            stem = $"{CustomSchemeFontPrefix}{SanitizeSchemeToken(preferredFamily)}";
+        }
+        else
+        {
+            var stripped = StripTrailingSizeSuffix(cleanBase);
+            stem = string.IsNullOrWhiteSpace(stripped)
+                ? $"TF2StudioFont_{SanitizeSchemeToken(resolvedFamily)}"
+                : SanitizeSchemeToken(stripped);
+        }
+
+        var variantKey = $"{stem}_{clampedTall}";
+        var existing = fontsBlock.FindBlock(variantKey);
+        if (existing is not null)
+        {
+            var existingWeight = ResolveFontWeightFromBlock(existing, 500);
+            UpdateFontTallAndWeight(schemeDocument, variantKey, clampedTall, existingWeight, preferredFamily);
+            return existing.Key;
+        }
+
+        VdfBlockNode created;
+        if (templateBlock is not null && templateBlock.Blocks.Any())
+        {
+            created = templateBlock.DeepClone();
+            created.Key = variantKey;
+            created.KeyQuoted = true;
+            created.OriginalHeaderContent = null;
+            created.LeadingTrivia = string.Empty;
+            created.TrailingTrivia = string.Empty;
+            created.HeaderToBraceTrivia = "\n";
+        }
+        else
+        {
+            created = new VdfBlockNode(variantKey);
+            var sub = new VdfBlockNode("1");
+            sub.SetProperty("name", resolvedFamily);
+            sub.SetProperty("tall", clampedTall.ToString(CultureInfo.InvariantCulture));
+            sub.SetProperty("weight", "500");
+            sub.SetProperty("additive", "0");
+            sub.SetProperty("antialias", "1");
+            created.AddBlock(sub);
+        }
+
+        fontsBlock.AddBlock(created);
+        var clonedWeight = ResolveFontWeightFromBlock(created, 500);
+        UpdateFontTallAndWeight(schemeDocument, variantKey, clampedTall, clonedWeight, resolvedFamily);
+        return variantKey;
+    }
+
+    private static string StripTrailingSizeSuffix(string fontKey)
+    {
+        var lastUnderscore = fontKey.LastIndexOf('_');
+        if (lastUnderscore > 0 && lastUnderscore < fontKey.Length - 1)
+        {
+            var suffix = fontKey[(lastUnderscore + 1)..];
+            if (int.TryParse(suffix, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
+            {
+                return fontKey[..lastUnderscore];
+            }
+        }
+
+        return fontKey;
+    }
+
+    private static int ResolveFontWeightFromBlock(VdfBlockNode fontBlock, int fallback)
+    {
+        var primary = fontBlock.Blocks.FirstOrDefault(b => b.Key == "1")
+            ?? fontBlock.Blocks.FirstOrDefault(b => b.Key == "2")
+            ?? fontBlock.Blocks.FirstOrDefault();
+        return int.TryParse(primary?.GetPropertyValue("weight"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var w)
+            ? Math.Clamp(w, 0, 1000)
+            : fallback;
+    }
+
     public string EnsureCrosshairFontStyle(
         VdfDocument schemeDocument,
         string? sourceFontOrFamily,

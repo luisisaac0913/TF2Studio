@@ -315,6 +315,17 @@ public sealed class HudScreenService : IHudScreenService
             if (string.Equals(screenDocument.ScreenId, "main_menu", StringComparison.OrdinalIgnoreCase))
             {
                 await SyncMainMenuZOrderWithMovedDashboardAsync(screenDocument, cancellationToken);
+                if (screenDocument.PvpRankDocument is not null &&
+                    !string.IsNullOrWhiteSpace(screenDocument.PvpRankFilePath) &&
+                    screenDocument.Elements.Any(e =>
+                        string.Equals(e.Id, "RankPanel", StringComparison.OrdinalIgnoreCase) &&
+                        (e.BoundsModifiedByUser ||
+                         e.NestedChildren.Any(c => c.HasAnyUserEdits &&
+                                                   !string.Equals(c.Id, "CycleRankTypeButton", StringComparison.OrdinalIgnoreCase)))))
+                {
+                    var rankSerialized = _vdfSerializer.Serialize(screenDocument.PvpRankDocument);
+                    await WriteTextAtomicallyAsync(screenDocument.PvpRankFilePath, rankSerialized, createBackup: true, cancellationToken);
+                }
             }
 
             if (string.Equals(screenDocument.ScreenId, "mode_selector", StringComparison.OrdinalIgnoreCase))

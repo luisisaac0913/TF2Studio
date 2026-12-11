@@ -22,6 +22,21 @@ public interface IHudHitboxTarget
     double CanvasHeight { get; }
     bool CanMoveOrResize { get; }
     void PreviewBounds(double x, double y, double width, double height);
+
+    bool TryGetMovementBounds(
+        double canvasWidth,
+        double canvasHeight,
+        out double minX,
+        out double minY,
+        out double maxX,
+        out double maxY)
+    {
+        minX = 0.0;
+        minY = 0.0;
+        maxX = canvasWidth;
+        maxY = canvasHeight;
+        return false;
+    }
 }
 
 /// <summary>
@@ -87,6 +102,20 @@ public static class HitboxInteractionBehavior
             typeof(HitboxInteractionBehavior),
             new PropertyMetadata(null));
 
+    public static readonly DependencyProperty DragStartedCommandProperty =
+        DependencyProperty.RegisterAttached(
+            "DragStartedCommand",
+            typeof(ICommand),
+            typeof(HitboxInteractionBehavior),
+            new PropertyMetadata(null));
+
+    public static readonly DependencyProperty DragCompletedCommandProperty =
+        DependencyProperty.RegisterAttached(
+            "DragCompletedCommand",
+            typeof(ICommand),
+            typeof(HitboxInteractionBehavior),
+            new PropertyMetadata(null));
+
     private static readonly DependencyProperty StartSnapshotProperty =
         DependencyProperty.RegisterAttached(
             "StartSnapshot",
@@ -142,6 +171,18 @@ public static class HitboxInteractionBehavior
     public static void SetClearSnapCommand(DependencyObject obj, ICommand? value) =>
         obj.SetValue(ClearSnapCommandProperty, value);
 
+    public static ICommand? GetDragStartedCommand(DependencyObject obj) =>
+        (ICommand?)obj.GetValue(DragStartedCommandProperty);
+
+    public static void SetDragStartedCommand(DependencyObject obj, ICommand? value) =>
+        obj.SetValue(DragStartedCommandProperty, value);
+
+    public static ICommand? GetDragCompletedCommand(DependencyObject obj) =>
+        (ICommand?)obj.GetValue(DragCompletedCommandProperty);
+
+    public static void SetDragCompletedCommand(DependencyObject obj, ICommand? value) =>
+        obj.SetValue(DragCompletedCommandProperty, value);
+
     private static void OnDragModeChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
         if (d is not Thumb thumb)
@@ -152,12 +193,43 @@ public static class HitboxInteractionBehavior
         thumb.DragStarted -= OnDragStarted;
         thumb.DragDelta -= OnDragDelta;
         thumb.DragCompleted -= OnDragCompleted;
+        thumb.PreviewMouseRightButtonDown -= OnPreviewMouseRightButtonDown;
 
         if ((HitboxDragMode)e.NewValue != HitboxDragMode.None)
         {
             thumb.DragStarted += OnDragStarted;
             thumb.DragDelta += OnDragDelta;
             thumb.DragCompleted += OnDragCompleted;
+            thumb.PreviewMouseRightButtonDown += OnPreviewMouseRightButtonDown;
+        }
+    }
+
+    private static void OnPreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not Thumb thumb || thumb.DataContext is not IHudHitboxTarget target)
+        {
+            return;
+        }
+
+        ExecuteSelectCommand(thumb, target, isShiftPressed: false);
+    }
+
+    private static void ExecuteSelectCommand(Thumb thumb, IHudHitboxTarget target, bool isShiftPressed)
+    {
+        var selectCmd = GetSelectCommand(thumb);
+        if (selectCmd is null)
+        {
+            return;
+        }
+
+        var req = new HitboxSelectRequest(target, isShiftPressed);
+        if (selectCmd.CanExecute(req))
+        {
+            selectCmd.Execute(req);
+        }
+        else if (selectCmd.CanExecute(target))
+        {
+            selectCmd.Execute(target);
         }
     }
 
@@ -169,19 +241,7 @@ public static class HitboxInteractionBehavior
         }
 
         var isShiftPressed = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
-        var selectCmd = GetSelectCommand(thumb);
-        if (selectCmd is not null)
-        {
-            var req = new HitboxSelectRequest(target, isShiftPressed);
-            if (selectCmd.CanExecute(req))
-            {
-                selectCmd.Execute(req);
-            }
-            else if (selectCmd.CanExecute(target))
-            {
-                selectCmd.Execute(target);
-            }
-        }
+        ExecuteSelectCommand(thumb, target, isShiftPressed);
 
         if (!target.CanMoveOrResize)
         {
@@ -198,6 +258,12 @@ public static class HitboxInteractionBehavior
                 LastAppliedX = target.CanvasX,
                 LastAppliedY = target.CanvasY
             });
+
+        var dragStartedCmd = GetDragStartedCommand(thumb);
+        if (dragStartedCmd?.CanExecute(target) == true)
+        {
+            dragStartedCmd.Execute(target);
+        }
     }
 
     private static void OnDragDelta(object sender, DragDeltaEventArgs e)
@@ -209,6 +275,25 @@ public static class HitboxInteractionBehavior
 
         var canvasWidth = Math.Max(100.0, GetCanvasWidth(thumb));
         var canvasHeight = Math.Max(100.0, GetCanvasHeight(thumb));
+        var hasStrictBounds = target.TryGetMovementBounds(
+            canvasWidth,
+            canvasHeight,
+            out var minX,
+            out var minY,
+            out var maxX,
+            out var maxY);
+        if (!hasStrictBounds)
+        {
+            minX = 0.0;
+            minY = 0.0;
+            maxX = canvasWidth;
+            maxY = canvasHeight;
+        }
+
+        var availableW = Math.Max(MinHitboxSize, maxX - minX);
+        var availableH = Math.Max(MinHitboxSize, maxY - minY);
+        var effectiveMinW = Math.Min(MinHitboxSize, availableW);
+        var effectiveMinH = Math.Min(MinHitboxSize, availableH);
         var mode = GetDragMode(thumb);
         var x = target.CanvasX;
         var y = target.CanvasY;
@@ -225,8 +310,10 @@ public static class HitboxInteractionBehavior
                 var prevAppliedX = snapshot?.LastAppliedX ?? x;
                 var prevAppliedY = snapshot?.LastAppliedY ?? y;
 
-                var nextX = Math.Clamp(baseX + e.HorizontalChange, 0.0, Math.Max(0.0, canvasWidth - w));
-                var nextY = Math.Clamp(baseY + e.VerticalChange, 0.0, Math.Max(0.0, canvasHeight - h));
+                var clampedW = hasStrictBounds ? Math.Clamp(w, effectiveMinW, availableW) : w;
+                var clampedH = hasStrictBounds ? Math.Clamp(h, effectiveMinH, availableH) : h;
+                var nextX = Math.Clamp(baseX + e.HorizontalChange, minX, Math.Max(minX, maxX - clampedW));
+                var nextY = Math.Clamp(baseY + e.VerticalChange, minY, Math.Max(minY, maxY - clampedH));
                 if (snapshot is not null)
                 {
                     snapshot.VirtualX = nextX;
@@ -244,14 +331,14 @@ public static class HitboxInteractionBehavior
                         target,
                         nextX,
                         nextY,
-                        w,
-                        h,
+                        clampedW,
+                        clampedH,
                         disableSnap,
                         (adjustedX, adjustedY) =>
                         {
-                            appliedX = adjustedX;
-                            appliedY = adjustedY;
-                            target.PreviewBounds(adjustedX, adjustedY, w, h);
+                            appliedX = Math.Clamp(adjustedX, minX, Math.Max(minX, maxX - clampedW));
+                            appliedY = Math.Clamp(adjustedY, minY, Math.Max(minY, maxY - clampedH));
+                            target.PreviewBounds(appliedX, appliedY, clampedW, clampedH);
                         });
                     if (snapCmd.CanExecute(request))
                     {
@@ -259,12 +346,12 @@ public static class HitboxInteractionBehavior
                     }
                     else
                     {
-                        target.PreviewBounds(nextX, nextY, w, h);
+                        target.PreviewBounds(nextX, nextY, clampedW, clampedH);
                     }
                 }
                 else
                 {
-                    target.PreviewBounds(nextX, nextY, w, h);
+                    target.PreviewBounds(nextX, nextY, clampedW, clampedH);
                 }
 
                 var dx = appliedX - prevAppliedX;
@@ -290,39 +377,39 @@ public static class HitboxInteractionBehavior
 
             case HitboxDragMode.ResizeBottomRight:
             {
-                var nextW = Math.Clamp(w + e.HorizontalChange, MinHitboxSize, Math.Max(MinHitboxSize, canvasWidth - x));
-                var nextH = Math.Clamp(h + e.VerticalChange, MinHitboxSize, Math.Max(MinHitboxSize, canvasHeight - y));
+                var nextW = Math.Clamp(w + e.HorizontalChange, effectiveMinW, Math.Max(effectiveMinW, maxX - x));
+                var nextH = Math.Clamp(h + e.VerticalChange, effectiveMinH, Math.Max(effectiveMinH, maxY - y));
                 target.PreviewBounds(x, y, nextW, nextH);
                 break;
             }
 
             case HitboxDragMode.ResizeBottomLeft:
             {
-                var right = x + w;
-                var nextX = Math.Clamp(x + e.HorizontalChange, 0.0, right - MinHitboxSize);
-                var nextW = Math.Max(MinHitboxSize, right - nextX);
-                var nextH = Math.Clamp(h + e.VerticalChange, MinHitboxSize, Math.Max(MinHitboxSize, canvasHeight - y));
+                var right = Math.Clamp(x + w, minX + effectiveMinW, maxX);
+                var nextX = Math.Clamp(x + e.HorizontalChange, minX, Math.Max(minX, right - effectiveMinW));
+                var nextW = Math.Max(effectiveMinW, right - nextX);
+                var nextH = Math.Clamp(h + e.VerticalChange, effectiveMinH, Math.Max(effectiveMinH, maxY - y));
                 target.PreviewBounds(nextX, y, nextW, nextH);
                 break;
             }
 
             case HitboxDragMode.ResizeTopRight:
             {
-                var bottom = y + h;
-                var nextY = Math.Clamp(y + e.VerticalChange, 0.0, bottom - MinHitboxSize);
-                var nextH = Math.Max(MinHitboxSize, bottom - nextY);
-                var nextW = Math.Clamp(w + e.HorizontalChange, MinHitboxSize, Math.Max(MinHitboxSize, canvasWidth - x));
+                var bottom = Math.Clamp(y + h, minY + effectiveMinH, maxY);
+                var nextY = Math.Clamp(y + e.VerticalChange, minY, Math.Max(minY, bottom - effectiveMinH));
+                var nextH = Math.Max(effectiveMinH, bottom - nextY);
+                var nextW = Math.Clamp(w + e.HorizontalChange, effectiveMinW, Math.Max(effectiveMinW, maxX - x));
                 target.PreviewBounds(x, nextY, nextW, nextH);
                 break;
             }
 
             case HitboxDragMode.ResizeTopLeft:
             {
-                var right = x + w;
-                var bottom = y + h;
-                var nextX = Math.Clamp(x + e.HorizontalChange, 0.0, right - MinHitboxSize);
-                var nextY = Math.Clamp(y + e.VerticalChange, 0.0, bottom - MinHitboxSize);
-                target.PreviewBounds(nextX, nextY, Math.Max(MinHitboxSize, right - nextX), Math.Max(MinHitboxSize, bottom - nextY));
+                var right = Math.Clamp(x + w, minX + effectiveMinW, maxX);
+                var bottom = Math.Clamp(y + h, minY + effectiveMinH, maxY);
+                var nextX = Math.Clamp(x + e.HorizontalChange, minX, Math.Max(minX, right - effectiveMinW));
+                var nextY = Math.Clamp(y + e.VerticalChange, minY, Math.Max(minY, bottom - effectiveMinH));
+                target.PreviewBounds(nextX, nextY, Math.Max(effectiveMinW, right - nextX), Math.Max(effectiveMinH, bottom - nextY));
                 break;
             }
         }
@@ -333,6 +420,12 @@ public static class HitboxInteractionBehavior
         if (sender is not Thumb thumb || thumb.DataContext is not IHudHitboxTarget target || !target.CanMoveOrResize)
         {
             return;
+        }
+
+        var dragCompletedCmd = GetDragCompletedCommand(thumb);
+        if (dragCompletedCmd?.CanExecute(target) == true)
+        {
+            dragCompletedCmd.Execute(target);
         }
 
         var snapshot = (HitboxSnapshot?)thumb.GetValue(StartSnapshotProperty);
