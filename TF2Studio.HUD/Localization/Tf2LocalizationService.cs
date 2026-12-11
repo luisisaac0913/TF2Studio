@@ -80,7 +80,25 @@ public sealed partial class Tf2LocalizationService
         ["redcount"] = "6",
         ["authors"] = "Equipo TF2",
         ["recede"] = "12",
-        ["servermessage"] = "Cambiando de misión..."
+        ["servermessage"] = "Cambiando de misión...",
+        ["class1"] = "Scout",
+        ["class2"] = "Soldier",
+        ["class3"] = "Pyro",
+        ["class4"] = "Demoman",
+        ["class5"] = "Heavy",
+        ["class6"] = "Engineer",
+        ["class7"] = "Medic",
+        ["class8"] = "Sniper",
+        ["class9"] = "Spy",
+        ["classbarlabel1A"] = "12",
+        ["classbarlabel1B"] = "2.4h",
+        ["classrecord1label"] = "Más puntos",
+        ["classrecord1value"] = "24",
+        ["name"] = "ISSAC",
+        ["desc1"] = "CASUAL",
+        ["desc2"] = "NIVEL: 132 RANGO: 3",
+        ["current_xp"] = "124889 exp",
+        ["next_level_xp"] = "126500 exp"
     };
 
     private static readonly Dictionary<string, string> FallbackLocalizationTokens = new(StringComparer.OrdinalIgnoreCase)

@@ -40,19 +40,14 @@
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
 
-                    <Border Grid.Column="0"
-                            Width="28"
-                            Height="28"
-                            CornerRadius="8"
-                            Background="{DynamicResource AccentBrush}"
-                            Margin="0,0,10,0">
-                        <TextBlock Text="T2"
-                                   FontSize="12"
-                                   FontWeight="Bold"
-                                   Foreground="{DynamicResource TextOnAccentBrush}"
-                                   HorizontalAlignment="Center"
-                                   VerticalAlignment="Center" />
-                    </Border>
+                    <Image Grid.Column="0"
+                           Width="28"
+                           Height="28"
+                           Source="pack://application:,,,/Assets/TF2StudioLogo.png"
+                           Stretch="Uniform"
+                           RenderOptions.BitmapScalingMode="HighQuality"
+                           VerticalAlignment="Center"
+                           Margin="0,0,10,0" />
                     <TextBlock Grid.Column="1"
                                Text="{Binding Project.Name}"
                                FontSize="15"

@@ -19,6 +19,8 @@ public static class HudScreenCatalog
     [
         // Menú
         new("inventory", MenuCategory, "Inventario", "resource/ui/econ/backpackpanel.res"),
+        new("inventory_menu", MenuCategory, "Menú de Inventario", "resource/ui/charinfoloadoutsubpanel.res"),
+        new("charinfo_frame", MenuCategory, "Marco Inventario y Estadísticas", "resource/ui/charinfopanel.res"),
         new("store", MenuCategory, "Tienda", "resource/ui/econ/store/v2/storepanel.res"),
         new("mode_selector", MenuCategory, "Selector de modo", "resource/ui/matchmakingdashboard.res"),
         new("class_select", MenuCategory, "Clase", "resource/ui/classselection.res"),
@@ -26,12 +28,14 @@ public static class HudScreenCatalog
         new("loadout", MenuCategory, "Equipamiento", "resource/ui/classloadoutpanel.res"),
         new("main_menu", MenuCategory, "Menú principal", "resource/ui/mainmenuoverride.res"),
         new("loading_stats", MenuCategory, "Pantalla de carga y estadísticas", "resource/ui/statsummary.res"),
+        new("stats_menu", MenuCategory, "Estadísticas (Perfil)", "resource/ui/statsummary_embedded.res"),
         new("loading_dialog", MenuCategory, "Barra de carga", "resource/loadingdialog.res"),
 
         // En partida
         new("health", InGameCategory, "Salud", "resource/ui/hudplayerhealth.res"),
         new("player_class", InGameCategory, "Retrato de clase", "resource/ui/hudplayerclass.res"),
         new("ammo", InGameCategory, "Munición", "resource/ui/hudammoweapons.res"),
+        new("player_class", InGameCategory, "Retrato de clase", "resource/ui/hudplayerclass.res"),
         new("scoreboard", InGameCategory, "Marcador", "resource/ui/scoreboard.res"),
         new("match_timer", InGameCategory, "Tiempo de partida", "resource/ui/hudobjectivetimepanel.res"),
         new("medic_charge", InGameCategory, "Carga Medic", "resource/ui/hudmediccharge.res"),

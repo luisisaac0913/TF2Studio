@@ -123,6 +123,19 @@ public sealed class Tf2TextureCacheService
             LoadAndTintTextureCore(projectRootDirectory, rawImageValue.Trim(), explicitTint));
     }
 
+    public (int Width, int Height)? TryGetTextureDimensions(
+        string projectRootDirectory,
+        string? rawImageValue)
+    {
+        var bitmap = ResolveTexture(projectRootDirectory, rawImageValue);
+        if (bitmap is not null && bitmap.PixelWidth > 0 && bitmap.PixelHeight > 0)
+        {
+            return (bitmap.PixelWidth, bitmap.PixelHeight);
+        }
+
+        return null;
+    }
+
     public BitmapSource? ResolveNineSliceBorder(
         string projectRootDirectory,
         string? rawImageValue,

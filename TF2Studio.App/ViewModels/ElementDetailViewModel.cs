@@ -24,8 +24,8 @@ public sealed class ElementLayerEntryViewModel
     public required int ZPos { get; init; }
     public required bool IsCurrentElement { get; init; }
     public string DisplayLine => IsCurrentElement
-        ? $"★ {FriendlyName} ({Id}) · zpos {ZPos}"
-        : $"{FriendlyName} ({Id}) · zpos {ZPos}";
+        ? $"★ {FriendlyName} · Orden {ZPos}"
+        : $"{FriendlyName} · Orden {ZPos}";
 }
 
 public sealed record ContainerChildPreviewItem(
@@ -59,6 +59,7 @@ public sealed partial class ElementDetailViewModel : ObservableObject
         public bool BorderStateModifiedByUser { get; set; }
         public bool OpacityModifiedByUser { get; set; }
         public bool ImageModifiedByUser { get; set; }
+        public bool ScaleImageModifiedByUser { get; set; }
         public bool ButtonStatesModifiedByUser { get; set; }
         public string BorderColorText { get; set; } = "235 226 202 255";
         public int BorderThickness { get; set; } = 2;
@@ -144,6 +145,16 @@ public sealed partial class ElementDetailViewModel : ObservableObject
 
     [ObservableProperty]
     private string _elementImagePath;
+
+    [ObservableProperty]
+    private int _imageFitModeIndex;
+
+    public IReadOnlyList<string> AvailableImageFitModes { get; } =
+    [
+        "Llenar contenedor (Estirar)",
+        "Ajustar manteniendo proporción (Centrado)",
+        "Tamaño original (Sin estirar)"
+    ];
 
     [ObservableProperty]
     private string _actionCommand = string.Empty;
@@ -246,7 +257,9 @@ public sealed partial class ElementDetailViewModel : ObservableObject
     private bool _borderStateModifiedByUser;
     private bool _opacityModifiedByUser;
     private bool _imageModifiedByUser;
+    private bool _scaleImageModifiedByUser;
     private bool _buttonStatesModifiedByUser;
+    private HudVisualElement? _previewSubImageModel;
     private bool _isInitializing;
 
     public ElementDetailViewModel(
@@ -424,17 +437,34 @@ public sealed partial class ElementDetailViewModel : ObservableObject
     public double PreviewCanvasWidth => Math.Max(24, WidthValue);
     public double PreviewCanvasHeight => Math.Max(20, HeightValue);
 
+    public bool HasParentContainer => !string.IsNullOrWhiteSpace(_sourceItem.Model.ParentContainerId);
+    public string PositionXLabel => HasParentContainer ? "Posición (X local / Y local) y Capa" : "Posición (X / Y) y Capa (zpos)";
+
+    private double ToDetailX(double canvasX) =>
+        _sourceItem.HasParentContainer ? Math.Round(canvasX - _sourceItem.Model.ParentOffsetX, 1) : canvasX;
+
+    private double ToDetailY(double canvasY) =>
+        _sourceItem.HasParentContainer ? Math.Round(canvasY - _sourceItem.Model.ParentOffsetY, 1) : canvasY;
+
+    private double FromDetailX(double detailX) =>
+        _sourceItem.HasParentContainer ? Math.Round(_sourceItem.Model.ParentOffsetX + detailX, 1) : detailX;
+
+    private double FromDetailY(double detailY) =>
+        _sourceItem.HasParentContainer ? Math.Round(_sourceItem.Model.ParentOffsetY + detailY, 1) : detailY;
+
     public HudElementSnapshot BuildUpdatedSnapshot(HudElementSnapshot baseline)
     {
         var alpha = (int)Math.Round(Math.Clamp(OpacityPercent, 0, 100) * 255.0 / 100.0);
+        var globalX = FromDetailX(XValue);
+        var globalY = FromDetailY(YValue);
         var boundsEdited = CanMoveOrResize &&
-            (Math.Abs(XValue - baseline.CanvasX) > 0.05 ||
-             Math.Abs(YValue - baseline.CanvasY) > 0.05 ||
+            (Math.Abs(globalX - baseline.CanvasX) > 0.05 ||
+             Math.Abs(globalY - baseline.CanvasY) > 0.05 ||
              Math.Abs(WidthValue - baseline.CanvasWidth) > 0.05 ||
              Math.Abs(HeightValue - baseline.CanvasHeight) > 0.05);
 
         var clamped = boundsEdited
-            ? VguiLayoutResolver.ClampBoundsToCanvas(XValue, YValue, WidthValue, HeightValue, minSize: 10.0)
+            ? VguiLayoutResolver.ClampBoundsToCanvas(globalX, globalY, WidthValue, HeightValue, minSize: 10.0)
             : new ResolvedRect(baseline.CanvasX, baseline.CanvasY, baseline.CanvasWidth, baseline.CanvasHeight);
         var cleanW = clamped.Width;
         var cleanH = clamped.Height;
@@ -494,7 +524,8 @@ public sealed partial class ElementDetailViewModel : ObservableObject
                 : ActionCommand.Trim(),
             Image = string.IsNullOrWhiteSpace(ElementImagePath) ? null : ElementImagePath.Trim(),
             ImageModifiedByUser = baseline.ImageModifiedByUser || _imageModifiedByUser,
-            ScaleImage = baseline.ScaleImage || (_imageModifiedByUser && !string.IsNullOrWhiteSpace(ElementImagePath)),
+            ScaleImage = PreviewItem.Model.ScaleImage,
+            ScaleImageModifiedByUser = baseline.ScaleImageModifiedByUser || _scaleImageModifiedByUser,
             BorderModifiedByUser = baseline.BorderModifiedByUser || _borderRemovedByUser || _hasPendingCustomBorder || _borderStateModifiedByUser,
             OpacityModifiedByUser = baseline.OpacityModifiedByUser || _opacityModifiedByUser,
             BorderName = PreviewItem.Model.BorderName,
@@ -637,16 +668,96 @@ public sealed partial class ElementDetailViewModel : ObservableObject
     partial void OnWidthValueChanged(double value)
     {
         if (_isInitializing) return;
-        PreviewItem.CanvasWidth = Math.Max(10.0, value);
-        PreviewItem.RefreshBorderPreview();
+        var prevW = PreviewItem.CanvasWidth;
+        var prevH = PreviewItem.CanvasHeight;
+        var nextW = Math.Max(10.0, value);
+        if (PreviewItem.Model.IsNestedChild && HudChildBoundaryClamp.TryGetParentBounds(PreviewItem.Model, out _))
+        {
+            var clamped = HudChildBoundaryClamp.ClampCanvasResize(
+                PreviewItem.Model,
+                PreviewItem.CanvasX,
+                PreviewItem.CanvasY,
+                nextW,
+                PreviewItem.CanvasHeight,
+                854.0,
+                480.0);
+            nextW = clamped.Width;
+            if (Math.Abs(nextW - value) > 0.05)
+            {
+                var wasInit = _isInitializing;
+                _isInitializing = true;
+                WidthValue = nextW;
+                _isInitializing = wasInit;
+            }
+        }
+
+        PreviewItem.CanvasWidth = nextW;
+        PreviewItem.Model.CanvasWidth = nextW;
+        if (_previewSubImageModel is not null &&
+            HudImageFitCalculator.IsImageCapableButton(PreviewItem.Model))
+        {
+            HudImageFitCalculator.SyncSubImageWithParentButtonResize(
+                PreviewItem.Model,
+                prevW,
+                prevH,
+                _project.RootDirectory,
+                raw => _textureCache?.TryGetTextureDimensions(_project.RootDirectory, raw));
+            StashSubImagePreviewDraft();
+            PreviewItem.SyncFromModel();
+        }
+        else
+        {
+            PreviewItem.RefreshBorderPreview();
+        }
+
         OnPropertyChanged(nameof(PreviewCanvasWidth));
     }
 
     partial void OnHeightValueChanged(double value)
     {
         if (_isInitializing) return;
-        PreviewItem.CanvasHeight = Math.Max(10.0, value);
-        PreviewItem.RefreshBorderPreview();
+        var prevW = PreviewItem.CanvasWidth;
+        var prevH = PreviewItem.CanvasHeight;
+        var nextH = Math.Max(10.0, value);
+        if (PreviewItem.Model.IsNestedChild && HudChildBoundaryClamp.TryGetParentBounds(PreviewItem.Model, out _))
+        {
+            var clamped = HudChildBoundaryClamp.ClampCanvasResize(
+                PreviewItem.Model,
+                PreviewItem.CanvasX,
+                PreviewItem.CanvasY,
+                PreviewItem.CanvasWidth,
+                nextH,
+                854.0,
+                480.0);
+            nextH = clamped.Height;
+            if (Math.Abs(nextH - value) > 0.05)
+            {
+                var wasInit = _isInitializing;
+                _isInitializing = true;
+                HeightValue = nextH;
+                _isInitializing = wasInit;
+            }
+        }
+
+        PreviewItem.CanvasHeight = nextH;
+        PreviewItem.Model.CanvasHeight = nextH;
+        if (_previewSubImageModel is not null &&
+            HudImageFitCalculator.IsImageCapableButton(PreviewItem.Model))
+        {
+            HudImageFitCalculator.SyncSubImageWithParentButtonResize(
+                PreviewItem.Model,
+                prevW,
+                prevH,
+                _project.RootDirectory,
+                raw => _textureCache?.TryGetTextureDimensions(_project.RootDirectory, raw));
+            StashSubImagePreviewDraft();
+            PreviewItem.SyncFromModel();
+        }
+        else
+        {
+            PreviewItem.RefreshBorderPreview();
+        }
+
         OnPropertyChanged(nameof(PreviewCanvasHeight));
     }
 
@@ -655,16 +766,216 @@ public sealed partial class ElementDetailViewModel : ObservableObject
         if (_isInitializing) return;
         _imageModifiedByUser = true;
         var trimmed = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        if (!string.IsNullOrWhiteSpace(trimmed) &&
+            string.Equals(PreviewItem.Model.Id, "Background", StringComparison.OrdinalIgnoreCase))
+        {
+            Visible = true;
+            PreviewItem.Visible = true;
+            PreviewItem.Model.Visible = true;
+            PreviewItem.Model.Enabled = true;
+            PreviewItem.Model.IsHiddenByUser = false;
+            PreviewItem.Model.VisibleModifiedByUser = true;
+            if (PreviewItem.Model.Alpha == 0)
+            {
+                PreviewItem.Model.Alpha = 255;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(trimmed) &&
+            _previewSubImageModel is null &&
+            !string.Equals(PreviewItem.Model.Id, "SubImage", StringComparison.OrdinalIgnoreCase) &&
+            HudImageFitCalculator.IsImageCapableButton(PreviewItem.Model))
+        {
+            _previewSubImageModel = new HudVisualElement
+            {
+                Id = "SubImage",
+                ControlName = "ImagePanel",
+                FieldName = "SubImage",
+                FriendlyName = HudControlDisplayNames.GetFriendlyName("SubImage", "SubImage", "ImagePanel"),
+                Kind = HudElementKind.Image,
+                XPosRaw = "0",
+                YPosRaw = "0",
+                WideRaw = Math.Max(1, (int)Math.Round(PreviewItem.CanvasWidth)).ToString(CultureInfo.InvariantCulture),
+                TallRaw = Math.Max(1, (int)Math.Round(PreviewItem.CanvasHeight)).ToString(CultureInfo.InvariantCulture),
+                CanvasX = PreviewItem.CanvasX,
+                CanvasY = PreviewItem.CanvasY,
+                CanvasWidth = PreviewItem.CanvasWidth,
+                CanvasHeight = PreviewItem.CanvasHeight,
+                ParentOffsetX = PreviewItem.CanvasX,
+                ParentOffsetY = PreviewItem.CanvasY,
+                ParentContainerWidth = PreviewItem.CanvasWidth,
+                ParentContainerHeight = PreviewItem.CanvasHeight,
+                Visible = true,
+                Enabled = true,
+                ScaleImage = true,
+                ScaleImageModifiedByUser = true,
+                IsMaterializedByEditor = true
+            };
+            PreviewItem.Model.NestedChildren.Add(_previewSubImageModel);
+        }
+
+        var targetModel = _previewSubImageModel ?? PreviewItem.Model;
+        var parentButton = _previewSubImageModel is not null
+            ? PreviewItem.Model
+            : GetParentButtonModelForSubImage();
+
+        targetModel.Image = trimmed;
+        targetModel.ImageModifiedByUser = true;
         PreviewItem.Image = trimmed ?? string.Empty;
         PreviewItem.Model.Image = trimmed;
         PreviewItem.Model.ImageModifiedByUser = true;
+
         if (!string.IsNullOrWhiteSpace(trimmed))
         {
-            PreviewItem.Model.ScaleImage = true;
+            var mode = (HudImageFitMode)Math.Clamp(ImageFitModeIndex, 0, 2);
+            if (mode == HudImageFitMode.OriginalUnscaled)
+            {
+                mode = HudImageFitMode.FillContainer;
+                var wasInit = _isInitializing;
+                _isInitializing = true;
+                ImageFitModeIndex = (int)mode;
+                _isInitializing = wasInit;
+            }
+
+            ApplyFitModeToDetailTarget(targetModel, parentButton, mode, trimmed);
+        }
+
+        if (_previewSubImageModel is not null)
+        {
+            StashSubImagePreviewDraft();
         }
 
         PreviewItem.SyncFromModel();
         NotifyPreviewOverlayChanged();
+    }
+
+    partial void OnImageFitModeIndexChanged(int value)
+    {
+        if (_isInitializing) return;
+        var mode = (HudImageFitMode)Math.Clamp(value, 0, 2);
+        var targetModel = _previewSubImageModel ?? PreviewItem.Model;
+        var parentButton = _previewSubImageModel is not null
+            ? PreviewItem.Model
+            : GetParentButtonModelForSubImage();
+
+        ApplyFitModeToDetailTarget(targetModel, parentButton, mode, targetModel.Image ?? parentButton?.Image);
+
+        if (_previewSubImageModel is not null)
+        {
+            StashSubImagePreviewDraft();
+        }
+        else if (parentButton is null)
+        {
+            var wasInit = _isInitializing;
+            _isInitializing = true;
+            XValue = ToDetailX(PreviewItem.Model.CanvasX);
+            YValue = ToDetailY(PreviewItem.Model.CanvasY);
+            WidthValue = PreviewItem.Model.CanvasWidth;
+            HeightValue = PreviewItem.Model.CanvasHeight;
+            _isInitializing = wasInit;
+        }
+        else
+        {
+            var wasInit = _isInitializing;
+            _isInitializing = true;
+            XValue = ToDetailX(targetModel.CanvasX);
+            YValue = ToDetailY(targetModel.CanvasY);
+            WidthValue = targetModel.CanvasWidth;
+            HeightValue = targetModel.CanvasHeight;
+            _isInitializing = wasInit;
+        }
+
+        PreviewItem.SyncFromModel();
+        NotifyPreviewOverlayChanged();
+    }
+
+    private void ApplyFitModeToDetailTarget(
+        HudVisualElement targetModel,
+        HudVisualElement? parentButton,
+        HudImageFitMode mode,
+        string? rawImageValue)
+    {
+        _scaleImageModifiedByUser = true;
+        var dims = HudImageFitCalculator.TryReadNaturalDimensions(
+            _project.RootDirectory,
+            rawImageValue,
+            raw => _textureCache?.TryGetTextureDimensions(_project.RootDirectory, raw));
+        var allowRel = HudAnchorCalculator.CanChildUseRelativeAnchors(
+            targetModel,
+            _layoutResolver.CanvasWidth,
+            _layoutResolver.CanvasHeight);
+
+        HudImageFitCalculator.ApplyImageFit(
+            targetModel,
+            mode,
+            parentButton,
+            dims?.Width ?? 0,
+            dims?.Height ?? 0,
+            _layoutResolver,
+            allowRel);
+    }
+
+    private HudVisualElement? GetParentButtonModelForSubImage()
+    {
+        if (!string.Equals(_sourceItem.Model.Id, "SubImage", StringComparison.OrdinalIgnoreCase) ||
+            _sourceItem.Model.ParentContainerElement is not { } parentModel)
+        {
+            return null;
+        }
+
+        var parentItem = _navigationSession.DraftsByItem.Keys.FirstOrDefault(i => ReferenceEquals(i.Model, parentModel))
+            ?? _screenItems.FirstOrDefault(i => ReferenceEquals(i.Model, parentModel));
+        if (parentItem is not null && _navigationSession.TryGetDraft(parentItem, out var parentDraft) && parentDraft is not null)
+        {
+            return new HudVisualElement
+            {
+                Id = parentModel.Id,
+                ControlName = parentModel.ControlName,
+                CanvasX = parentDraft.CurrentSnapshot.CanvasX,
+                CanvasY = parentDraft.CurrentSnapshot.CanvasY,
+                CanvasWidth = parentDraft.CurrentSnapshot.CanvasWidth,
+                CanvasHeight = parentDraft.CurrentSnapshot.CanvasHeight,
+                ScaleImage = parentDraft.CurrentSnapshot.ScaleImage,
+                ScaleImageModifiedByUser = parentDraft.CurrentSnapshot.ScaleImageModifiedByUser
+            };
+        }
+
+        return parentModel;
+    }
+
+    private void StashSubImagePreviewDraft()
+    {
+        if (_previewSubImageModel is null)
+        {
+            return;
+        }
+
+        var subChildVm = NavigableChildItems.FirstOrDefault(c =>
+            string.Equals(c.Model.Id, "SubImage", StringComparison.OrdinalIgnoreCase));
+        if (subChildVm is null)
+        {
+            return;
+        }
+
+        var draft = _navigationSession.EnsureDraft(subChildVm);
+        draft.ImageModifiedByUser = draft.ImageModifiedByUser || _previewSubImageModel.ImageModifiedByUser;
+        draft.ScaleImageModifiedByUser = draft.ScaleImageModifiedByUser || _previewSubImageModel.ScaleImageModifiedByUser;
+        draft.CurrentSnapshot = draft.CurrentSnapshot with
+        {
+            CanvasX = _previewSubImageModel.CanvasX,
+            CanvasY = _previewSubImageModel.CanvasY,
+            CanvasWidth = _previewSubImageModel.CanvasWidth,
+            CanvasHeight = _previewSubImageModel.CanvasHeight,
+            XPosRaw = _previewSubImageModel.XPosRaw,
+            YPosRaw = _previewSubImageModel.YPosRaw,
+            WideRaw = _previewSubImageModel.WideRaw,
+            TallRaw = _previewSubImageModel.TallRaw,
+            BoundsModifiedByUser = draft.CurrentSnapshot.BoundsModifiedByUser || _previewSubImageModel.BoundsModifiedByUser,
+            Image = _previewSubImageModel.Image,
+            ImageModifiedByUser = draft.CurrentSnapshot.ImageModifiedByUser || _previewSubImageModel.ImageModifiedByUser,
+            ScaleImage = _previewSubImageModel.ScaleImage,
+            ScaleImageModifiedByUser = draft.CurrentSnapshot.ScaleImageModifiedByUser || _previewSubImageModel.ScaleImageModifiedByUser
+        };
     }
 
     [RelayCommand]
@@ -684,7 +995,6 @@ public sealed partial class ElementDetailViewModel : ObservableObject
         }
 
         // VGUI resuelve "image" relativo a materials/vgui/ sin prefijo ni extensión .vtf
-        PreviewItem.Model.ScaleImage = true;
         if (!PreviewItem.Model.BgColorModifiedByUser &&
             string.IsNullOrWhiteSpace(BgColorText))
         {
@@ -1323,6 +1633,11 @@ public sealed partial class ElementDetailViewModel : ObservableObject
     private void RebuildLayers()
     {
         var entries = _screenItems
+            .Where(item =>
+            {
+                var isCurrent = ReferenceEquals(item, _sourceItem);
+                return isCurrent || !(!item.Model.Visible && item.ZPos >= 9000);
+            })
             .Select(item =>
             {
                 var isCurrent = ReferenceEquals(item, _sourceItem);
@@ -1417,6 +1732,7 @@ public sealed partial class ElementDetailViewModel : ObservableObject
         draft.BorderStateModifiedByUser = _borderStateModifiedByUser;
         draft.OpacityModifiedByUser = _opacityModifiedByUser;
         draft.ImageModifiedByUser = _imageModifiedByUser;
+        draft.ScaleImageModifiedByUser = _scaleImageModifiedByUser;
         draft.ButtonStatesModifiedByUser = _buttonStatesModifiedByUser;
         draft.BorderColorText = BorderColorText;
         draft.BorderThickness = BorderThickness;
@@ -1437,6 +1753,7 @@ public sealed partial class ElementDetailViewModel : ObservableObject
         _borderStateModifiedByUser = draft.BorderStateModifiedByUser;
         _opacityModifiedByUser = draft.OpacityModifiedByUser;
         _imageModifiedByUser = draft.ImageModifiedByUser;
+        _scaleImageModifiedByUser = draft.ScaleImageModifiedByUser;
         _buttonStatesModifiedByUser = draft.ButtonStatesModifiedByUser;
 
         var previewModel = new HudVisualElement
@@ -1485,6 +1802,7 @@ public sealed partial class ElementDetailViewModel : ObservableObject
             BgColorModifiedByUser = activeSnapshot.BgColorModifiedByUser,
             ButtonStatesModifiedByUser = activeSnapshot.ButtonStatesModifiedByUser,
             BorderModifiedByUser = activeSnapshot.BorderModifiedByUser,
+            ScaleImageModifiedByUser = activeSnapshot.ScaleImageModifiedByUser,
             CustomBorderColorRaw = activeSnapshot.CustomBorderColorRaw,
             CustomBorderThickness = activeSnapshot.CustomBorderThickness,
             CustomBorderRounded = activeSnapshot.CustomBorderRounded,
@@ -1505,7 +1823,59 @@ public sealed partial class ElementDetailViewModel : ObservableObject
             PreviewTemplateBlock = targetItem.Model.PreviewTemplateBlock
         };
         previewModel.SubElements.AddRange(targetItem.Model.SubElements);
-        previewModel.NestedChildren.AddRange(targetItem.Model.NestedChildren);
+        _previewSubImageModel = null;
+        foreach (var nested in targetItem.Model.NestedChildren)
+        {
+            if (string.Equals(nested.Id, "SubImage", StringComparison.OrdinalIgnoreCase))
+            {
+                var matchedVm = ResolveChildrenForItem(targetItem).FirstOrDefault(c =>
+                    string.Equals(c.Model.Id, "SubImage", StringComparison.OrdinalIgnoreCase));
+                DetailElementDraft? childDraft = null;
+                if (matchedVm is not null)
+                {
+                    _navigationSession.TryGetDraft(matchedVm, out childDraft);
+                }
+
+                var snap = childDraft?.CurrentSnapshot;
+                var subClone = new HudVisualElement
+                {
+                    Id = nested.Id,
+                    ControlName = nested.ControlName,
+                    FieldName = nested.FieldName,
+                    FriendlyName = nested.FriendlyName,
+                    Kind = nested.Kind,
+                    XPosRaw = snap?.XPosRaw ?? nested.XPosRaw,
+                    YPosRaw = snap?.YPosRaw ?? nested.YPosRaw,
+                    WideRaw = snap?.WideRaw ?? nested.WideRaw,
+                    TallRaw = snap?.TallRaw ?? nested.TallRaw,
+                    CanvasX = snap?.CanvasX ?? nested.CanvasX,
+                    CanvasY = snap?.CanvasY ?? nested.CanvasY,
+                    CanvasWidth = snap?.CanvasWidth ?? nested.CanvasWidth,
+                    CanvasHeight = snap?.CanvasHeight ?? nested.CanvasHeight,
+                    Visible = snap?.Visible ?? nested.Visible,
+                    Enabled = nested.Enabled,
+                    ZPos = snap?.ZPos ?? nested.ZPos,
+                    Image = snap is not null ? snap.Image : nested.Image,
+                    ImageModifiedByUser = snap?.ImageModifiedByUser ?? nested.ImageModifiedByUser,
+                    ScaleImage = snap?.ScaleImage ?? nested.ScaleImage,
+                    ScaleImageModifiedByUser = snap?.ScaleImageModifiedByUser ?? nested.ScaleImageModifiedByUser,
+                    BoundsModifiedByUser = snap?.BoundsModifiedByUser ?? nested.BoundsModifiedByUser,
+                    ParentOffsetX = previewModel.CanvasX,
+                    ParentOffsetY = previewModel.CanvasY,
+                    ParentContainerWidth = previewModel.CanvasWidth,
+                    ParentContainerHeight = previewModel.CanvasHeight,
+                    SourceBlock = nested.SourceBlock,
+                    BaseMergedBlock = nested.BaseMergedBlock,
+                    PreviewTemplateBlock = nested.PreviewTemplateBlock
+                };
+                _previewSubImageModel = subClone;
+                previewModel.NestedChildren.Add(subClone);
+            }
+            else
+            {
+                previewModel.NestedChildren.Add(nested);
+            }
+        }
 
         PreviewItem = new HudCanvasItemViewModel(
             previewModel,
@@ -1548,12 +1918,24 @@ public sealed partial class ElementDetailViewModel : ObservableObject
             WidthValue = activeSnapshot.CanvasWidth;
             HeightValue = activeSnapshot.CanvasHeight;
             OpacityPercent = (int)Math.Round(activeSnapshot.Alpha * 100.0 / 255.0);
-            XValue = activeSnapshot.CanvasX;
-            YValue = activeSnapshot.CanvasY;
+            XValue = ToDetailX(activeSnapshot.CanvasX);
+            YValue = ToDetailY(activeSnapshot.CanvasY);
             LabelText = activeSnapshot.LabelText ?? string.Empty;
             Visible = activeSnapshot.Visible;
             ZPosValue = activeSnapshot.ZPos;
-            ElementImagePath = activeSnapshot.Image ?? string.Empty;
+            if (_previewSubImageModel is not null &&
+                HudImageFitCalculator.IsImageCapableButton(PreviewItem.Model))
+            {
+                ElementImagePath = _previewSubImageModel.Image ?? string.Empty;
+                ImageFitModeIndex = (int)HudImageFitCalculator.InferFitMode(_previewSubImageModel, PreviewItem.Model);
+            }
+            else
+            {
+                ElementImagePath = activeSnapshot.Image ?? string.Empty;
+                ImageFitModeIndex = (int)HudImageFitCalculator.InferFitMode(
+                    PreviewItem.Model,
+                    GetParentButtonModelForSubImage());
+            }
             ActionCommand = activeSnapshot.CommandRaw ?? string.Empty;
             DefaultBgColorText = activeSnapshot.DefaultBgColorRaw ?? string.Empty;
             ArmedBgColorText = activeSnapshot.ArmedBgColorRaw ?? string.Empty;
@@ -1675,6 +2057,8 @@ public sealed partial class ElementDetailViewModel : ObservableObject
         OnPropertyChanged(nameof(HasSiblingNavigationItems));
         OnPropertyChanged(nameof(CanNavigateBack));
         OnPropertyChanged(nameof(BreadcrumbText));
+        OnPropertyChanged(nameof(HasParentContainer));
+        OnPropertyChanged(nameof(PositionXLabel));
         OnPropertyChanged(nameof(ParentContainerLabel));
         OnPropertyChanged(nameof(MockPreviewKind));
         OnPropertyChanged(nameof(HasMockPreview));

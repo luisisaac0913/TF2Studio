@@ -25,6 +25,15 @@ public static class MatchmakingTopBarSync
     private const string TopBarContainerSyncNotice =
         "Al mover Barra superior arriba o abajo, Buscar partida y los controles superiores te siguen automáticamente.";
 
+    private const string QueueContainerSyncNotice =
+        "TF2 anima la entrada vertical de QueueContainer mientras buscas partida; sus cotas y tamaño se guardan en el .res y acompañan al bloque de Barra superior.";
+
+    private const string PartySlotSyncNotice =
+        "TF2 muestra y alinea los retratos de escuadra (PartySlot) durante una sesión de grupo; puedes moverlos y redimensionarlos en el .res junto con Barra superior.";
+
+    private const string SessionButtonSyncNotice =
+        "TF2 gestiona visibilidad y encaje contextual al conectarse a una partida; puedes ajustar sus cotas en el .res y acompañan a Barra superior.";
+
     public static string GetLockedNotice(HudVisualElement? element)
     {
         if (element is not null &&
@@ -62,6 +71,22 @@ public static class MatchmakingTopBarSync
         if (string.Equals(element.Id, "QuitButton", StringComparison.OrdinalIgnoreCase))
         {
             return QuitButtonSyncNotice;
+        }
+
+        if (string.Equals(element.Id, "QueueContainer", StringComparison.OrdinalIgnoreCase))
+        {
+            return QueueContainerSyncNotice;
+        }
+
+        if (element.Id.StartsWith("PartySlot", StringComparison.OrdinalIgnoreCase))
+        {
+            return PartySlotSyncNotice;
+        }
+
+        if (string.Equals(element.Id, "DisconnectButton", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(element.Id, "ResumeButton", StringComparison.OrdinalIgnoreCase))
+        {
+            return SessionButtonSyncNotice;
         }
 
         return string.Empty;
@@ -112,7 +137,7 @@ public static class MatchmakingTopBarSync
         }
 
         var resume = FindTopBarChild(screenDoc.Elements, "ResumeButton");
-        if (resume is not null && (quitHasCustomX || find.BoundsModifiedByUser))
+        if (resume is not null && !resume.BoundsModifiedByUser && (quitHasCustomX || find.BoundsModifiedByUser))
         {
             resume.CanvasX = Math.Round(Math.Max(topBar.CanvasX, find.CanvasX - resume.CanvasWidth), 1);
             if (string.Equals(resume.YPosRaw?.Trim(), "0", StringComparison.OrdinalIgnoreCase))

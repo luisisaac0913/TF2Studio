@@ -37,6 +37,13 @@ public static class DeleteKeyCommandBehavior
     public static void SetCommandParameter(DependencyObject obj, object? value) =>
         obj.SetValue(CommandParameterProperty, value);
 
+    private static readonly DependencyProperty AttachedHostProperty =
+        DependencyProperty.RegisterAttached(
+            "AttachedHost",
+            typeof(UIElement),
+            typeof(DeleteKeyCommandBehavior),
+            new PropertyMetadata(null));
+
     private static void OnCommandChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
         if (d is not UIElement element)
@@ -44,26 +51,100 @@ public static class DeleteKeyCommandBehavior
             return;
         }
 
-        element.PreviewKeyDown -= OnPreviewKeyDown;
-        if (e.NewValue is ICommand)
+        DetachHost(element);
+        if (element is FrameworkElement fe)
         {
-            element.PreviewKeyDown += OnPreviewKeyDown;
+            fe.Loaded -= OnElementLoaded;
+            fe.Unloaded -= OnElementUnloaded;
+            if (e.NewValue is ICommand)
+            {
+                fe.Loaded += OnElementLoaded;
+                fe.Unloaded += OnElementUnloaded;
+                if (fe.IsLoaded)
+                {
+                    AttachHost(fe);
+                }
+                else
+                {
+                    AttachToElement(element, element);
+                }
+            }
+        }
+        else if (e.NewValue is ICommand)
+        {
+            AttachToElement(element, element);
         }
     }
 
-    private static void OnPreviewKeyDown(object sender, KeyEventArgs e)
+    private static void OnElementLoaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement fe && GetCommand(fe) is not null)
+        {
+            AttachHost(fe);
+        }
+    }
+
+    private static void OnElementUnloaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is UIElement element)
+        {
+            DetachHost(element);
+        }
+    }
+
+    private static void AttachHost(FrameworkElement fe)
+    {
+        var host = (UIElement?)Window.GetWindow(fe) ?? fe;
+        AttachToElement(fe, host);
+    }
+
+    private static void AttachToElement(UIElement target, UIElement host)
+    {
+        DetachHost(target);
+        target.SetValue(AttachedHostProperty, host);
+        host.SetValue(OwnerTargetProperty, target);
+        host.PreviewKeyDown += OnHostPreviewKeyDown;
+    }
+
+    private static void DetachHost(UIElement target)
+    {
+        if (target.GetValue(AttachedHostProperty) is UIElement prevHost)
+        {
+            prevHost.PreviewKeyDown -= OnHostPreviewKeyDown;
+            if (ReferenceEquals(prevHost.GetValue(OwnerTargetProperty), target))
+            {
+                prevHost.ClearValue(OwnerTargetProperty);
+            }
+
+            target.ClearValue(AttachedHostProperty);
+        }
+
+        target.PreviewKeyDown -= OnHostPreviewKeyDown;
+    }
+
+    private static readonly DependencyProperty OwnerTargetProperty =
+        DependencyProperty.RegisterAttached(
+            "OwnerTarget",
+            typeof(UIElement),
+            typeof(DeleteKeyCommandBehavior),
+            new PropertyMetadata(null));
+
+    private static void OnHostPreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key != Key.Delete || Keyboard.Modifiers != ModifierKeys.None)
         {
             return;
         }
 
-        if (IsTextInputFocused(e.OriginalSource as DependencyObject ?? Keyboard.FocusedElement as DependencyObject))
+        var target = (sender as DependencyObject)?.GetValue(OwnerTargetProperty) as UIElement
+            ?? sender as UIElement;
+        if (target is null || !target.IsVisible)
         {
             return;
         }
 
-        if (sender is not DependencyObject target)
+        if (IsTextInputFocused(e.OriginalSource as DependencyObject) ||
+            IsTextInputFocused(Keyboard.FocusedElement as DependencyObject))
         {
             return;
         }

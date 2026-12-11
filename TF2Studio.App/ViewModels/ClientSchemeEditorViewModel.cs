@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Data;
@@ -103,6 +104,7 @@ public sealed partial class SchemeFontItemViewModel : ObservableObject
         IsPrimaryStyle = isPrimaryStyle;
         _familyName = familyName;
         _tall = tall;
+        _tallText = tall.ToString(CultureInfo.InvariantCulture);
         _weight = weight;
         _previewFontFamily = _resolveFontFamily?.Invoke(familyName) ?? new FontFamily(familyName);
     }
@@ -119,6 +121,11 @@ public sealed partial class SchemeFontItemViewModel : ObservableObject
 
     [ObservableProperty]
     private int _tall;
+
+    [ObservableProperty]
+    private string _tallText = "16";
+
+    private bool _isSyncingTallText;
 
     [ObservableProperty]
     private int _weight;
@@ -154,6 +161,47 @@ public sealed partial class SchemeFontItemViewModel : ObservableObject
     {
         IsModified = true;
         OnPropertyChanged(nameof(PreviewFontSize));
+        if (!_isSyncingTallText)
+        {
+            _isSyncingTallText = true;
+            TallText = value.ToString(CultureInfo.InvariantCulture);
+            _isSyncingTallText = false;
+        }
+    }
+
+    partial void OnTallTextChanged(string value)
+    {
+        if (_isSyncingTallText)
+        {
+            return;
+        }
+
+        if (int.TryParse(value?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) &&
+            parsed >= 6)
+        {
+            _isSyncingTallText = true;
+            Tall = Math.Clamp(parsed, 6, 160);
+            _isSyncingTallText = false;
+        }
+    }
+
+    [RelayCommand]
+    private void CommitTallText()
+    {
+        var clamped = int.TryParse(TallText?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
+            ? Math.Clamp(parsed, 6, 160)
+            : Math.Clamp(Tall, 6, 160);
+
+        _isSyncingTallText = true;
+        try
+        {
+            Tall = clamped;
+            TallText = clamped.ToString(CultureInfo.InvariantCulture);
+        }
+        finally
+        {
+            _isSyncingTallText = false;
+        }
     }
 
     partial void OnWeightChanged(int value)

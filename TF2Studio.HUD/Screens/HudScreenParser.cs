@@ -73,25 +73,17 @@ public sealed class HudScreenParser
         "store_panel",
         "backpack_panel",
         "class_loadout_panel",
+        "CharInfoLoadoutSubPanel",
         "MMDashboard",
         "ClientScoreBoard",
         "HudPlayerStatus",
+        "HudPlayerClass",
         "FreezePanel",
         "Spectator"
     };
 
-    private static readonly HashSet<string> PositionLockedTopBarChildNames = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "ResumeButton",
-        "DisconnectButton",
-        "QueueContainer",
-        "PartySlot0",
-        "PartySlot1",
-        "PartySlot2",
-        "PartySlot3",
-        "PartySlot4",
-        "PartySlot5"
-    };
+    // Controles de TopBar desbloqueados para edición manual en .res (mantienen aviso informativo en MatchmakingTopBarSync)
+    private static readonly HashSet<string> PositionLockedTopBarChildNames = new(StringComparer.OrdinalIgnoreCase);
 
     private static readonly Dictionary<string, string> HudLayoutContainersByFileName = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -600,6 +592,24 @@ public sealed class HudScreenParser
             !string.IsNullOrWhiteSpace(resolvedHudRoot))
         {
             TryPopulateGameMenuPreviewButtons(screenDoc, document, rootBlock, resolvedHudRoot, elementsByKey);
+            TryPopulateMainMenuPvpRankSimulation(screenDoc, fullPath, resolvedHudRoot, elementsByKey);
+        }
+
+        if (string.Equals(definition.Id, "class_select", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(Path.GetFileName(fullPath), "classselection.res", StringComparison.OrdinalIgnoreCase))
+        {
+            foreach (var element in screenDoc.Elements)
+            {
+                if (string.Equals(element.Id, "MenuBG", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(element.Id, "ClassMenuBG", StringComparison.OrdinalIgnoreCase))
+                {
+                    element.FriendlyName = "Fondo de selección de clase";
+                }
+                else if (string.Equals(element.Id, "TFPlayerModel", StringComparison.OrdinalIgnoreCase))
+                {
+                    element.FriendlyName = "Modelo 3D";
+                }
+            }
         }
 
         return screenDoc;
@@ -992,11 +1002,11 @@ public sealed class HudScreenParser
             }
             else
             {
-                var defaultWide = isButtonChild
-                    ? (IsPositiveDimensionRaw(parent.WideRaw) ? parent.WideRaw : "120")
+                var defaultWide = isButtonChild || isSubImage
+                    ? (IsPositiveDimensionRaw(parent.WideRaw) ? parent.WideRaw : (isButtonChild ? "120" : "50"))
                     : "16";
-                var defaultTall = isButtonChild
-                    ? (IsPositiveDimensionRaw(parent.TallRaw) ? parent.TallRaw : "26")
+                var defaultTall = isButtonChild || isSubImage
+                    ? (IsPositiveDimensionRaw(parent.TallRaw) ? parent.TallRaw : (isButtonChild ? "26" : "50"))
                     : "16";
 
                 subBlock = new VdfBlockNode(childKey);
@@ -1066,6 +1076,12 @@ public sealed class HudScreenParser
         VdfBlockNode? parentBlockForChild = null;
         if (element.IsNestedChild && element.ParentContainerElement is { } parentContainer)
         {
+            if (string.Equals(parentContainer.Id, "RankPanel", StringComparison.OrdinalIgnoreCase))
+            {
+                SyncRankPanelChildToVdf(screenDocument, parentContainer, element);
+                return;
+            }
+
             EnsureElementMaterialized(screenDocument, parentContainer);
             var parentBlock = parentContainer.SourceBlock;
             if (parentBlock is null)
@@ -1074,7 +1090,18 @@ public sealed class HudScreenParser
             }
 
             parentBlockForChild = parentBlock;
-            targetBlock = parentBlock.FindBlock(element.Id);
+            if (string.Equals(parentContainer.Id, "EventPromo", StringComparison.OrdinalIgnoreCase) &&
+                parentBlock.FindBlock("Background") is { } promoBgBlock &&
+                promoBgBlock.FindBlock(element.Id) is { } promoInnerBlock)
+            {
+                parentBlockForChild = promoBgBlock;
+                targetBlock = promoInnerBlock;
+            }
+            else
+            {
+                targetBlock = parentBlock.FindBlock(element.Id);
+            }
+
             if (targetBlock is null)
             {
                 wasCreatedOnSync = true;
@@ -1166,38 +1193,77 @@ public sealed class HudScreenParser
         // Si es un control nativo ocultado/eliminado por el usuario, neutralizar reactivaciones C++ en TF2
         if (!element.IsNestedChild && !element.Visible && element.IsHiddenByUser && !element.IsAddedByEditor)
         {
-            var isTopBarQuitButton =
-                string.Equals(element.ParentContainerId, "TopBar", StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(element.Id, "QuitButton", StringComparison.OrdinalIgnoreCase);
-
-            if (targetBlock.FindProperty("tf2studio_restore_bounds") is null || isTopBarQuitButton)
+            if (HudPreviewVisibilityPolicy.IsProtectedStructuralContainer(element))
             {
-                var restoreBounds = string.Join(
-                    "|",
-                    element.XPosRaw,
-                    element.YPosRaw,
-                    element.WideRaw,
-                    element.TallRaw,
-                    element.Enabled ? "1" : "0",
-                    Math.Clamp(element.Alpha, 0, 255).ToString(CultureInfo.InvariantCulture));
-                targetBlock.SetProperty("tf2studio_restore_bounds", restoreBounds);
+                // Nunca ocultar contenedores estructurales (como TopBar) que dejarían invisibles a botones hijos como FindAGameButton
+                element.Visible = true;
+                element.Enabled = true;
+                element.IsHiddenByUser = false;
+                targetBlock.RemoveProperty("tf2studio_hidden");
+                targetBlock.RemoveProperty("tf2studio_restore_bounds");
             }
-
-            var isModelPanel = element.ControlName.Contains("ModelPanel", StringComparison.OrdinalIgnoreCase);
-            targetBlock.SetProperty("tf2studio_hidden", "1");
-            // En TopBar, TF2 lee QuitButton.xpos para posicionar FindAGameButton incluso si QuitButton está oculto.
-            targetBlock.SetProperty("xpos", isTopBarQuitButton ? element.XPosRaw : "9999");
-            if (isTopBarQuitButton)
+            else if (HudPreviewVisibilityPolicy.IsProtectedBackground(element))
             {
-                targetBlock.SetProperty("ypos", element.YPosRaw);
-            }
+                if (targetBlock.FindProperty("tf2studio_restore_bounds") is null)
+                {
+                    var restoreBgBounds = string.Join(
+                        "|",
+                        element.XPosRaw,
+                        element.YPosRaw,
+                        element.WideRaw,
+                        element.TallRaw,
+                        element.Enabled ? "1" : "0",
+                        Math.Clamp(element.Alpha, 0, 255).ToString(CultureInfo.InvariantCulture));
+                    targetBlock.SetProperty("tf2studio_restore_bounds", restoreBgBounds);
+                }
 
-            targetBlock.SetProperty("wide", isModelPanel ? "1" : "0");
-            targetBlock.SetProperty("tall", isModelPanel ? "1" : "0");
-            targetBlock.SetProperty("visible", "0");
-            targetBlock.SetProperty("enabled", "0");
-            targetBlock.SetProperty("alpha", "0");
-            return;
+                // Ocultar únicamente la superficie de fondo sin colapsar xpos/wide/tall ni ocultar botones superpuestos
+                targetBlock.SetProperty("tf2studio_hidden", "1");
+                targetBlock.SetProperty("visible", "0");
+                targetBlock.SetProperty("enabled", "0");
+                targetBlock.SetProperty("alpha", "0");
+                targetBlock.SetProperty("paintbackground", "0");
+                return;
+            }
+            else
+            {
+                var isTopBarQuitButton =
+                    string.Equals(element.ParentContainerId, "TopBar", StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(element.Id, "QuitButton", StringComparison.OrdinalIgnoreCase);
+
+                if (targetBlock.FindProperty("tf2studio_restore_bounds") is null || isTopBarQuitButton)
+                {
+                    var restoreBounds = string.Join(
+                        "|",
+                        element.XPosRaw,
+                        element.YPosRaw,
+                        element.WideRaw,
+                        element.TallRaw,
+                        element.Enabled ? "1" : "0",
+                        Math.Clamp(element.Alpha, 0, 255).ToString(CultureInfo.InvariantCulture));
+                    targetBlock.SetProperty("tf2studio_restore_bounds", restoreBounds);
+                }
+
+                var isModelPanel = element.ControlName.Contains("ModelPanel", StringComparison.OrdinalIgnoreCase);
+                targetBlock.SetProperty("tf2studio_hidden", "1");
+                // En TopBar, TF2 lee QuitButton.xpos para posicionar FindAGameButton incluso si QuitButton está oculto.
+                targetBlock.SetProperty("xpos", isTopBarQuitButton ? element.XPosRaw : "9999");
+                if (isTopBarQuitButton)
+                {
+                    targetBlock.SetProperty("ypos", element.YPosRaw);
+                }
+                else if (isModelPanel)
+                {
+                    targetBlock.SetProperty("ypos", "9999");
+                }
+
+                targetBlock.SetProperty("wide", isModelPanel ? "1" : "0");
+                targetBlock.SetProperty("tall", isModelPanel ? "1" : "0");
+                targetBlock.SetProperty("visible", "0");
+                targetBlock.SetProperty("enabled", "0");
+                targetBlock.SetProperty("alpha", "0");
+                return;
+            }
         }
 
         var wasHiddenMarker = targetBlock.FindProperty("tf2studio_hidden") is not null;
@@ -1358,11 +1424,19 @@ public sealed class HudScreenParser
         if (ShouldWriteOverrideProperty(targetBlock, baseForDiff, "wide", element.WideRaw, "80"))
         {
             targetBlock.SetProperty("wide", element.WideRaw);
+            if (element.BoundsModifiedByUser && !element.IsHiddenByUser)
+            {
+                SyncWindowsConditionalBoundsOverride(targetBlock, "wide", element.WideRaw);
+            }
         }
 
         if (ShouldWriteOverrideProperty(targetBlock, baseForDiff, "tall", element.TallRaw, "32"))
         {
             targetBlock.SetProperty("tall", element.TallRaw);
+            if (element.BoundsModifiedByUser && !element.IsHiddenByUser)
+            {
+                SyncWindowsConditionalBoundsOverride(targetBlock, "tall", element.TallRaw);
+            }
         }
 
         if (element.PinToSiblingModifiedByUser)
@@ -1504,7 +1578,13 @@ public sealed class HudScreenParser
             var armedFg = NormalizeVdfColorValue(element.ArmedFgColorRaw) ?? defaultFg;
             var depressedFg = NormalizeVdfColorValue(element.DepressedFgColorRaw) ?? defaultFg;
 
-            targetBlock.SetProperty("ControlName", "CExButton");
+            var hasActionSubImage = element.NestedChildren.Any(c =>
+                string.Equals(c.Id, "SubImage", StringComparison.OrdinalIgnoreCase) &&
+                !string.IsNullOrWhiteSpace(c.Image));
+            var hasActionImage = hasActionSubImage || !string.IsNullOrWhiteSpace(element.Image);
+            var effectiveActionControl = hasActionImage ? "CExImageButton" : "CExButton";
+            element.ControlName = effectiveActionControl;
+            targetBlock.SetProperty("ControlName", effectiveActionControl);
             targetBlock.SetProperty("paintbackground", element.PaintBackground == false ? "0" : "1");
             targetBlock.SetProperty("bgcolor_override", defaultBg);
             targetBlock.SetProperty("defaultBgColor_override", defaultBg);
@@ -1719,6 +1799,25 @@ public sealed class HudScreenParser
         }
         }
 
+        if (string.Equals(element.Id, "EventPromo", StringComparison.OrdinalIgnoreCase) &&
+            targetBlock.FindBlock("Background") is { } eventPromoBg)
+        {
+            if (element.BorderModifiedByUser && !string.IsNullOrWhiteSpace(element.BorderName))
+            {
+                eventPromoBg.SetProperty("border", element.BorderName);
+            }
+
+            if (element.PaintBorder.HasValue)
+            {
+                eventPromoBg.SetProperty("paintborder", element.PaintBorder.Value ? "1" : "0");
+            }
+
+            if (element.BgColorModifiedByUser && NormalizeVdfColorValue(element.BgColorRaw) is { } promoBgColor)
+            {
+                eventPromoBg.SetProperty("bgcolor_override", promoBgColor);
+            }
+        }
+
         if (element.BorderModifiedByUser || element.ButtonStatesModifiedByUser)
         {
             var isButton = element.ControlName.Contains("Button", StringComparison.OrdinalIgnoreCase);
@@ -1846,30 +1945,80 @@ public sealed class HudScreenParser
             SetOrClearOptionalProperty(targetBlock, "image", element.Image);
             if (element.ImageModifiedByUser && !string.IsNullOrWhiteSpace(element.Image))
             {
-                foreach (var teamKey in new[] { "teambg_2", "teambg_3", "teambg_2_lodef", "teambg_3_lodef" })
+                SyncImageButtonStateKeys(targetBlock, element.Image);
+            }
+        }
+        else if (element.ImageModifiedByUser && !string.IsNullOrWhiteSpace(element.Image))
+        {
+            SyncImageButtonStateKeys(targetBlock, element.Image);
+        }
+
+        if (string.Equals(element.Id, "Background", StringComparison.OrdinalIgnoreCase) &&
+            element.Visible &&
+            !string.IsNullOrWhiteSpace(element.Image))
+        {
+            targetBlock.SetProperty("visible", "1");
+            targetBlock.SetProperty("enabled", "1");
+            foreach (var seasonalBlock in targetBlock.Blocks)
+            {
+                if (seasonalBlock.Key.StartsWith("if_halloween", StringComparison.OrdinalIgnoreCase) ||
+                    seasonalBlock.Key.StartsWith("if_christmas", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(seasonalBlock.Key, "if_fullmoon", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (targetBlock.FindProperty(teamKey) is not null)
-                    {
-                        targetBlock.SetProperty(teamKey, element.Image);
-                    }
+                    seasonalBlock.SetProperty("image", element.Image);
                 }
             }
         }
 
-        if ((element.ScaleImage || element.Kind is HudElementKind.Image or HudElementKind.Gif) &&
-            ShouldWriteOverrideProperty(targetBlock, baseForDiff, "scaleImage", "1", "0"))
+        if (element.IsNestedChild &&
+            string.Equals(element.Id, "SubImage", StringComparison.OrdinalIgnoreCase) &&
+            !string.IsNullOrWhiteSpace(element.Image))
         {
-            targetBlock.SetProperty("scaleImage", "1");
+            targetBlock.SetProperty("visible", element.Visible ? "1" : "0");
+            targetBlock.SetProperty("enabled", element.Enabled ? "1" : "0");
+            if (element.ParentContainerElement?.SourceBlock is { } parentButtonBlock &&
+                (element.ImageModifiedByUser ||
+                 element.Image.Contains("replay/thumbnails/", StringComparison.OrdinalIgnoreCase)))
+            {
+                SyncImageButtonStateProperties(parentButtonBlock, element.Image, element.ScaleImage, element.ScaleImageModifiedByUser);
+            }
         }
 
-        if (element.ImageModifiedByUser &&
-            !string.IsNullOrWhiteSpace(element.Image) &&
-            !element.BgColorModifiedByUser &&
-            element.PaintBackground != true &&
-            element.Kind is not (HudElementKind.Rectangle or HudElementKind.Circle or HudElementKind.ActionButton))
+        if (element.ScaleImageModifiedByUser ||
+            element.ScaleImage ||
+            element.Kind is HudElementKind.Image or HudElementKind.Gif)
         {
-            element.PaintBackground = false;
-            targetBlock.SetProperty("paintbackground", "0");
+            var scaleValue = element.ScaleImage ? "1" : "0";
+            if (ShouldWriteOverrideProperty(targetBlock, baseForDiff, "scaleImage", scaleValue, "0") ||
+                element.ScaleImageModifiedByUser)
+            {
+                targetBlock.SetProperty("scaleImage", scaleValue);
+            }
+        }
+
+        var isImagePanelControl =
+            string.Equals(element.ControlName, "ImagePanel", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(element.ControlName, "CTFImagePanel", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(element.ControlName, "ScalableImagePanel", StringComparison.OrdinalIgnoreCase) ||
+            element.Kind is HudElementKind.Image or HudElementKind.Gif ||
+            (element.IsNestedChild && string.Equals(element.Id, "SubImage", StringComparison.OrdinalIgnoreCase));
+
+        // En Source VGUI2, ImagePanel dibuja su textura (m_pImage) dentro de PaintBackground().
+        // Fijar "paintbackground" "0" en un ImagePanel/SubImage oculta por completo la imagen en TF2;
+        // la transparencia se logra desde el VMT ($translucent/$vertexalpha) omitiendo o dejando transparente fillcolor/bgcolor_override.
+        if (isImagePanelControl && !string.IsNullOrWhiteSpace(element.Image))
+        {
+            if (string.Equals(targetBlock.GetPropertyValue("paintbackground"), "0", StringComparison.OrdinalIgnoreCase) &&
+                !element.BgColorModifiedByUser &&
+                element.PaintBackground != true)
+            {
+                targetBlock.RemoveProperty("paintbackground");
+            }
+
+            if (element.PaintBackground == false && !element.BgColorModifiedByUser)
+            {
+                element.PaintBackground = null;
+            }
         }
 
         var clampedAlpha = Math.Clamp(element.Alpha, 0, 255);
@@ -1907,6 +2056,11 @@ public sealed class HudScreenParser
             SyncMatchmakingDashboardBounds(screenDocument, syncedTopBar, syncedTopBarBlock);
         }
 
+        if (string.Equals(element.Id, "RankPanel", StringComparison.OrdinalIgnoreCase))
+        {
+            SyncPvpRankContainerStateToVdf(screenDocument, element);
+        }
+
         foreach (var child in element.NestedChildren)
         {
             if (child.IsMaterializedByEditor &&
@@ -1925,6 +2079,92 @@ public sealed class HudScreenParser
             if (child.HasAnyUserEdits)
             {
                 SyncElementToVdf(screenDocument, child);
+            }
+        }
+
+        if (HudImageFitCalculator.IsImageCapableButton(element))
+        {
+            var subImage = element.NestedChildren.FirstOrDefault(c =>
+                string.Equals(c.Id, "SubImage", StringComparison.OrdinalIgnoreCase));
+            var buttonImage = subImage is { ImageModifiedByUser: true } && !string.IsNullOrWhiteSpace(subImage.Image)
+                ? subImage.Image
+                : (element.ImageModifiedByUser && !string.IsNullOrWhiteSpace(element.Image)
+                    ? element.Image
+                    : (!string.IsNullOrWhiteSpace(subImage?.Image)
+                        ? subImage.Image
+                        : (!string.IsNullOrWhiteSpace(element.Image) ? element.Image : null)));
+
+            if (subImage is null &&
+                element.Kind == HudElementKind.ActionButton &&
+                !string.IsNullOrWhiteSpace(buttonImage))
+            {
+                var subBlock = targetBlock.FindBlock("SubImage");
+                if (subBlock is null)
+                {
+                    subBlock = new VdfBlockNode("SubImage");
+                    targetBlock.AddBlock(subBlock);
+                }
+
+                var fillW = IsPositiveDimensionRaw(element.WideRaw)
+                    ? element.WideRaw!
+                    : Math.Max(10, (int)Math.Round(element.CanvasWidth)).ToString(CultureInfo.InvariantCulture);
+                var fillH = IsPositiveDimensionRaw(element.TallRaw)
+                    ? element.TallRaw!
+                    : Math.Max(10, (int)Math.Round(element.CanvasHeight)).ToString(CultureInfo.InvariantCulture);
+                var autoScale = element.ScaleImageModifiedByUser ? (element.ScaleImage ? "1" : "0") : "1";
+
+                subBlock.SetProperty("ControlName", "ImagePanel");
+                subBlock.SetProperty("fieldName", "SubImage");
+                subBlock.SetProperty("xpos", "0");
+                subBlock.SetProperty("ypos", "0");
+                subBlock.SetProperty("zpos", "1");
+                subBlock.SetProperty("wide", fillW);
+                subBlock.SetProperty("tall", fillH);
+                subBlock.SetProperty("visible", "1");
+                subBlock.SetProperty("enabled", "1");
+                subBlock.SetProperty("scaleImage", autoScale);
+                subBlock.SetProperty("image", buttonImage);
+                subBlock.RemoveProperty("paintbackground");
+            }
+            else if (targetBlock.FindBlock("SubImage") is { } existingSubBlock &&
+                     !string.IsNullOrWhiteSpace(buttonImage))
+            {
+                if (element.ImageModifiedByUser && !(subImage?.ImageModifiedByUser ?? false))
+                {
+                    existingSubBlock.SetProperty("image", buttonImage);
+                    if (subImage is not null)
+                    {
+                        subImage.Image = buttonImage;
+                    }
+                }
+
+                if (element.ScaleImageModifiedByUser && !(subImage?.ScaleImageModifiedByUser ?? false))
+                {
+                    existingSubBlock.SetProperty("scaleImage", element.ScaleImage ? "1" : "0");
+                    if (subImage is not null)
+                    {
+                        subImage.ScaleImage = element.ScaleImage;
+                    }
+                }
+
+                existingSubBlock.SetProperty("visible", subImage?.Visible != false ? "1" : "0");
+                existingSubBlock.SetProperty("enabled", subImage?.Enabled != false ? "1" : "0");
+                if (string.Equals(existingSubBlock.GetPropertyValue("paintbackground"), "0", StringComparison.OrdinalIgnoreCase) &&
+                    subImage?.BgColorModifiedByUser != true)
+                {
+                    existingSubBlock.RemoveProperty("paintbackground");
+                }
+            }
+
+            if ((subImage?.ImageModifiedByUser ?? false) ||
+                element.ImageModifiedByUser ||
+                (!string.IsNullOrWhiteSpace(buttonImage) && buttonImage.Contains("replay/thumbnails/", StringComparison.OrdinalIgnoreCase)))
+            {
+                SyncImageButtonStateProperties(
+                    targetBlock,
+                    buttonImage,
+                    subImage?.ScaleImage ?? (element.ScaleImageModifiedByUser ? element.ScaleImage : !string.IsNullOrWhiteSpace(buttonImage)),
+                    (subImage?.ScaleImageModifiedByUser ?? false) || element.ScaleImageModifiedByUser || !string.IsNullOrWhiteSpace(buttonImage));
             }
         }
     }
@@ -3646,6 +3886,15 @@ public sealed class HudScreenParser
         var controlName = block.GetPropertyValue("ControlName") ?? "EditablePanel";
         var fieldName = block.GetPropertyValue("fieldName") ?? block.Key;
         var image = block.GetPropertyValue("image");
+        if (string.IsNullOrWhiteSpace(image) &&
+            controlName.Contains("ImageButton", StringComparison.OrdinalIgnoreCase) &&
+            block.FindBlock("SubImage") is null)
+        {
+            image = block.GetPropertyValue("image_default")
+                ?? block.GetPropertyValue("activeimage")
+                ?? block.GetPropertyValue("image_armed")
+                ?? block.GetPropertyValue("inactiveimage");
+        }
         var labelText = block.GetPropertyValue("labelText");
         var shapeHint = block.GetPropertyValue("tf2studio_shape");
 
@@ -3663,6 +3912,21 @@ public sealed class HudScreenParser
         var yposRaw = block.GetPropertyValue("ypos") ?? "0";
         var wideRaw = block.GetPropertyValue("wide") ?? "80";
         var tallRaw = block.GetPropertyValue("tall") ?? "32";
+
+        if (string.Equals(block.Key, "Sheet", StringComparison.OrdinalIgnoreCase) &&
+            block.FindProperty("wide") is null &&
+            block.FindProperty("tabwidth") is not null)
+        {
+            var tabIndent = int.TryParse(block.GetPropertyValue("tabxindent"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var ti) ? ti : 80;
+            var tabDelta = int.TryParse(block.GetPropertyValue("tabxdelta"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var td) ? td : 10;
+            var tabWidth = int.TryParse(block.GetPropertyValue("tabwidth"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var tw) ? tw : 240;
+            var tabHeight = int.TryParse(block.GetPropertyValue("tabheight"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var th) ? th : 20;
+            var yOffset = int.TryParse(block.GetPropertyValue("yoffset"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var yo) ? yo : 14;
+            xposRaw = tabIndent.ToString(CultureInfo.InvariantCulture);
+            yposRaw = yOffset.ToString(CultureInfo.InvariantCulture);
+            wideRaw = (tabWidth * 2 + tabDelta).ToString(CultureInfo.InvariantCulture);
+            tallRaw = (tabHeight + 8).ToString(CultureInfo.InvariantCulture);
+        }
 
         var isHiddenByUser = ParseBoolFlag(block.GetPropertyValue("tf2studio_hidden"), defaultValue: false);
         if (isHiddenByUser)
@@ -3683,6 +3947,22 @@ public sealed class HudScreenParser
                     {
                         alpha = Math.Clamp(restoredAlpha, 0, 255);
                     }
+                }
+            }
+
+            // Si un proyecto previo ocultó TopBar por error, recuperarlo para no ocultar FindAGameButton ni PartySlot0..5
+            if (string.Equals(block.Key, "TopBar", StringComparison.OrdinalIgnoreCase))
+            {
+                isHiddenByUser = false;
+                visible = true;
+                enabled = true;
+                alpha = 255;
+                if (string.IsNullOrWhiteSpace(restoreRaw))
+                {
+                    xposRaw = "cs-0.5";
+                    yposRaw = "0";
+                    wideRaw = "f0";
+                    tallRaw = "35";
                 }
             }
 
@@ -3829,7 +4109,14 @@ public sealed class HudScreenParser
             Id = block.Key,
             ControlName = controlName,
             FieldName = fieldName,
-            FriendlyName = HudControlDisplayNames.GetFriendlyName(block.Key, fieldName),
+            FriendlyName = HudControlDisplayNames.GetFriendlyName(
+                block.Key,
+                fieldName,
+                controlName,
+                labelText,
+                image,
+                block.GetPropertyValue("Command"),
+                kind),
             Kind = kind,
             XPosRaw = xposRaw,
             YPosRaw = yposRaw,
@@ -3944,6 +4231,27 @@ public sealed class HudScreenParser
             return;
         }
 
+        if (string.Equals(parent.Id, "RankPanel", StringComparison.OrdinalIgnoreCase))
+        {
+            PopulateRankPanelSubElements(parent);
+            OverlayModifiedNestedChildrenOnSubElements(parent);
+            return;
+        }
+
+        if (string.Equals(parent.Id, "EventPromo", StringComparison.OrdinalIgnoreCase))
+        {
+            PopulateEventPromoSubElements(layoutResolver, parent, block);
+            OverlayModifiedNestedChildrenOnSubElements(parent);
+            return;
+        }
+
+        if (string.Equals(parent.Id, "FriendsContainer", StringComparison.OrdinalIgnoreCase))
+        {
+            PopulateFriendsContainerSubElements(layoutResolver, parent, block);
+            OverlayModifiedNestedChildrenOnSubElements(parent);
+            return;
+        }
+
         var effectiveBlock = block.Blocks.Any(IsVisualElementBlock)
             ? block
             : parent.PreviewTemplateBlock ?? block;
@@ -3959,6 +4267,127 @@ public sealed class HudScreenParser
             inheritedDrawColor: parent.ImageDrawColorRaw,
             useMinmode: useMinmode,
             depth: 0);
+
+        OverlayModifiedNestedChildrenOnSubElements(parent);
+    }
+
+    private static void SyncWindowsConditionalBoundsOverride(VdfBlockNode targetBlock, string key, string value)
+    {
+        foreach (var prop in targetBlock.Properties)
+        {
+            if (!string.Equals(prop.Key, key, StringComparison.OrdinalIgnoreCase) ||
+                string.IsNullOrWhiteSpace(prop.Condition))
+            {
+                continue;
+            }
+
+            if ((prop.Condition.Contains("!$", StringComparison.OrdinalIgnoreCase) &&
+                 prop.Condition.Contains("POSIX", StringComparison.OrdinalIgnoreCase)) ||
+                (prop.Condition.Contains("$WIN32", StringComparison.OrdinalIgnoreCase) &&
+                 !prop.Condition.Contains("!$", StringComparison.OrdinalIgnoreCase)))
+            {
+                prop.Value = value;
+                prop.IsModified = true;
+            }
+        }
+    }
+
+    private static void OverlayModifiedNestedChildrenOnSubElements(HudVisualElement parent)
+    {
+        if (parent.NestedChildren.Count == 0 || parent.SubElements.Count == 0)
+        {
+            return;
+        }
+
+        var matched = new HashSet<HudSubElementPreview>(ReferenceEqualityComparer.Instance);
+        OverlayModifiedNestedChildrenRecursive(parent, parent, matched);
+    }
+
+    private static void OverlayModifiedNestedChildrenRecursive(
+        HudVisualElement rootParent,
+        HudVisualElement current,
+        HashSet<HudSubElementPreview> matched)
+    {
+        foreach (var child in current.NestedChildren)
+        {
+            var match = rootParent.SubElements.FirstOrDefault(s =>
+                !matched.Contains(s) &&
+                string.Equals(s.Id, child.Id, StringComparison.OrdinalIgnoreCase));
+            if (match is not null)
+            {
+                matched.Add(match);
+                if (child.HasOwnVisualEdits)
+                {
+                    match.X = child.CanvasX - rootParent.CanvasX;
+                    match.Y = child.CanvasY - rootParent.CanvasY;
+                    match.Width = child.CanvasWidth;
+                    match.Height = child.CanvasHeight;
+                    match.ZPos = child.ZPos;
+                    match.Visible = child.Visible;
+                    match.Font = child.Font;
+                    match.LabelText = child.LabelText;
+                    match.TextAlignmentRaw = child.TextAlignmentRaw;
+                    match.Image = child.Image;
+                    match.ScaleImage = child.ScaleImage;
+                    match.ImageDrawColorRaw = child.ImageDrawColorRaw;
+                    match.BorderName = child.BorderName ?? child.BorderDefaultName;
+                    match.FgColorRaw = child.FgColorRaw;
+                    match.BgColorRaw = child.BgColorRaw ?? child.FillColorRaw;
+                }
+            }
+
+            if (child.NestedChildren.Count > 0)
+            {
+                OverlayModifiedNestedChildrenRecursive(rootParent, child, matched);
+            }
+        }
+    }
+
+    private static void SyncImageButtonStateProperties(
+        VdfBlockNode buttonBlock,
+        string? newImagePath,
+        bool scaleImage,
+        bool scaleModified)
+    {
+        if (!string.IsNullOrWhiteSpace(newImagePath))
+        {
+            SyncImageButtonStateKeys(buttonBlock, newImagePath);
+        }
+
+        if (scaleModified &&
+            (buttonBlock.FindProperty("scaleImage") is not null ||
+             string.Equals(buttonBlock.GetPropertyValue("ControlName"), "CExImageButton", StringComparison.OrdinalIgnoreCase)))
+        {
+            buttonBlock.SetProperty("scaleImage", scaleImage ? "1" : "0");
+        }
+    }
+
+    private static void SyncImageButtonStateKeys(VdfBlockNode targetBlock, string imagePath)
+    {
+        var isImageButton = string.Equals(
+                                targetBlock.GetPropertyValue("ControlName"),
+                                "CExImageButton",
+                                StringComparison.OrdinalIgnoreCase) ||
+                            targetBlock.FindProperty("image_default") is not null ||
+                            targetBlock.FindProperty("image_armed") is not null ||
+                            targetBlock.FindProperty("image_selected") is not null ||
+                            targetBlock.FindProperty("image_depressed") is not null;
+
+        if (isImageButton)
+        {
+            foreach (var stateKey in new[] { "image_default", "image_armed", "image_selected", "image_depressed" })
+            {
+                targetBlock.SetProperty(stateKey, imagePath);
+            }
+        }
+
+        foreach (var optionalKey in new[] { "teambg_2", "teambg_3", "teambg_2_lodef", "teambg_3_lodef", "activeimage", "inactiveimage" })
+        {
+            if (targetBlock.FindProperty(optionalKey) is not null)
+            {
+                targetBlock.SetProperty(optionalKey, imagePath);
+            }
+        }
     }
 
     private static void CollectSubElementsRecursive(
@@ -4069,6 +4498,11 @@ public sealed class HudScreenParser
         bool useMinmode,
         int depth)
     {
+        if (depth == 0 && string.Equals(parent.Id, "RankPanel", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
         var previouslyMaterializedIds = parent.NestedChildren
             .Where(c => c.IsMaterializedByEditor)
             .Select(c => c.Id)
@@ -4079,9 +4513,24 @@ public sealed class HudScreenParser
             return;
         }
 
+        if (depth == 0 && string.Equals(parent.Id, "EventPromo", StringComparison.OrdinalIgnoreCase))
+        {
+            PopulateSimplifiedEventPromoChildren(layoutResolver, parent, containerBlock, isTemplateOnly, useMinmode);
+            return;
+        }
+
+        var isFriendsContainer = depth == 0 && string.Equals(parent.Id, "FriendsContainer", StringComparison.OrdinalIgnoreCase);
+
         foreach (var subBlock in containerBlock.Blocks)
         {
             if (!IsVisualElementBlock(subBlock))
+            {
+                continue;
+            }
+
+            if (isFriendsContainer &&
+                (string.Equals(subBlock.Key, "InnerShadow", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(subBlock.Key, "BelowDarken", StringComparison.OrdinalIgnoreCase)))
             {
                 continue;
             }
@@ -4135,7 +4584,12 @@ public sealed class HudScreenParser
             child.CanvasWidth = childRect.Width;
             child.CanvasHeight = childRect.Height;
 
-            if (subBlock.Blocks.Any(IsVisualElementBlock))
+            if (isFriendsContainer && string.Equals(child.Id, "TitleLabel", StringComparison.OrdinalIgnoreCase))
+            {
+                child.FriendlyName = "Título";
+            }
+
+            if (subBlock.Blocks.Any(IsVisualElementBlock) && !isFriendsContainer)
             {
                 PopulateSubElements(layoutResolver, child, subBlock, child.CanvasWidth, child.CanvasHeight, useMinmode);
                 PopulateNestedChildren(layoutResolver, child, subBlock, isTemplateOnly, useMinmode, depth + 1);
@@ -5218,6 +5672,7 @@ public sealed class HudScreenParser
             ImageDrawColorRaw = source.ImageDrawColorRaw,
             ImageArmedColorRaw = source.ImageArmedColorRaw,
             ScaleImage = source.ScaleImage,
+            ScaleImageModifiedByUser = source.ScaleImageModifiedByUser,
             Alpha = source.Alpha > 0 ? source.Alpha : 255,
             BorderName = source.BorderName,
             BorderDefaultName = source.BorderDefaultName,
@@ -5425,6 +5880,911 @@ public sealed class HudScreenParser
         }
 
         return changed;
+    }
+
+    private void PopulateSimplifiedEventPromoChildren(
+        VguiLayoutResolver layoutResolver,
+        HudVisualElement parent,
+        VdfBlockNode eventPromoBlock,
+        bool isTemplateOnly,
+        bool useMinmode)
+    {
+        var bgBlock = eventPromoBlock.FindBlock("Background") ?? eventPromoBlock;
+        if (string.IsNullOrWhiteSpace(parent.BorderName))
+        {
+            parent.BorderName = bgBlock.GetPropertyValue("border") ?? "MainMenuBGBorder";
+            parent.PaintBorder ??= ParseBoolFlag(bgBlock.GetPropertyValue("paintborder"), defaultValue: true);
+        }
+
+        var bgColor = bgBlock.GetPropertyValue("bgcolor_override");
+        if (string.IsNullOrWhiteSpace(parent.BgColorRaw) && !string.IsNullOrWhiteSpace(bgColor))
+        {
+            parent.BgColorRaw = bgColor;
+        }
+
+        var bgLocal = layoutResolver.ResolveElement(
+            bgBlock.GetPropertyValue("xpos") ?? "0",
+            bgBlock.GetPropertyValue("ypos") ?? "0",
+            bgBlock.GetPropertyValue("wide") ?? "260",
+            bgBlock.GetPropertyValue("tall") ?? "96",
+            parent.CanvasWidth,
+            parent.CanvasHeight);
+
+        foreach (var key in new[] { "TitleLabel", "CyclingAd" })
+        {
+            var subBlock = bgBlock.FindBlock(key);
+            if (subBlock is null)
+            {
+                continue;
+            }
+
+            var child = BuildElement(subBlock, inherited: isTemplateOnly, screenHasHiddenUserBlock: false);
+            child.FriendlyName = string.Equals(key, "TitleLabel", StringComparison.OrdinalIgnoreCase)
+                ? "Título"
+                : "Artículo";
+            if (string.Equals(key, "CyclingAd", StringComparison.OrdinalIgnoreCase))
+            {
+                child.LabelText = "Winter 2026 Cosmetic Key · Mex$ 43,00";
+                child.FgColorRaw = "235 226 202 255";
+                child.BgColorRaw = "26 24 22 215";
+                child.Font = "HudFontSmallestBold";
+                child.TextAlignmentRaw = "west";
+            }
+
+            var localRect = layoutResolver.ResolveElement(
+                child.XPosRaw,
+                child.YPosRaw,
+                child.WideRaw,
+                child.TallRaw,
+                child.XPosMinmodeRaw,
+                child.YPosMinmodeRaw,
+                child.WideMinmodeRaw,
+                child.TallMinmodeRaw,
+                useMinmode,
+                Math.Max(16, bgLocal.Width),
+                Math.Max(16, bgLocal.Height));
+
+            child.IsNestedChild = true;
+            child.ParentContainerId = parent.Id;
+            child.ParentContainerElement = parent;
+            child.ParentOffsetX = parent.CanvasX;
+            child.ParentOffsetY = parent.CanvasY;
+            child.ParentContainerWidth = parent.CanvasWidth;
+            child.ParentContainerHeight = parent.CanvasHeight;
+            child.CanvasX = Math.Round(parent.CanvasX + bgLocal.X + localRect.X, 1);
+            child.CanvasY = Math.Round(parent.CanvasY + bgLocal.Y + localRect.Y, 1);
+            child.CanvasWidth = localRect.Width;
+            child.CanvasHeight = localRect.Height;
+            parent.NestedChildren.Add(child);
+        }
+    }
+
+    private static void PopulateEventPromoSubElements(
+        VguiLayoutResolver layoutResolver,
+        HudVisualElement parent,
+        VdfBlockNode eventPromoBlock)
+    {
+        var bgBlock = eventPromoBlock.FindBlock("Background") ?? eventPromoBlock;
+        var bgLocal = layoutResolver.ResolveElement(
+            bgBlock.GetPropertyValue("xpos") ?? "0",
+            bgBlock.GetPropertyValue("ypos") ?? "0",
+            bgBlock.GetPropertyValue("wide") ?? "260",
+            bgBlock.GetPropertyValue("tall") ?? "96",
+            parent.CanvasWidth,
+            parent.CanvasHeight);
+
+        parent.SubElements.Add(new HudSubElementPreview
+        {
+            Id = "Background",
+            ControlName = "EditablePanel",
+            X = bgLocal.X,
+            Y = bgLocal.Y,
+            Width = bgLocal.Width,
+            Height = bgLocal.Height,
+            ZPos = 0,
+            Visible = true,
+            BorderName = parent.BorderName ?? bgBlock.GetPropertyValue("border") ?? "MainMenuBGBorder",
+            BgColorRaw = parent.BgColorRaw ?? bgBlock.GetPropertyValue("bgcolor_override") ?? "46 43 42 230"
+        });
+
+        var titleBlock = bgBlock.FindBlock("TitleLabel");
+        if (titleBlock is not null)
+        {
+            var r = layoutResolver.ResolveElement(
+                titleBlock.GetPropertyValue("xpos") ?? "12",
+                titleBlock.GetPropertyValue("ypos") ?? "0",
+                titleBlock.GetPropertyValue("wide") ?? "f0",
+                titleBlock.GetPropertyValue("tall") ?? "30",
+                bgLocal.Width,
+                bgLocal.Height);
+            parent.SubElements.Add(new HudSubElementPreview
+            {
+                Id = "TitleLabel",
+                ControlName = "CExLabel",
+                X = bgLocal.X + r.X,
+                Y = bgLocal.Y + r.Y,
+                Width = r.Width,
+                Height = r.Height,
+                ZPos = 2,
+                Visible = true,
+                LabelText = "DESTACADO",
+                Font = titleBlock.GetPropertyValue("font") ?? "HudFontSmallBold",
+                TextAlignmentRaw = titleBlock.GetPropertyValue("textAlignment") ?? "west",
+                FgColorRaw = titleBlock.GetPropertyValue("fgcolor_override") ?? "235 227 203 255"
+            });
+        }
+
+        var adBlock = bgBlock.FindBlock("CyclingAd");
+        if (adBlock is not null)
+        {
+            var r = layoutResolver.ResolveElement(
+                adBlock.GetPropertyValue("xpos") ?? "5",
+                adBlock.GetPropertyValue("ypos") ?? "27",
+                adBlock.GetPropertyValue("wide") ?? "f10",
+                adBlock.GetPropertyValue("tall") ?? "60",
+                bgLocal.Width,
+                bgLocal.Height);
+            parent.SubElements.Add(new HudSubElementPreview
+            {
+                Id = "CyclingAd",
+                ControlName = "EditablePanel",
+                X = bgLocal.X + r.X,
+                Y = bgLocal.Y + r.Y,
+                Width = r.Width,
+                Height = r.Height,
+                ZPos = 3,
+                Visible = true,
+                BgColorRaw = "24 22 20 200",
+                BorderName = "InnerShadowBorder",
+                LabelText = "Winter 2026 Cosmetic Key · Mex$ 43,00",
+                Font = "HudFontSmallestBold",
+                TextAlignmentRaw = "west",
+                FgColorRaw = "235 226 202 255"
+            });
+        }
+    }
+
+    private static void PopulateFriendsContainerSubElements(
+        VguiLayoutResolver layoutResolver,
+        HudVisualElement parent,
+        VdfBlockNode friendsBlock)
+    {
+        var titleBlock = friendsBlock.FindBlock("TitleLabel");
+        if (titleBlock is not null)
+        {
+            var r = layoutResolver.ResolveElement(
+                titleBlock.GetPropertyValue("xpos") ?? "12",
+                titleBlock.GetPropertyValue("ypos") ?? "0",
+                titleBlock.GetPropertyValue("wide") ?? "f0",
+                titleBlock.GetPropertyValue("tall") ?? "30",
+                parent.CanvasWidth,
+                parent.CanvasHeight);
+            parent.SubElements.Add(new HudSubElementPreview
+            {
+                Id = "TitleLabel",
+                ControlName = "CExLabel",
+                X = r.X,
+                Y = r.Y,
+                Width = r.Width,
+                Height = r.Height,
+                ZPos = 2,
+                Visible = true,
+                LabelText = "AMIGOS",
+                Font = titleBlock.GetPropertyValue("font") ?? "HudFontSmallBold",
+                TextAlignmentRaw = titleBlock.GetPropertyValue("textAlignment") ?? "west",
+                FgColorRaw = titleBlock.GetPropertyValue("fgcolor_override") ?? "235 227 203 255"
+            });
+        }
+
+        var listBlock = friendsBlock.FindBlock("SteamFriendsList");
+        var listRect = listBlock is not null
+            ? layoutResolver.ResolveElement(
+                listBlock.GetPropertyValue("xpos") ?? "cs-0.5",
+                listBlock.GetPropertyValue("ypos") ?? "rs1-10",
+                listBlock.GetPropertyValue("wide") ?? "f10",
+                listBlock.GetPropertyValue("tall") ?? "110",
+                parent.CanvasWidth,
+                parent.CanvasHeight)
+            : new ResolvedRect(5, 30, Math.Max(40, parent.CanvasWidth - 10), Math.Max(40, parent.CanvasHeight - 40));
+
+        parent.SubElements.Add(new HudSubElementPreview
+        {
+            Id = "SteamFriendsList",
+            ControlName = "EditablePanel",
+            X = listRect.X,
+            Y = listRect.Y,
+            Width = listRect.Width,
+            Height = listRect.Height,
+            ZPos = 3,
+            Visible = true,
+            BgColorRaw = "18 16 15 190",
+            BorderName = "InnerShadowBorder"
+        });
+
+        var sampleFriends = new[]
+        {
+            "D.D.Coffee",
+            "Coffee",
+            "Heartlucifer666",
+            "Ike Ss j 239",
+            "King of Demolition",
+            "myFinal hope22",
+            "Scarlettai716",
+            "UniJakob"
+        };
+
+        var colW = Math.Max(40.0, (listRect.Width - 24.0) / 2.0);
+        for (var i = 0; i < sampleFriends.Length; i++)
+        {
+            var col = i % 2;
+            var row = i / 2;
+            var rowY = listRect.Y + 8.0 + row * 24.0;
+            if (rowY + 20.0 > listRect.Y + listRect.Height)
+            {
+                break;
+            }
+
+            var cellX = listRect.X + 8.0 + col * (colW + 8.0);
+            parent.SubElements.Add(new HudSubElementPreview
+            {
+                Id = $"FriendRowPreview_{i}",
+                ControlName = "CExLabel",
+                X = cellX,
+                Y = rowY,
+                Width = colW,
+                Height = 20,
+                ZPos = 4,
+                Visible = true,
+                LabelText = sampleFriends[i],
+                Font = "HudFontSmallestBold",
+                TextAlignmentRaw = "west",
+                FgColorRaw = "235 226 202 255",
+                BgColorRaw = "38 35 33 170"
+            });
+        }
+    }
+
+    private void TryPopulateMainMenuPvpRankSimulation(
+        HudScreenDocument screenDoc,
+        string mainMenuFilePath,
+        string resolvedHudRoot,
+        Dictionary<string, HudVisualElement> elementsByKey)
+    {
+        if (!elementsByKey.TryGetValue("RankPanel", out var rankPanel))
+        {
+            return;
+        }
+
+        var localRankPath = Path.Combine(resolvedHudRoot, "resource", "ui", "pvprankpanel.res");
+        var sourceRankPath = File.Exists(localRankPath)
+            ? localRankPath
+            : FindBundledTemplateFileForRank(mainMenuFilePath);
+        if (string.IsNullOrEmpty(sourceRankPath) || !File.Exists(sourceRankPath))
+        {
+            return;
+        }
+
+        try
+        {
+            var pvpDoc = _parser.Parse(File.ReadAllText(sourceRankPath));
+            screenDoc.PvpRankDocument = pvpDoc;
+            screenDoc.PvpRankFilePath = localRankPath;
+
+            var bgPanelBlock = pvpDoc.FirstRootBlock?.FindBlock("BGPanel");
+            var modelContainer = pvpDoc.FirstRootBlock?.FindBlock("ModelContainer");
+            var medalBlock = modelContainer?.FindBlock("MedalButton");
+            var nameBlock = bgPanelBlock?.FindBlock("NameLabel");
+            var desc1Block = bgPanelBlock?.FindBlock("DescLine1");
+            var desc2Block = bgPanelBlock?.FindBlock("DescLine2");
+            var statsBlock = bgPanelBlock?.FindBlock("StatsContainer");
+            var xpBarBlock = statsBlock?.FindBlock("XPBar");
+            var xpProgressBlock = xpBarBlock?.FindBlock("ProgressBarsContainer");
+            var currentXpBlock = xpBarBlock?.FindBlock("CurrentXPLabel");
+            var nextXpBlock = xpBarBlock?.FindBlock("NextLevelXPLabel");
+
+            var panelW = Math.Max(120.0, rankPanel.CanvasWidth);
+            var panelH = Math.Max(48.0, rankPanel.CanvasHeight);
+
+            var (bgLocal, statsLocal, xpAreaLocal) = ResolvePvpRankLayoutOffsets(pvpDoc, rankPanel);
+
+            rankPanel.NestedChildren.Clear();
+
+            ResolvedRect medalDrawRect;
+            if (IsStockRankChildBlock(medalBlock, "cs-0.5", "cs-0.5+2", "o1", "42"))
+            {
+                var medalSize = Math.Clamp(bgLocal.Height - 14.0, 28.0, 44.0);
+                medalDrawRect = new ResolvedRect(
+                    bgLocal.X + 7.0,
+                    bgLocal.Y + Math.Max(4.0, (bgLocal.Height - medalSize) / 2.0),
+                    medalSize,
+                    medalSize);
+            }
+            else
+            {
+                medalDrawRect = _layoutResolver.ResolveElement(
+                    medalBlock!.GetPropertyValue("xpos") ?? "7",
+                    medalBlock.GetPropertyValue("ypos") ?? "20",
+                    medalBlock.GetPropertyValue("wide") ?? "44",
+                    medalBlock.GetPropertyValue("tall") ?? "44",
+                    panelW,
+                    panelH);
+            }
+            AddRankChild(rankPanel, "MedalButton", "Medalla", HudElementKind.Control, medalBlock, medalDrawRect,
+                labelText: "★", fgColor: "235 190 70 255", bgColor: "68 38 112 230", borderName: "TFThinLineBorder");
+
+            var nameMaxW = Math.Max(60.0, bgLocal.Width - 65.0 - 24.0);
+            var nameIsStock = IsStockRankChildBlock(nameBlock, "65", "5", "f0", "20");
+            var nameRectRaw = ResolveRankBgChildRect(nameBlock, bgLocal, 65, 5, 175, 12);
+            var nameRect = nameIsStock
+                ? new ResolvedRect(
+                    nameRectRaw.X,
+                    Math.Min(nameRectRaw.Y, bgLocal.Y + 5.0),
+                    Math.Min(nameRectRaw.Width, nameMaxW),
+                    12.0)
+                : nameRectRaw;
+            AddRankChild(rankPanel, "NameLabel", "Nombre de usuario", HudElementKind.Text, nameBlock, nameRect,
+                labelText: "ISSAC", font: nameBlock?.GetPropertyValue("font") ?? "HudFontSmallishBold", fgColor: nameBlock?.GetPropertyValue("fgcolor_override") ?? "235 226 202 255", align: "west");
+
+            var desc1IsStock = IsStockRankChildBlock(desc1Block, "65", "19", "195", "20");
+            var desc1RectRaw = ResolveRankBgChildRect(desc1Block, bgLocal, 65, 19, 175, 10);
+            var desc1Rect = desc1IsStock
+                ? new ResolvedRect(
+                    desc1RectRaw.X,
+                    Math.Max(nameRect.Y + nameRect.Height + 1.0, Math.Min(desc1RectRaw.Y, bgLocal.Y + 18.0)),
+                    Math.Min(desc1RectRaw.Width, nameMaxW),
+                    10.0)
+                : desc1RectRaw;
+            AddRankChild(rankPanel, "DescLine1", "Casual / Competitivo", HudElementKind.Text, desc1Block, desc1Rect,
+                labelText: "CASUAL", font: desc1Block?.GetPropertyValue("font") ?? "HudFontSmallestBold", fgColor: desc1Block?.GetPropertyValue("fgcolor_override") ?? "235 226 202 255", align: "west");
+
+            var desc2IsStock = IsStockRankChildBlock(desc2Block, "65", "29", "195", "20");
+            var desc2RectRaw = ResolveRankBgChildRect(desc2Block, bgLocal, 65, 29, 175, 10);
+            var desc2Rect = desc2IsStock
+                ? new ResolvedRect(
+                    desc2RectRaw.X,
+                    Math.Max(desc1Rect.Y + desc1Rect.Height + 1.0, Math.Min(desc2RectRaw.Y, bgLocal.Y + 29.0)),
+                    Math.Min(desc2RectRaw.Width, nameMaxW),
+                    10.0)
+                : desc2RectRaw;
+            AddRankChild(rankPanel, "DescLine2", "Nivel y rango", HudElementKind.Text, desc2Block, desc2Rect,
+                labelText: "NIVEL: 132 RANGO: 3", font: desc2Block?.GetPropertyValue("font") ?? "HudFontSmallestBold", fgColor: desc2Block?.GetPropertyValue("fgcolor_override") ?? "235 226 202 255", align: "west");
+
+            var progIsStock = IsStockRankChildBlock(xpProgressBlock, "0", "rs1-10", "p1", "7");
+            var progRectLocal = xpProgressBlock is not null
+                ? _layoutResolver.ResolveElement(
+                    xpProgressBlock.GetPropertyValue("xpos") ?? "0",
+                    xpProgressBlock.GetPropertyValue("ypos") ?? "rs1-10",
+                    xpProgressBlock.GetPropertyValue("wide") ?? "p1",
+                    xpProgressBlock.GetPropertyValue("tall") ?? "7",
+                    xpAreaLocal.Width,
+                    xpAreaLocal.Height)
+                : new ResolvedRect(0, 13, xpAreaLocal.Width, 6);
+            var progRect = progIsStock
+                ? new ResolvedRect(
+                    bgLocal.X + statsLocal.X + xpAreaLocal.X + progRectLocal.X,
+                    Math.Max(desc2Rect.Y + desc2Rect.Height + 2.0, bgLocal.Y + bgLocal.Height - 19.0),
+                    progRectLocal.Width,
+                    Math.Clamp(progRectLocal.Height, 6.0, 7.0))
+                : new ResolvedRect(
+                    bgLocal.X + statsLocal.X + xpAreaLocal.X + progRectLocal.X,
+                    bgLocal.Y + statsLocal.Y + xpAreaLocal.Y + progRectLocal.Y,
+                    progRectLocal.Width,
+                    progRectLocal.Height);
+            AddRankChild(rankPanel, "ProgressBarsContainer", "Barra de experiencia", HudElementKind.Rectangle, xpProgressBlock, progRect,
+                bgColor: "94 150 49 255", fgColor: "94 150 49 255", borderName: "InnerShadowBorderThin");
+
+            var xpLabelY = progRect.Y + progRect.Height + 2.0;
+            var xpLabelMaxW = Math.Max(40.0, (statsLocal.Width - 4.0) / 2.0);
+            var curXpIsStock = IsStockRankChildBlock(currentXpBlock, "0", "rs1", "100", "20");
+            var curXpLocal = currentXpBlock is not null
+                ? _layoutResolver.ResolveElement(
+                    currentXpBlock.GetPropertyValue("xpos") ?? "0",
+                    currentXpBlock.GetPropertyValue("ypos") ?? "rs1",
+                    currentXpBlock.GetPropertyValue("wide") ?? "100",
+                    currentXpBlock.GetPropertyValue("tall") ?? "20",
+                    xpAreaLocal.Width,
+                    xpAreaLocal.Height)
+                : new ResolvedRect(0, 10, 90, 11);
+            var curXpRect = curXpIsStock
+                ? new ResolvedRect(
+                    bgLocal.X + statsLocal.X + xpAreaLocal.X + curXpLocal.X,
+                    xpLabelY,
+                    Math.Min(xpLabelMaxW, curXpLocal.Width),
+                    11.0)
+                : new ResolvedRect(
+                    bgLocal.X + statsLocal.X + xpAreaLocal.X + curXpLocal.X,
+                    bgLocal.Y + statsLocal.Y + xpAreaLocal.Y + curXpLocal.Y,
+                    curXpLocal.Width,
+                    curXpLocal.Height);
+            AddRankChild(rankPanel, "CurrentXPLabel", "Experiencia actual", HudElementKind.Text, currentXpBlock, curXpRect,
+                labelText: "124889 exp", font: currentXpBlock?.GetPropertyValue("font") ?? "ItemFontAttribSmall", fgColor: currentXpBlock?.GetPropertyValue("fgcolor_override") ?? "235 226 202 255", align: "west");
+
+            var nextXpIsStock = IsStockRankChildBlock(nextXpBlock, "rs1", "rs1", "100", "20");
+            var nextXpLocal = nextXpBlock is not null
+                ? _layoutResolver.ResolveElement(
+                    nextXpBlock.GetPropertyValue("xpos") ?? "rs1",
+                    nextXpBlock.GetPropertyValue("ypos") ?? "rs1",
+                    nextXpBlock.GetPropertyValue("wide") ?? "100",
+                    nextXpBlock.GetPropertyValue("tall") ?? "20",
+                    xpAreaLocal.Width,
+                    xpAreaLocal.Height)
+                : new ResolvedRect(xpAreaLocal.Width - 90, 10, 90, 11);
+            var nextXpWidth = Math.Min(xpLabelMaxW, nextXpLocal.Width);
+            var nextXpX = Math.Max(
+                curXpRect.X + curXpRect.Width + 2.0,
+                bgLocal.X + statsLocal.X + xpAreaLocal.X + xpAreaLocal.Width - nextXpWidth);
+            var nextXpRect = nextXpIsStock
+                ? new ResolvedRect(
+                    nextXpX,
+                    xpLabelY,
+                    nextXpWidth,
+                    11.0)
+                : new ResolvedRect(
+                    bgLocal.X + statsLocal.X + xpAreaLocal.X + nextXpLocal.X,
+                    bgLocal.Y + statsLocal.Y + xpAreaLocal.Y + nextXpLocal.Y,
+                    nextXpLocal.Width,
+                    nextXpLocal.Height);
+            AddRankChild(rankPanel, "NextLevelXPLabel", "Experiencia siguiente nivel", HudElementKind.Text, nextXpBlock, nextXpRect,
+                labelText: "126500 exp", font: nextXpBlock?.GetPropertyValue("font") ?? "ItemFontAttribSmall", fgColor: nextXpBlock?.GetPropertyValue("fgcolor_override") ?? "235 226 202 255", align: "east");
+
+            elementsByKey.TryGetValue("CycleRankTypeButton", out var cycleBtn);
+            var gearLocalX = cycleBtn is not null
+                ? Math.Clamp(cycleBtn.CanvasX - rankPanel.CanvasX, 0, Math.Max(0, panelW - 16))
+                : Math.Max(0, bgLocal.X + bgLocal.Width - 19.0);
+            var gearLocalY = cycleBtn is not null
+                ? Math.Clamp(cycleBtn.CanvasY - rankPanel.CanvasY, 0, Math.Max(0, panelH - 16))
+                : Math.Max(0, bgLocal.Y + 4.0);
+            var gearRect = new ResolvedRect(
+                gearLocalX,
+                gearLocalY,
+                cycleBtn?.CanvasWidth > 0 ? cycleBtn.CanvasWidth : 15,
+                cycleBtn?.CanvasHeight > 0 ? cycleBtn.CanvasHeight : 15);
+            AddRankChild(rankPanel, "CycleRankTypeButton", "Botón de perfil/ajustes", HudElementKind.ActionButton, cycleBtn?.SourceBlock, gearRect,
+                image: cycleBtn?.Image ?? "glyph_options", fgColor: "235 226 202 255", bgColor: "46 43 42 220", scaleImage: true);
+
+            PopulateRankPanelSubElements(rankPanel);
+            OverlayModifiedNestedChildrenOnSubElements(rankPanel);
+        }
+        catch
+        {
+            // Mantener carga segura si pvprankpanel.res no existe o está incompleto.
+        }
+    }
+
+    private ResolvedRect ResolveRankBgChildRect(
+        VdfBlockNode? block,
+        ResolvedRect bgLocal,
+        double fallbackX,
+        double fallbackY,
+        double fallbackW,
+        double fallbackH)
+    {
+        var r = block is not null
+            ? _layoutResolver.ResolveElement(
+                block.GetPropertyValue("xpos") ?? fallbackX.ToString(CultureInfo.InvariantCulture),
+                block.GetPropertyValue("ypos") ?? fallbackY.ToString(CultureInfo.InvariantCulture),
+                block.GetPropertyValue("wide") ?? fallbackW.ToString(CultureInfo.InvariantCulture),
+                block.GetPropertyValue("tall") ?? fallbackH.ToString(CultureInfo.InvariantCulture),
+                bgLocal.Width,
+                bgLocal.Height)
+            : new ResolvedRect(fallbackX, fallbackY, fallbackW, fallbackH);
+        return new ResolvedRect(
+            Math.Round(bgLocal.X + r.X, 1),
+            Math.Round(bgLocal.Y + r.Y, 1),
+            Math.Round(Math.Min(r.Width, Math.Max(20, bgLocal.Width - r.X)), 1),
+            Math.Round(r.Height, 1));
+    }
+
+    private static void AddRankChild(
+        HudVisualElement rankPanel,
+        string id,
+        string friendlyName,
+        HudElementKind kind,
+        VdfBlockNode? sourceBlock,
+        ResolvedRect localRect,
+        string? labelText = null,
+        string? font = null,
+        string? fgColor = null,
+        string? bgColor = null,
+        string? borderName = null,
+        string? image = null,
+        string? align = null,
+        bool scaleImage = false)
+    {
+        var clampedWidth = Math.Round(Math.Clamp(localRect.Width, 6, Math.Max(6, rankPanel.CanvasWidth)), 1);
+        var clampedHeight = Math.Round(Math.Clamp(localRect.Height, 6, Math.Max(6, rankPanel.CanvasHeight)), 1);
+        var clampedLocalX = Math.Round(Math.Clamp(localRect.X, 0, Math.Max(0, rankPanel.CanvasWidth - clampedWidth)), 1);
+        var clampedLocalY = Math.Round(Math.Clamp(localRect.Y, 0, Math.Max(0, rankPanel.CanvasHeight - clampedHeight)), 1);
+        rankPanel.NestedChildren.Add(new HudVisualElement
+        {
+            Id = id,
+            FieldName = id,
+            ControlName = sourceBlock?.GetPropertyValue("ControlName") ?? "EditablePanel",
+            FriendlyName = friendlyName,
+            Kind = kind,
+            IsNestedChild = true,
+            ParentContainerId = rankPanel.Id,
+            ParentContainerElement = rankPanel,
+            ParentOffsetX = rankPanel.CanvasX,
+            ParentOffsetY = rankPanel.CanvasY,
+            ParentContainerWidth = rankPanel.CanvasWidth,
+            ParentContainerHeight = rankPanel.CanvasHeight,
+            CanvasX = Math.Round(rankPanel.CanvasX + clampedLocalX, 1),
+            CanvasY = Math.Round(rankPanel.CanvasY + clampedLocalY, 1),
+            CanvasWidth = clampedWidth,
+            CanvasHeight = clampedHeight,
+            XPosRaw = Math.Round(clampedLocalX).ToString(CultureInfo.InvariantCulture),
+            YPosRaw = Math.Round(clampedLocalY).ToString(CultureInfo.InvariantCulture),
+            WideRaw = Math.Round(clampedWidth).ToString(CultureInfo.InvariantCulture),
+            TallRaw = Math.Round(clampedHeight).ToString(CultureInfo.InvariantCulture),
+            Visible = sourceBlock is null || ParseBoolFlag(sourceBlock.GetPropertyValue("visible"), defaultValue: true),
+            Enabled = true,
+            ZPos = int.TryParse(sourceBlock?.GetPropertyValue("zpos"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var z) ? z : 10,
+            LabelText = labelText,
+            Font = font,
+            FgColorRaw = fgColor,
+            BgColorRaw = bgColor,
+            BorderName = borderName,
+            Image = image,
+            TextAlignmentRaw = align,
+            ScaleImage = scaleImage,
+            SourceBlock = sourceBlock
+        });
+    }
+
+    /// <summary>
+    /// Mantiene sincronizados de forma idempotente todos los NestedChildren respecto a la posición
+    /// y tamaño actual del contenedor padre para evitar que queden desfasados o duplicados al arrastrar o redimensionar.
+    /// </summary>
+    public static void SyncNestedChildrenToParentBounds(
+        HudVisualElement parent,
+        double parentX,
+        double parentY,
+        double parentW,
+        double parentH)
+    {
+        if (parent.NestedChildren.Count == 0)
+        {
+            return;
+        }
+
+        var safeParentW = Math.Max(10.0, parentW);
+        var safeParentH = Math.Max(10.0, parentH);
+        foreach (var child in parent.NestedChildren)
+        {
+            var dx = parentX - child.ParentOffsetX;
+            var dy = parentY - child.ParentOffsetY;
+            var resized = child.ParentContainerWidth is { } prevPw && Math.Abs(prevPw - safeParentW) > 0.5 ||
+                          child.ParentContainerHeight is { } prevPh && Math.Abs(prevPh - safeParentH) > 0.5;
+            child.ParentOffsetX = parentX;
+            child.ParentOffsetY = parentY;
+            child.ParentContainerWidth = safeParentW;
+            child.ParentContainerHeight = safeParentH;
+            if (Math.Abs(dx) > 0.001 || Math.Abs(dy) > 0.001)
+            {
+                child.CanvasX = Math.Round(child.CanvasX + dx, 1);
+                child.CanvasY = Math.Round(child.CanvasY + dy, 1);
+            }
+
+            if (resized)
+            {
+                child.CanvasWidth = Math.Round(Math.Min(child.CanvasWidth, safeParentW), 1);
+                child.CanvasHeight = Math.Round(Math.Min(child.CanvasHeight, safeParentH), 1);
+                child.CanvasX = Math.Round(Math.Clamp(child.CanvasX, parentX, parentX + Math.Max(0, safeParentW - child.CanvasWidth)), 1);
+                child.CanvasY = Math.Round(Math.Clamp(child.CanvasY, parentY, parentY + Math.Max(0, safeParentH - child.CanvasHeight)), 1);
+            }
+
+            if (child.NestedChildren.Count > 0)
+            {
+                SyncNestedChildrenToParentBounds(child, child.CanvasX, child.CanvasY, child.CanvasWidth, child.CanvasHeight);
+            }
+        }
+    }
+
+    private static ResolvedRect ComputeSafePvpRankBgRect(double panelW, double panelH)
+    {
+        var safeW = Math.Max(120.0, panelW);
+        var safeH = Math.Max(48.0, panelH);
+        if (Math.Abs(safeW - 320.0) <= 1.0 && Math.Abs(safeH - 100.0) <= 1.0)
+        {
+            return new ResolvedRect(60.0, 20.0, 260.0, 60.0);
+        }
+
+        var bgX = Math.Round(Math.Clamp(safeW * 0.1875, 42.0, 68.0));
+        var bgW = Math.Max(80.0, Math.Round(safeW - bgX));
+        var maxBgH = Math.Max(44.0, safeH - 8.0);
+        var bgH = safeH >= 100.0
+            ? Math.Round(safeH - 40.0)
+            : Math.Round(Math.Clamp(safeH - 10.0, Math.Min(maxBgH, 48.0), maxBgH));
+        var bgY = Math.Round(Math.Max(2.0, (safeH - bgH) / 2.0));
+        return new ResolvedRect(bgX, bgY, bgW, bgH);
+    }
+
+    private static bool IsStockRankChildBlock(
+        VdfBlockNode? block,
+        string stockX,
+        string stockY,
+        string stockW,
+        string stockH)
+    {
+        if (block is null)
+        {
+            return true;
+        }
+
+        return string.Equals(block.GetPropertyValue("xpos")?.Trim(), stockX, StringComparison.OrdinalIgnoreCase) &&
+               string.Equals(block.GetPropertyValue("ypos")?.Trim(), stockY, StringComparison.OrdinalIgnoreCase) &&
+               string.Equals(block.GetPropertyValue("wide")?.Trim(), stockW, StringComparison.OrdinalIgnoreCase) &&
+               string.Equals(block.GetPropertyValue("tall")?.Trim(), stockH, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static void PopulateRankPanelSubElements(HudVisualElement rankPanel)
+    {
+        var safeBg = ComputeSafePvpRankBgRect(rankPanel.CanvasWidth, rankPanel.CanvasHeight);
+        rankPanel.SubElements.Clear();
+        rankPanel.SubElements.Add(new HudSubElementPreview
+        {
+            Id = "RankCardBackgroundPreview",
+            ControlName = "EditablePanel",
+            X = safeBg.X,
+            Y = safeBg.Y,
+            Width = safeBg.Width,
+            Height = safeBg.Height,
+            ZPos = 0,
+            Visible = true,
+            BgColorRaw = rankPanel.BgColorRaw ?? "46 43 42 230",
+            BorderName = rankPanel.BorderName ?? "MainMenuBGBorder"
+        });
+
+        foreach (var child in rankPanel.NestedChildren)
+        {
+            rankPanel.SubElements.Add(new HudSubElementPreview
+            {
+                Id = child.Id,
+                ControlName = child.ControlName,
+                X = child.CanvasX - rankPanel.CanvasX,
+                Y = child.CanvasY - rankPanel.CanvasY,
+                Width = child.CanvasWidth,
+                Height = child.CanvasHeight,
+                ZPos = child.ZPos + 1,
+                Visible = child.Visible,
+                LabelText = child.LabelText,
+                Font = child.Font,
+                TextAlignmentRaw = child.TextAlignmentRaw,
+                Image = child.Image,
+                ScaleImage = child.ScaleImage,
+                BorderName = child.BorderName,
+                FgColorRaw = child.FgColorRaw,
+                BgColorRaw = child.BgColorRaw
+            });
+        }
+    }
+
+    private (ResolvedRect BgLocal, ResolvedRect StatsLocal, ResolvedRect XpAreaLocal) ResolvePvpRankLayoutOffsets(
+        VdfDocument? pvpDoc,
+        HudVisualElement rankPanel)
+    {
+        var panelW = Math.Max(120.0, rankPanel.CanvasWidth);
+        var panelH = Math.Max(48.0, rankPanel.CanvasHeight);
+
+        var bgPanelBlock = pvpDoc?.FirstRootBlock?.FindBlock("BGPanel");
+        var statsBlock = bgPanelBlock?.FindBlock("StatsContainer");
+        var xpBarBlock = statsBlock?.FindBlock("XPBar");
+
+        var bgLocal = bgPanelBlock is not null
+            ? _layoutResolver.ResolveElement(
+                bgPanelBlock.GetPropertyValue("xpos") ?? "rs1",
+                bgPanelBlock.GetPropertyValue("ypos") ?? "20",
+                bgPanelBlock.GetPropertyValue("wide") ?? "260",
+                bgPanelBlock.GetPropertyValue("tall") ?? "f40",
+                panelW,
+                panelH)
+            : ComputeSafePvpRankBgRect(panelW, panelH);
+
+        if (bgLocal.Height < 36.0 || bgLocal.Width < 100.0)
+        {
+            bgLocal = ComputeSafePvpRankBgRect(panelW, panelH);
+        }
+
+        var statsLocal = statsBlock is not null
+            ? _layoutResolver.ResolveElement(
+                statsBlock.GetPropertyValue("xpos") ?? "rs1-5",
+                statsBlock.GetPropertyValue("ypos") ?? "0",
+                statsBlock.GetPropertyValue("wide") ?? "f70",
+                statsBlock.GetPropertyValue("tall") ?? "f0",
+                bgLocal.Width,
+                bgLocal.Height)
+            : new ResolvedRect(65, 0, Math.Max(80, bgLocal.Width - 70), bgLocal.Height);
+
+        var xpAreaLocal = xpBarBlock is not null
+            ? _layoutResolver.ResolveElement(
+                xpBarBlock.GetPropertyValue("xpos") ?? "cs-0.5",
+                xpBarBlock.GetPropertyValue("ypos") ?? "rs1-3",
+                xpBarBlock.GetPropertyValue("wide") ?? "p1",
+                xpBarBlock.GetPropertyValue("tall") ?? "30",
+                statsLocal.Width,
+                statsLocal.Height)
+            : new ResolvedRect(0, Math.Max(0, statsLocal.Height - 33), statsLocal.Width, 30);
+
+        if (xpAreaLocal.Y < 0)
+        {
+            var safeXpH = Math.Min(xpAreaLocal.Height, Math.Max(18.0, statsLocal.Height - 4.0));
+            xpAreaLocal = xpAreaLocal with
+            {
+                Y = Math.Max(0.0, statsLocal.Height - safeXpH - 2.0),
+                Height = safeXpH
+            };
+        }
+
+        return (bgLocal, statsLocal, xpAreaLocal);
+    }
+
+    private void SyncPvpRankContainerStateToVdf(HudScreenDocument screenDocument, HudVisualElement rankPanel)
+    {
+        if (!rankPanel.BoundsModifiedByUser)
+        {
+            return;
+        }
+
+        if (screenDocument.RootBlock?.FindBlock("RankModelPanel") is { } rankModelBlock &&
+            rankModelBlock.FindProperty("tf2studio_hidden") is null)
+        {
+            var dx = Math.Round(rankPanel.CanvasX - 77.0);
+            var dy = Math.Round(rankPanel.CanvasY - 72.0);
+            var modelX = -256.0 + dx;
+            var modelY = -120.0 + dy;
+            rankModelBlock.SetProperty("xpos", modelX >= 0 ? $"cs-0.5+{modelX:0}" : $"cs-0.5{modelX:0}");
+            rankModelBlock.SetProperty("ypos", modelY >= 0 ? $"cs-0.5+{modelY:0}" : $"cs-0.5{modelY:0}");
+        }
+
+        if (screenDocument.PvpRankDocument?.FirstRootBlock is not { } pvpRoot)
+        {
+            return;
+        }
+
+        var isStockSize = Math.Abs(rankPanel.CanvasWidth - 320.0) <= 1.0 &&
+                          Math.Abs(rankPanel.CanvasHeight - 100.0) <= 1.0;
+        var bgBlock = pvpRoot.FindBlock("BGPanel");
+        if (bgBlock is null)
+        {
+            return;
+        }
+
+        var alreadyCustomBg =
+            !string.Equals(bgBlock.GetPropertyValue("tall"), "f40", StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(bgBlock.GetPropertyValue("wide"), "260", StringComparison.OrdinalIgnoreCase);
+
+        if (isStockSize && !alreadyCustomBg)
+        {
+            return;
+        }
+
+        var safeBg = ComputeSafePvpRankBgRect(rankPanel.CanvasWidth, rankPanel.CanvasHeight);
+        bgBlock.SetProperty("xpos", Math.Round(safeBg.X).ToString(CultureInfo.InvariantCulture));
+        bgBlock.SetProperty("ypos", Math.Round(safeBg.Y).ToString(CultureInfo.InvariantCulture));
+        bgBlock.SetProperty("wide", Math.Round(safeBg.Width).ToString(CultureInfo.InvariantCulture));
+        bgBlock.SetProperty("tall", Math.Round(safeBg.Height).ToString(CultureInfo.InvariantCulture));
+
+        if (bgBlock.FindBlock("StatsContainer") is { } statsBlock)
+        {
+            var statsX = Math.Round(Math.Clamp(65.0, 46.0, Math.Max(46.0, safeBg.Width - 65.0)));
+            var statsW = Math.Max(60.0, Math.Round(safeBg.Width - statsX - 5.0));
+            statsBlock.SetProperty("xpos", statsX.ToString(CultureInfo.InvariantCulture));
+            statsBlock.SetProperty("ypos", "0");
+            statsBlock.SetProperty("wide", statsW.ToString(CultureInfo.InvariantCulture));
+            statsBlock.SetProperty("tall", "f0");
+
+            if (statsBlock.FindBlock("XPBar") is { } xpBarBlock)
+            {
+                var xpH = Math.Round(Math.Clamp(safeBg.Height * 0.5, 22.0, Math.Max(22.0, safeBg.Height - 10.0)));
+                xpBarBlock.SetProperty("xpos", "0");
+                xpBarBlock.SetProperty("ypos", "rs1-3");
+                xpBarBlock.SetProperty("wide", "p1");
+                xpBarBlock.SetProperty("tall", xpH.ToString(CultureInfo.InvariantCulture));
+            }
+        }
+    }
+
+    private void SyncRankPanelChildToVdf(
+        HudScreenDocument screenDocument,
+        HudVisualElement rankPanel,
+        HudVisualElement child)
+    {
+        if (string.Equals(child.Id, "CycleRankTypeButton", StringComparison.OrdinalIgnoreCase))
+        {
+            var cycleBlock = screenDocument.RootBlock?.FindBlock("CycleRankTypeButton") ?? child.SourceBlock;
+            if (cycleBlock is null)
+            {
+                return;
+            }
+
+            if (child.BoundsModifiedByUser || rankPanel.BoundsModifiedByUser)
+            {
+                cycleBlock.SetProperty("xpos", _layoutResolver.ToVguiCoordinate(
+                    child.CanvasX, _layoutResolver.CanvasWidth, child.CanvasWidth, cycleBlock.GetPropertyValue("xpos")));
+                cycleBlock.SetProperty("ypos", _layoutResolver.ToVguiCoordinate(
+                    child.CanvasY, _layoutResolver.CanvasHeight, child.CanvasHeight, cycleBlock.GetPropertyValue("ypos")));
+                cycleBlock.SetProperty("wide", Math.Round(child.CanvasWidth).ToString(CultureInfo.InvariantCulture));
+                cycleBlock.SetProperty("tall", Math.Round(child.CanvasHeight).ToString(CultureInfo.InvariantCulture));
+            }
+
+            cycleBlock.SetProperty("visible", child.Visible ? "1" : "0");
+            return;
+        }
+
+        if (child.SourceBlock is not { } rankChildBlock || !child.HasAnyUserEdits)
+        {
+            return;
+        }
+
+        if (child.BoundsModifiedByUser)
+        {
+            var (bgLocal, statsLocal, xpAreaLocal) = ResolvePvpRankLayoutOffsets(screenDocument.PvpRankDocument, rankPanel);
+            var localX = child.CanvasX - rankPanel.CanvasX;
+            var localY = child.CanvasY - rankPanel.CanvasY;
+            var parentW = Math.Max(20.0, rankPanel.CanvasWidth);
+            var parentH = Math.Max(20.0, rankPanel.CanvasHeight);
+            if (string.Equals(child.Id, "NameLabel", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(child.Id, "DescLine1", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(child.Id, "DescLine2", StringComparison.OrdinalIgnoreCase))
+            {
+                localX -= bgLocal.X;
+                localY -= bgLocal.Y;
+                parentW = Math.Max(20.0, bgLocal.Width);
+                parentH = Math.Max(14.0, bgLocal.Height);
+            }
+            else if (string.Equals(child.Id, "ProgressBarsContainer", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(child.Id, "CurrentXPLabel", StringComparison.OrdinalIgnoreCase) ||
+                     string.Equals(child.Id, "NextLevelXPLabel", StringComparison.OrdinalIgnoreCase))
+            {
+                localX -= bgLocal.X + statsLocal.X + xpAreaLocal.X;
+                localY -= bgLocal.Y + statsLocal.Y + xpAreaLocal.Y;
+                parentW = Math.Max(20.0, xpAreaLocal.Width);
+                parentH = Math.Max(14.0, xpAreaLocal.Height);
+            }
+
+            var safeX = Math.Round(Math.Clamp(localX, 0.0, Math.Max(0.0, parentW - 6.0)));
+            var safeY = Math.Round(Math.Clamp(localY, 0.0, Math.Max(0.0, parentH - 6.0)));
+            var safeW = Math.Round(Math.Clamp(child.CanvasWidth, 6.0, Math.Max(6.0, parentW - safeX)));
+            var safeH = Math.Round(Math.Clamp(child.CanvasHeight, 6.0, Math.Max(6.0, parentH - safeY)));
+
+            rankChildBlock.SetProperty("xpos", safeX.ToString(CultureInfo.InvariantCulture));
+            rankChildBlock.SetProperty("ypos", safeY.ToString(CultureInfo.InvariantCulture));
+            rankChildBlock.SetProperty("wide", safeW.ToString(CultureInfo.InvariantCulture));
+            rankChildBlock.SetProperty("tall", safeH.ToString(CultureInfo.InvariantCulture));
+        }
+
+        if (child.SpecialTextOrFontModifiedByUser)
+        {
+            SetOrClearOptionalProperty(rankChildBlock, "font", child.Font);
+            if (!string.IsNullOrWhiteSpace(child.FgColorRaw))
+            {
+                rankChildBlock.SetProperty("fgcolor_override", NormalizeVdfColorValue(child.FgColorRaw) ?? child.FgColorRaw);
+            }
+        }
+
+        if (child.VisibleModifiedByUser)
+        {
+            rankChildBlock.SetProperty("visible", child.Visible ? "1" : "0");
+        }
+    }
+
+    private static string? FindBundledTemplateFileForRank(string referenceFilePath)
+    {
+        var dir = Path.GetDirectoryName(referenceFilePath);
+        while (!string.IsNullOrWhiteSpace(dir))
+        {
+            var candidate = Path.Combine(dir, "Templates", "DefaultTF2", "resource", "ui", "pvprankpanel.res");
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+
+            dir = Path.GetDirectoryName(dir);
+        }
+
+        var appCandidate = Path.Combine(AppContext.BaseDirectory, "Templates", "DefaultTF2", "resource", "ui", "pvprankpanel.res");
+        return File.Exists(appCandidate) ? appCandidate : null;
     }
 }
 

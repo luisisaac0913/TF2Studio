@@ -786,7 +786,7 @@ public sealed class Phase17LockHideAndTopBarTests : IDisposable
 
         var dashDoc = (await hudService.LoadScreenAsync(project, HudScreenCatalog.FindById("mode_selector")!)).Value!;
 
-        string[] lockedIds =
+        string[] unlockedDynamicIds =
         [
             "ResumeButton",
             "DisconnectButton",
@@ -799,12 +799,13 @@ public sealed class Phase17LockHideAndTopBarTests : IDisposable
             "PartySlot5"
         ];
 
-        foreach (var id in lockedIds)
+        foreach (var id in unlockedDynamicIds)
         {
             var el = dashDoc.Elements.Single(e => e.Id == id);
-            Assert.True(el.IsPositionLocked, $"Se esperaba '{id}' con posición bloqueada.");
+            Assert.False(el.IsPositionLocked, $"Se esperaba '{id}' desbloqueado para mover y editar.");
             Assert.False(el.IsRootScreenLocked, $"'{id}' debe seguir seleccionable en el lienzo.");
             Assert.True(HudPreviewVisibilityPolicy.ShouldIncludeInEditorCanvas(el));
+            Assert.False(string.IsNullOrWhiteSpace(MatchmakingTopBarSync.GetSyncNotice(el)));
         }
 
         string[] freeIds = ["FindAGameButton", "QuitButton", "BGPanel", "Gradient", "TopBar"];

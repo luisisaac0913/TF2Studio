@@ -215,18 +215,13 @@
             <StackPanel MaxWidth="420"
                         HorizontalAlignment="Stretch">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,10">
-                    <Border Width="38"
-                            Height="38"
-                            Background="{DynamicResource AccentBrush}"
-                            CornerRadius="10"
-                            Margin="0,0,12,0">
-                        <TextBlock Text="T2"
-                                   FontSize="15"
-                                   FontWeight="Bold"
-                                   Foreground="{DynamicResource TextOnAccentBrush}"
-                                   HorizontalAlignment="Center"
-                                   VerticalAlignment="Center" />
-                    </Border>
+                    <Image Width="38"
+                           Height="38"
+                           Source="pack://application:,,,/Assets/TF2StudioLogo.png"
+                           Stretch="Uniform"
+                           RenderOptions.BitmapScalingMode="HighQuality"
+                           VerticalAlignment="Center"
+                           Margin="0,0,12,0" />
                     <TextBlock Text="TF2 Studio"
                                FontSize="28"
                                FontWeight="Bold"

@@ -77,7 +77,8 @@ public sealed record HudElementSnapshot(
     string? PinToSibling = null,
     string? PinToSiblingCorner = null,
     string? PinCornerToSibling = null,
-    bool PinToSiblingModifiedByUser = false);
+    bool PinToSiblingModifiedByUser = false,
+    bool ScaleImageModifiedByUser = false);
 
 public sealed partial class HudSubElementRenderItem : ObservableObject
 {
@@ -97,6 +98,7 @@ public sealed partial class HudSubElementRenderItem : ObservableObject
     [NotifyPropertyChangedFor(nameof(HasBorderImage))]
     private ImageSource? _borderImageSource;
 
+    public string Id { get; init; } = string.Empty;
     public int ZPos { get; init; }
     public string LabelText { get; init; } = string.Empty;
     public string? AbsoluteImagePath { get; init; }
@@ -112,7 +114,7 @@ public sealed partial class HudSubElementRenderItem : ObservableObject
     public HorizontalAlignment TextHorizontalAlignment { get; init; } = HorizontalAlignment.Center;
     public VerticalAlignment TextVerticalAlignment { get; init; } = VerticalAlignment.Center;
     public TextAlignment TextAlignment { get; init; } = TextAlignment.Center;
-    public Stretch ImageStretch { get; init; } = Stretch.Uniform;
+    public Stretch ImageStretch { get; init; } = Stretch.None;
     public bool HasImage => !string.IsNullOrWhiteSpace(AbsoluteImagePath) || TextureSource is not null;
     public bool HasBorderImage => !string.IsNullOrWhiteSpace(BorderImagePath) || BorderImageSource is not null;
     public bool HasText => !string.IsNullOrWhiteSpace(LabelText);
@@ -218,7 +220,13 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
     private double _previewFontSize = 13.0;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsCanvasHitTestable))]
+    [NotifyPropertyChangedFor(nameof(ShowAnnotatedCanvasLabel))]
     private bool _isSelected;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowAnnotatedCanvasLabel))]
+    private bool _suppressFloatingCanvasBadges;
 
     [ObservableProperty]
     private bool _isVisibleOnCanvas = true;
@@ -239,6 +247,16 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
     [NotifyPropertyChangedFor(nameof(HasOffscreenOrZeroBadge))]
     [NotifyPropertyChangedFor(nameof(ShowOutOfBoundsAspectBadge))]
     private bool _isOutOfBoundsInActiveAspect;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowAnnotatedCanvasLabel))]
+    [NotifyPropertyChangedFor(nameof(ShowAnnotatedDelimitedBox))]
+    private bool _isAnnotatedMenuScreen;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowAnnotatedCanvasLabel))]
+    [NotifyPropertyChangedFor(nameof(ShowAnnotatedDelimitedBox))]
+    private bool _isRevealedChildOverlay;
 
     [ObservableProperty]
     private string _outOfBoundsBadgeText = string.Empty;
@@ -294,8 +312,18 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
     }
 
     public HudVisualElement Model { get; }
-    public string DisplayName => string.IsNullOrWhiteSpace(Model.FieldName) ? Model.Id : Model.FieldName;
-    public string FriendlyName => string.IsNullOrWhiteSpace(Model.FriendlyName) ? DisplayName : Model.FriendlyName;
+    public string DisplayName => FriendlyName;
+    public string FriendlyName => !string.IsNullOrWhiteSpace(Model.FriendlyName) &&
+                                  !HudControlDisplayNames.IsLikelyRawTechnicalIdentifier(Model.FriendlyName)
+        ? Model.FriendlyName
+        : HudControlDisplayNames.GetFriendlyName(
+            Model.Id,
+            Model.FieldName,
+            Model.ControlName,
+            Model.LabelText,
+            Model.Image,
+            Model.CommandRaw,
+            Model.Kind);
     public string TechnicalId => Model.Id;
     public ObservableCollection<HudSubElementRenderItem> PreviewSubElements { get; } = [];
     public HudElementKind Kind => Model.Kind;
@@ -322,29 +350,70 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
     public bool HasVisibleSubElements => PreviewSubElements.Count > 0;
     public bool HasParentContainer => !string.IsNullOrWhiteSpace(Model.ParentContainerId);
     public bool IsPositionLocked => Model.IsPositionLocked;
-    public bool CanMoveOrResize => !Model.IsRootScreenLocked && !Model.IsPositionLocked;
+    public bool CanMoveOrResize => !Model.IsRootScreenLocked &&
+                                   !Model.IsPositionLocked &&
+                                   !IsFullscreenTransparentWrapper;
+    public bool IsFullscreenTransparentWrapper => HudPreviewVisibilityPolicy.IsFullscreenTransparentWrapper(Model);
+    public bool IsMenuVisualBackdrop => HudPreviewVisibilityPolicy.IsMenuVisualBackdrop(Model);
+    public bool IsCanvasHitTestable => !IsFullscreenTransparentWrapper && (!IsMenuVisualBackdrop || IsSelected);
+    public bool IsProtectedBackground => HudPreviewVisibilityPolicy.IsProtectedBackground(Model);
+    public bool ShowAnnotatedDelimitedBox =>
+        !IsFullscreenTransparentWrapper &&
+        !IsMenuVisualBackdrop &&
+        (IsRevealedChildOverlay || (IsAnnotatedMenuScreen && Model.NestedChildren.Count == 0 && !Model.IsParentContainer));
+    public bool ShowAnnotatedCanvasLabel =>
+        HudPreviewVisibilityPolicy.ShouldShowInnerCanvasLabel(
+            isSelected: IsSelected,
+            hasAnySelection: SuppressFloatingCanvasBadges,
+            isDragging: SuppressFloatingCanvasBadges,
+            isAnnotatedMenuScreen: IsAnnotatedMenuScreen,
+            canvasWidth: CanvasWidth,
+            canvasHeight: CanvasHeight,
+            isFullscreenTransparentWrapper: IsFullscreenTransparentWrapper,
+            isMenuVisualBackdrop: IsMenuVisualBackdrop,
+            isParentContainer: Model.IsParentContainer,
+            nestedChildrenCount: Model.NestedChildren.Count);
     internal bool IsProgrammaticBoundsSync => _isSyncingFromModel || _isCommittingBounds;
-    public int CanvasZPos => HudPreviewVisibilityPolicy.ResolveCanvasZPos(Model, ZPos);
-    public bool ShowHiddenOutline => IsVisibleOnCanvas && (!Model.Visible || Model.IsHiddenByUser || Model.Alpha == 0);
+    public int CanvasZPos => IsRevealedChildOverlay
+        ? Math.Max(60, ZPos + 60)
+        : HudPreviewVisibilityPolicy.ResolveCanvasZPos(Model, ZPos);
+    private bool IsCleanRankSimulationAutoPreview =>
+        _isAutoPreviewVisible &&
+        !Model.IsHiddenByUser &&
+        string.Equals(Model.Id, "RankPanel", StringComparison.OrdinalIgnoreCase);
+    public bool ShowHiddenOutline =>
+        IsVisibleOnCanvas &&
+        !IsCleanRankSimulationAutoPreview &&
+        (!Model.Visible || Model.IsHiddenByUser || Model.Alpha == 0);
     public Brush HiddenOutlineBrush => Model.IsHiddenByUser ? UserHiddenOutlineBrush : StockHiddenOutlineBrush;
     public string HiddenPreviewBadgeText => Model.IsHiddenByUser ? "oculto" : (!Model.Visible ? "visible 0" : "alpha 0");
     public string LayerKindLabel => Model.IsParentContainer
         ? "Contenedor"
-        : Kind switch
-        {
-            HudElementKind.Text => "Texto",
-            HudElementKind.Rectangle => "Panel",
-            HudElementKind.Circle => "Círculo",
-            HudElementKind.Image => "Imagen",
-            HudElementKind.Gif => "GIF",
-            HudElementKind.ActionButton => "Botón",
-            _ => "Control"
-        };
-    public bool CanToggleLayerVisibility => !Model.IsRootScreenLocked && !Model.IsHudLayoutContainer;
+        : IsMenuVisualBackdrop
+            ? "Fondo / Visualización"
+            : IsProtectedBackground
+                ? "Fondo protegido"
+                : Kind switch
+                {
+                    HudElementKind.Text => "Texto",
+                    HudElementKind.Rectangle => "Panel",
+                    HudElementKind.Circle => "Círculo",
+                    HudElementKind.Image => "Imagen",
+                    HudElementKind.Gif => "GIF",
+                    HudElementKind.ActionButton => "Botón",
+                    _ => "Control"
+                };
+    public bool CanToggleLayerVisibility => !HudPreviewVisibilityPolicy.IsProtectedStructuralContainer(Model);
     public string LayerVisibilityIcon => Visible ? "Ocultar" : "Mostrar";
     public bool ShowGenericControlFallbackLabel =>
         IsGenericControlKind &&
         !Model.IsParentContainer &&
+        !IsFullscreenTransparentWrapper &&
+        !IsMenuVisualBackdrop &&
+        !HudPreviewVisibilityPolicy.IsInventoryInternalPlaceholder(Model) &&
+        !string.Equals(Model.Id, "RankPanel", StringComparison.OrdinalIgnoreCase) &&
+        !string.Equals(Model.Id, "EventPromo", StringComparison.OrdinalIgnoreCase) &&
+        !string.Equals(Model.Id, "FriendsContainer", StringComparison.OrdinalIgnoreCase) &&
         !IsListPanelControl &&
         !HasResolvedImage &&
         !HasVisibleSubElements;
@@ -382,11 +451,28 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
         _ => TextAlignment.Center
     };
 
-    public string DisplayLabel => string.IsNullOrWhiteSpace(LabelText)
-        ? (string.Equals(Model.Id, "SpectatorGUIHealth", StringComparison.OrdinalIgnoreCase) && Model.SubElements.Count == 0
-            ? "125"
-            : FriendlyName)
-        : ResolveDisplayText(LabelText);
+    public string DisplayLabel
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(LabelText))
+            {
+                return string.Equals(Model.Id, "SpectatorGUIHealth", StringComparison.OrdinalIgnoreCase) && Model.SubElements.Count == 0
+                    ? "125"
+                    : FriendlyName;
+            }
+
+            var resolved = ResolveDisplayText(LabelText);
+            if (resolved.StartsWith('#') ||
+                (resolved.StartsWith('%') && resolved.EndsWith('%')) ||
+                HudControlDisplayNames.IsLikelyRawTechnicalIdentifier(resolved))
+            {
+                return FriendlyName;
+            }
+
+            return resolved;
+        }
+    }
 
     public void UpdateScheme(VdfDocument? schemeDocument)
     {
@@ -408,7 +494,12 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
             Model,
             showHiddenElements,
             showUserHiddenElements);
-        IsVisibleOnCanvas = isContextualVisible &&
+        var suppressHiddenInventoryPlaceholder =
+            !Model.Visible &&
+            !showHiddenElements &&
+            HudPreviewVisibilityPolicy.IsInventoryInternalPlaceholder(Model);
+        IsVisibleOnCanvas = !suppressHiddenInventoryPlaceholder &&
+                            isContextualVisible &&
                             ((Visible && !isSuppressedByOverlap) || showHiddenMatch || _isAutoPreviewVisible);
         ShowHiddenPreviewBadge = ShowHiddenOutline;
         RefreshHiddenHitboxMinimumSize();
@@ -444,6 +535,12 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
     private void RefreshPreviewOpacity()
     {
         var baseOpacity = Math.Clamp(Model.Alpha / 255.0, 0.0, 1.0);
+        if (IsCleanRankSimulationAutoPreview)
+        {
+            PreviewOpacity = baseOpacity > 0.01 ? baseOpacity : 1.0;
+            return;
+        }
+
         if (IsVisibleOnCanvas && (!Model.Visible || Model.IsHiddenByUser || Model.Alpha == 0))
         {
             PreviewOpacity = baseOpacity > 0.01
@@ -455,17 +552,64 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
         PreviewOpacity = baseOpacity;
     }
 
+    public bool TryGetMovementBounds(
+        double canvasWidth,
+        double canvasHeight,
+        out double minX,
+        out double minY,
+        out double maxX,
+        out double maxY)
+    {
+        if (HudChildBoundaryClamp.TryGetParentBounds(Model, out var parentRect))
+        {
+            minX = parentRect.X;
+            minY = parentRect.Y;
+            maxX = parentRect.X + parentRect.Width;
+            maxY = parentRect.Y + parentRect.Height;
+            return true;
+        }
+
+        minX = 0.0;
+        minY = 0.0;
+        maxX = canvasWidth;
+        maxY = canvasHeight;
+        return false;
+    }
+
     public void PreviewBounds(double x, double y, double width, double height)
     {
-        if (Model.IsRootScreenLocked)
+        if (Model.IsRootScreenLocked || IsFullscreenTransparentWrapper)
         {
+            return;
+        }
+
+        var nextW = Math.Round(Math.Max(10.0, width), 1);
+        var nextH = Math.Round(Math.Max(10.0, height), 1);
+        if (HudChildBoundaryClamp.TryGetParentBounds(Model, out _))
+        {
+            var clamped = HudChildBoundaryClamp.ClampCanvasResize(
+                Model,
+                x,
+                y,
+                nextW,
+                nextH,
+                _layoutResolver.CanvasWidth,
+                _layoutResolver.CanvasHeight);
+            CanvasX = clamped.X;
+            CanvasY = clamped.Y;
+            CanvasWidth = clamped.Width;
+            CanvasHeight = clamped.Height;
             return;
         }
 
         CanvasX = Math.Round(x, 1);
         CanvasY = Math.Round(y, 1);
-        CanvasWidth = Math.Round(Math.Max(10.0, width), 1);
-        CanvasHeight = Math.Round(Math.Max(10.0, height), 1);
+        CanvasWidth = nextW;
+        CanvasHeight = nextH;
+        if (Model.NestedChildren.Count > 0)
+        {
+            HudScreenParser.SyncNestedChildrenToParentBounds(Model, CanvasX, CanvasY, CanvasWidth, CanvasHeight);
+        }
     }
 
     public void SyncFromModel() => SyncFromModel(useMinmode: false);
@@ -497,7 +641,12 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
 
             if (Model.SubElements.Count > 0)
             {
+                HudScreenParser.SyncNestedChildrenToParentBounds(Model, CanvasX, CanvasY, CanvasWidth, CanvasHeight);
                 RecalculateSubElementsForSize(CanvasWidth, CanvasHeight);
+            }
+            else if (Model.NestedChildren.Count > 0)
+            {
+                HudScreenParser.SyncNestedChildrenToParentBounds(Model, CanvasX, CanvasY, CanvasWidth, CanvasHeight);
             }
 
             RefreshVisualBrushesAndFont();
@@ -609,13 +758,22 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
         _isCommittingBounds = true;
         try
         {
-            var clamped = VguiLayoutResolver.ClampBoundsToCanvas(
-                CanvasX,
-                CanvasY,
-                CanvasWidth,
-                CanvasHeight,
-                _layoutResolver.CanvasWidth,
-                _layoutResolver.CanvasHeight);
+            var clamped = Model.IsNestedChild && HudChildBoundaryClamp.TryGetParentBounds(Model, out _)
+                ? HudChildBoundaryClamp.ClampCanvasResize(
+                    Model,
+                    CanvasX,
+                    CanvasY,
+                    CanvasWidth,
+                    CanvasHeight,
+                    _layoutResolver.CanvasWidth,
+                    _layoutResolver.CanvasHeight)
+                : VguiLayoutResolver.ClampBoundsToCanvas(
+                    CanvasX,
+                    CanvasY,
+                    CanvasWidth,
+                    CanvasHeight,
+                    _layoutResolver.CanvasWidth,
+                    _layoutResolver.CanvasHeight);
             CanvasWidth = clamped.Width;
             CanvasHeight = clamped.Height;
             CanvasX = clamped.X;
@@ -630,6 +788,10 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
             Model.CanvasY = CanvasY;
             Model.CanvasWidth = CanvasWidth;
             Model.CanvasHeight = CanvasHeight;
+            if (Model.NestedChildren.Count > 0)
+            {
+                HudScreenParser.SyncNestedChildrenToParentBounds(Model, CanvasX, CanvasY, CanvasWidth, CanvasHeight);
+            }
 
             var allowRelative = HudAnchorCalculator.CanChildUseRelativeAnchors(
                 Model,
@@ -784,7 +946,8 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
         Model.PinToSibling,
         Model.PinToSiblingCorner,
         Model.PinCornerToSibling,
-        Model.PinToSiblingModifiedByUser);
+        Model.PinToSiblingModifiedByUser,
+        Model.ScaleImageModifiedByUser);
 
     public void ApplySnapshot(HudElementSnapshot snapshot)
     {
@@ -843,6 +1006,7 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
         Model.PinToSiblingCorner = snapshot.PinToSiblingCorner;
         Model.PinCornerToSibling = snapshot.PinCornerToSibling;
         Model.PinToSiblingModifiedByUser = snapshot.PinToSiblingModifiedByUser;
+        Model.ScaleImageModifiedByUser = snapshot.ScaleImageModifiedByUser;
 
         SyncFromModel();
     }
@@ -1211,6 +1375,7 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
 
             PreviewSubElements.Add(new HudSubElementRenderItem
             {
+                Id = sub.Id,
                 X = sub.X,
                 Y = sub.Y,
                 Width = subW,
@@ -1227,11 +1392,11 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
                 BorderImagePath = subBorderImagePath,
                 BorderImageSource = subBorderImageSource,
                 FontFamily = subFontFamily,
-                FontSize = Math.Clamp(subFontMeta.ApproximatePixelSize, 7.5, 32.0),
+                FontSize = Math.Clamp(Math.Min(subFontMeta.ApproximatePixelSize, Math.Max(6.5, subH * 0.85)), 6.5, 32.0),
                 TextHorizontalAlignment = subHAlign,
                 TextVerticalAlignment = subVAlign,
                 TextAlignment = subTextAlign,
-                ImageStretch = sub.ScaleImage ? Stretch.Fill : Stretch.Uniform
+                ImageStretch = sub.ScaleImage ? Stretch.Fill : Stretch.None
             });
         }
 
@@ -1295,6 +1460,21 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
 
     private void ResolveAbsoluteImagePath()
     {
+        var hasActiveButtonSubImage = Capabilities.SupportsButtonStates &&
+                                      Model.HasSubImageBlock &&
+                                      Model.SubElements.Any(s =>
+                                          string.Equals(s.Id, "SubImage", StringComparison.OrdinalIgnoreCase) &&
+                                          !string.IsNullOrWhiteSpace(s.Image));
+        if (hasActiveButtonSubImage)
+        {
+            AbsoluteImagePath = null;
+            PreviewImageSource = null;
+            PreviewImageStretch = Model.ScaleImage ? Stretch.Fill : Stretch.None;
+            OnPropertyChanged(nameof(HasResolvedImage));
+            OnPropertyChanged(nameof(ShowGenericControlFallbackLabel));
+            return;
+        }
+
         var isTargetIdBg = string.Equals(Model.Id, "TargetIDBG", StringComparison.OrdinalIgnoreCase);
         if (isTargetIdBg && !Model.ImageModifiedByUser && HasResolvedBorderImage)
         {
@@ -1339,7 +1519,7 @@ public sealed partial class HudCanvasItemViewModel : ObservableObject, IHudHitbo
         }
 
         PreviewImageSource = resolvedTex ?? _textureCache?.ResolveTexture(_projectRootDirectory, effectiveImage, imageTint);
-        PreviewImageStretch = Model.ScaleImage ? Stretch.Fill : Stretch.Uniform;
+        PreviewImageStretch = Model.ScaleImage ? Stretch.Fill : Stretch.None;
         OnPropertyChanged(nameof(HasResolvedImage));
         OnPropertyChanged(nameof(ShowGenericControlFallbackLabel));
     }
