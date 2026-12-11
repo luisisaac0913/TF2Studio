@@ -201,7 +201,7 @@ public sealed class Phase45NaturalNamesAndChildClampingTests : IDisposable
         Assert.Equal("Fondo inferior", HudControlDisplayNames.GetFriendlyName("BackgroundFooter"));
         Assert.Equal("Fondo del inventario", HudControlDisplayNames.GetFriendlyName("MainBackground"));
         Assert.Equal("Equipamientos (A, B, C, D)", HudControlDisplayNames.GetFriendlyName("loadout_preset_panel"));
-        Assert.Equal("Modelo del personaje", HudControlDisplayNames.GetFriendlyName("classmodelpanel"));
+        Assert.Equal("Modelo 3D de clase", HudControlDisplayNames.GetFriendlyName("classmodelpanel"));
         Assert.Equal("Título (Tu informe)", HudControlDisplayNames.GetFriendlyName("AveragesLabel"));
         Assert.Equal("Selector de estadística 1", HudControlDisplayNames.GetFriendlyName("BarChartComboA"));
         Assert.Equal("Selector de estadística 2", HudControlDisplayNames.GetFriendlyName("BarChartComboB"));
